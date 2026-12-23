@@ -20,6 +20,8 @@ The field also speaks with one voice. When the dog points, the point is the only
 
 ## Dog, day and challenge
 
+Your dog now moves with weight. It gathers speed, brakes onto its front end, swings wide out of a fast turn and eases into you with a bird, where it used to stop and start in an instant. On scent it settles from a run to a careful trot and works up the line, and no two casts are quite alike. On Chukar’s slopes its legs stay under it, and it holds its course to new cover instead of drifting back over ground you have hunted.
+
 Career skills are **Scent work**, **Steadiness**, **Retrieving**, **Handling** and **Conditioning**. **Dog range** offers **Close**, **Medium** and **Big running**. Handling extends range, Conditioning stamina and speed. Scent work sharpens the nose, Steadiness steadies points, Retrieving improves retrieves. Tired dogs shorten casts and check in sooner.
 
 An ordinary hunt's day character varies, from bigger, tighter, steadier coveys to looser groups and more runners, within normal limits. Same seed and setup repeats the day. Changing **Light** at the tailgate changes the hour and patience, not the coveys.

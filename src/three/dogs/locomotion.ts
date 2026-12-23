@@ -62,6 +62,8 @@ interface GaitSpec {
   lift: FootTuple<number>;
   /** Share of each swing a paw stays trailing before it comes forward. */
   trail?: FootTuple<number>;
+  /** How far (m) a hind paw streams on out behind after it pushes off. */
+  follow?: number;
 }
 
 const WALK: GaitSpec = {
@@ -105,11 +107,13 @@ const GALLOP_LEFT: GaitSpec = {
   // Transverse field gallop: trailing hind, lead hind, trailing fore,
   // lead fore. The measured fore/hind separations are deliberately clear.
   touchdown: [0.59, 0.5, 0.26, 0],
-  duty: [0.21, 0.21, 0.2, 0.2],
-  reachFront: [0.26, 0.26, 0.2, 0.2],
-  // Fore paws skim and fold; excessive vertical clearance reads as a
-  // high-stepping horse at this low-poly scale. The hocks need more room.
-  lift: [0.09, 0.09, 0.135, 0.135],
+  duty: [0.21, 0.21, 0.21, 0.21],
+  reachFront: [0.27, 0.27, 0.2, 0.2],
+  // Fore paws reach long and low; more clearance reads as a high-stepping
+  // horse or a tap dance. The wrist folds them under instead
+  // (`pasternLean`). The hocks need more room.
+  lift: [0.095, 0.095, 0.15, 0.15],
+  follow: 0.1,
 };
 
 const GALLOP_RIGHT: GaitSpec = {
@@ -255,6 +259,36 @@ export function foreCarpusPitch(gait: LocomotionGait, footPose: FootPose): numbe
   return supportPitch - peakFold * Math.pow(Math.sin(Math.PI * footPose.swing), 1.4);
 }
 
+/** How far the wrist or hock folds the paw back in mid-swing (rad): fore, hind. */
+const SWING_FOLD: Record<LocomotionGait, readonly [number, number]> = {
+  walk: [.7, .5], trot: [.95, .7], canter: [1.15, .85], gallop: [1.3, .95], bound: [1.2, .95],
+};
+/** How far forward the pastern leans over the paw as it pushes off (rad): fore, hind. */
+const PUSH_OFF: Record<LocomotionGait, readonly [number, number]> = {
+  walk: [.24, .3], trot: [.32, .42], canter: [.38, .5], gallop: [.42, .58], bound: [.4, .6],
+};
+
+/**
+ * Lean of the pastern (fore) or metatarsus (hind) from the ground's normal
+ * (rad): positive tips its top toward the nose, so the paw trails it. A paw
+ * lands a little ahead of its wrist, the leg rolls forward over it and pushes
+ * off the toes; in the air the wrist and hock fold the paw up behind before it
+ * swings open to land. Continuous through toe-off and touchdown.
+ */
+export function pasternLean(gait: LocomotionGait, i: number, foot: FootPose): number {
+  const hind = i < 2 ? 0 : 1, land = hind ? .02 : -.12, push = PUSH_OFF[gait][hind], fold = SWING_FOLD[gait][hind];
+  if (foot.contact !== 'swing') return land + (push - land) * smooth01(Math.max(0, (foot.stance - .3) / .7));
+  const peak = hind ? .3 : .36, open = hind ? .92 : .86;
+  if (foot.swing < peak) return push + (fold - push) * smooth01(foot.swing / peak);
+  return fold + (land - fold) * smooth01(Math.min(1, (foot.swing - peak) / (open - peak)));
+}
+
+/** The sole's own pitch in the air (rad), toes hanging behind the folded
+ * wrist; level again before the paw lands. */
+export function swingSolePitch(lean: number, foot: FootPose): number {
+  return foot.contact === 'swing' ? Math.max(0, lean) * .9 * smooth01(Math.min(1, foot.swing / .22)) : 0;
+}
+
 function smooth01(t: number): number {
   return t * t * (3 - 2 * t);
 }
@@ -325,9 +359,10 @@ function writeFoot(cycle: number, i: number, spec: GaitSpec, stride: number, out
     }
   } else {
     out.z = back + (front - back) * travel;
+    if (i >= 2 && spec.follow && p < 0.45) out.z -= spec.follow * Math.sin(Math.PI * p / 0.45) ** 1.5;
   }
   // Quick clearance after toe-off, then a flatter approach to touchdown.
-  const liftExponent = stride > 1.5 && i < 2 ? 2.8 : 1.35;
+  const liftExponent = stride > 1.5 && i < 2 ? 1.8 : 1.35;
   out.lift = spec.lift[i] * Math.pow(Math.sin(Math.PI * p), liftExponent);
   if (p < 0.5) {
     out.solePitch = -0.1 * (1 - smooth01(p / 0.5));

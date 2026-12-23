@@ -138,6 +138,10 @@ export const CAST_COMMAND_MS = 25_000;
 const CAST_ARRIVE = 5;
 /** How hard an open cast leans to the next objective against the gun's line. */
 const OBJECTIVE_LEAN = 1.2;
+/** How much harder it leans the further round behind that line the objective
+ * lies. A hunter who watches his dog turns with it, so a weak lean lets the
+ * dog lead them both away from the cover it means to reach. */
+const OBJECTIVE_RECOVER = 1;
 /** Yards of extra distance an objective costs per yard behind the gun, and
  * per yard back toward the truck. */
 const OBJECTIVE_BEHIND = 1.5;
@@ -199,6 +203,21 @@ const SEARCH_LATERAL_ACCEL = 10; // m/s² — roughly a galloping dog's cornerin
 const SEARCH_BRAKE_FLOOR = 0.42; // slowest fraction of search pace in a hairpin
 const SEARCH_DECEL_RATE = 3.2; // pace fraction per second when braking
 const SEARCH_ACCEL_RATE = 1.35; // pace fraction per second when driving out
+/** Field momentum (m/s², `DogEnv.momentum`): the hunt decides where the dog
+ * goes and how fast; its body gets there like a running animal. */
+const MOMENTUM_ACCEL = 7.5;
+const MOMENTUM_BRAKE = 12;
+/** Working scent the dog gathers and checks itself more gently. */
+const MOMENTUM_WORK_ACCEL = 5;
+const MOMENTUM_WORK_BRAKE = 7;
+/** How hard it brakes for a place it means to stop at (a fall, the hand, a point). */
+const MOMENTUM_ARRIVE = 6.5;
+/** It walks the last of the way in at this pace (m/s) rather than creeping up on it for ever. */
+const MOMENTUM_ARRIVE_FLOOR = .4;
+/** Never coasts closer than this (m) to the handler's legs. */
+const MOMENTUM_CLEARANCE = .8;
+/** Scent of a bird this close (yd) to the one being worked is the same find: no fresh check. */
+const SCENT_NEIGHBOUR = 10;
 /** Handler travel must exceed this (property units) before it sets a new direction. */
 const HANDLER_HEADING_SAMPLE = 2;
 /**
@@ -224,6 +243,14 @@ const rectCx = (r: Rect): number => r.x + r.w / 2;
 const rectCy = (r: Rect): number => r.y + r.h / 2;
 const rectContains = (r: Rect, p: Vec2): boolean =>
   p.x >= r.x && p.x <= r.x + r.w && p.y >= r.y && p.y <= r.y + r.h;
+
+/** How much wider or tighter (-1..1) this half-swing of a cast is than the
+ * last: fixed per swing, so it changes only as the dog crosses its line. */
+export function castVariation(phase: number, salt: number): number {
+  let h = Math.imul(Math.floor(phase / Math.PI) + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d); h ^= h >>> 13;
+  return (h >>> 0) / 2147483647.5 - 1;
+}
 
 /** Positive distance from an interior point to the nearest side (0 on the edge). */
 function distToRectEdge(r: Rect, p: Vec2): number {
@@ -389,6 +416,9 @@ export interface DogEnv {
    * (a canyon's rims). Absent where the land has none: steer straight. */
   navigate?: (from: Vec2, to: Vec2) => Vec2;
   hunterPos?: Vec2;
+  /** Give the body momentum: the dog gathers speed, brakes, eases into a stop
+   * and cannot reverse on the spot. Absent, travel answers each tick at once. */
+  momentum?: boolean;
   /** Presentation-space pace multiplier; AI clocks still advance in real time. */
   movementScale?: number;
   /** Terrain travel ceiling in property units per second; AI clocks are unchanged. */
@@ -558,6 +588,10 @@ export class Dog {
   private scentLocatedMs = 0;
   private scentLostMs = 0;
   private scentHandlerHoldMs = 0;
+  /** The scent's strength as the dog feels it, smoothed over the gusts, and
+   * whether it has come down to a careful trot on it. */
+  private scentFirm = 0;
+  private scentCareful = false;
   /** The slam's skid: time left, its length, the carried speed and line. */
   private slamMs = 0;
   private slamTotalMs = 0;
@@ -721,7 +755,56 @@ export class Dog {
   private obstacles: readonly DogObstacle[] = [];
   private maxTravel = Infinity;
 
+  /** Momentum: the pace (yd/s) and line actually carried, where that left the
+   * dog, and whether this tick's decision moved it. */
+  private momentum = false;
+  private tickDt = 0;
+  private carry = 0;
+  private moveDir = 0;
+  private travelled = false;
+  private undecidedTicks = 0;
+  private restPos: Vec2 | null = null;
+
   update(dtMs: number, birds: Bird[], env: DogEnv = {}): void {
+    this.momentum = !!env.momentum && dtMs > 0;
+    if (!this.momentum) { this.carry = 0; this.decide(dtMs, birds, env); return; }
+    this.tickDt = dtMs / 1000;
+    // Set down somewhere else (the truck, a training stage), it starts at rest.
+    if (!this.restPos || dist(this.restPos, this.pos) > .05) this.carry = 0;
+    this.travelled = false;
+    this.decide(dtMs, birds, env);
+    if (this.travelled) this.undecidedTicks = 0; else this.coast(birds, env);
+    if (this.restPos) { this.restPos.x = this.pos.x; this.restPos.y = this.pos.y; } else this.restPos = { ...this.pos };
+  }
+
+  /** A tick whose decision did not move the dog. One spent choosing the next
+   * thing to do is run straight through; told to stop, the dog brakes. */
+  private coast(birds: readonly Bird[], env: DogEnv): void {
+    if (this.carry <= 0 || this.state === 'pointing') { this.carry = 0; return; }
+    const dt = this.tickDt, stopping = this.gait === 'still' || this.undecidedTicks++ >= 2;
+    const pace = stopping ? this.carry - MOMENTUM_BRAKE / PROPERTY_PX_TO_M * dt : this.carry;
+    if (pace <= .1 / PROPERTY_PX_TO_M) { this.carry = 0; return; }
+    // Winding a bird, it hooks round toward the scent as it pulls up.
+    if (this.state === 'tracking') this.moveDir = turnToward(this.moveDir, this.heading, this.maxSwing(pace) * dt);
+    const step = Math.min(pace * dt, this.maxTravel);
+    const ahead = { x: this.pos.x + Math.cos(this.moveDir) * step, y: this.pos.y + Math.sin(this.moveDir) * step };
+    const crowds = (at: Vec2, clearance: number) => {
+      const next = dist(ahead, at);
+      return next < clearance && next < dist(this.pos, at);
+    };
+    const working = this.scentTargetId === null ? undefined : birds.find(b => b.id === this.scentTargetId && b.state === 'hidden');
+    if ((working && crowds(working.pos, POINT_SETTLE_RANGE - 1.5))
+      || (env.hunterPos && crowds(env.hunterPos, MOMENTUM_CLEARANCE / PROPERTY_PX_TO_M))) { this.carry = 0; return; }
+    this.place(this.moveDir, step);
+    if (this.gait === 'still' && this.carry > 0) this.gait = 'trot';
+  }
+
+  /** The hardest a dog swings its line at this pace (rad/s). */
+  private maxSwing(pace: number): number {
+    return SEARCH_LATERAL_ACCEL / Math.max(pace * PROPERTY_PX_TO_M, .8);
+  }
+
+  private decide(dtMs: number, birds: Bird[], env: DogEnv): void {
     this.scentClockMs += dtMs;
     this.sampleTravel(dtMs);
     const wasWaitingForHandler = this.waitingForHandler;
@@ -756,7 +839,7 @@ export class Dog {
       this.gait = this.raptorDuty === 'guarding' ? 'still' : 'trot';
       if (this.raptorDuty === 'approaching') {
         this.heading = Math.atan2(env.guardRaptor.y-this.pos.y,env.guardRaptor.x-this.pos.x);
-        this.advance(this.heading, Math.min(d,RECALL_SPEED*movementDt));
+        this.advance(this.heading, Math.min(d,RECALL_SPEED*movementDt), d);
       } else this.staminaMs = Math.min(this.maxStaminaMs,this.staminaMs+dtMs*HEEL_RECOVER_MULT);
       return;
     }
@@ -811,7 +894,8 @@ export class Dog {
         return;
       }
       this.heading = Math.atan2(env.hunterPos.y - this.pos.y, env.hunterPos.x - this.pos.x);
-      this.advance(this.heading, RECALL_SPEED * movementDt);
+      this.advance(this.heading, RECALL_SPEED * movementDt,
+        dist(this.pos, env.hunterPos) - (env.recallArriveRange ?? RECALL_ARRIVE) * .8);
       return;
     }
 
@@ -1104,6 +1188,12 @@ export class Dog {
     if (bird) {
       this.quietSearchMs = 0;
       this.checkInMsLeft = 0;
+      if (env.momentum && this.state === 'tracking' && this.scentStage !== 'none' && this.scentTargetId !== null
+        && this.scentTargetId !== bird.id && this.scentSample && dist(this.scentSample, bird.pos) <= SCENT_NEIGHBOUR) {
+        // A gust brings another bird of the same covey: still the same find,
+        // so the dog works on up the scent instead of stopping dead again.
+        this.scentTargetId = bird.id;
+      }
       if (this.state !== 'tracking' || this.scentTargetId !== bird.id || this.scentStage === 'none') {
         if (fieldScent && this.slamsInto(bird, env, wasWaitingForHandler)) this.beginSlam(bird);
         else this.beginScentApproach(bird, 'checking');
@@ -1170,7 +1260,9 @@ export class Dog {
             return;
           }
           const maturity = clamp((this.skill('scent') - 1) / 9, 0, 1);
-          this.scentCastPhase += dt * Math.PI * 2 / (2.6 + this.profile.breed.motion.searchLooseness * .8 - maturity * .4);
+          // No two casts are alike: a wide one takes longer than a short one.
+          const cast = env.momentum ? 1 + .38 * castVariation(this.scentCastPhase, bird.id) : 1;
+          this.scentCastPhase += dt * Math.PI * 2 / (2.6 + this.profile.breed.motion.searchLooseness * .8 - maturity * .4) / cast;
           const close = clamp((birdDistance - POINT_SETTLE_RANGE - 5) / 25, 0, 1);
           // Working the cone: the dog casts back and forth across the wind
           // to find the edges of the scent and moves up it, rather than
@@ -1180,12 +1272,18 @@ export class Dog {
           const faint = 1 - confidence;
           const arc = (FIELD_CONE_ARC + style.locateArc * .5) * (.55 + faint * .75) * (.3 + close * .7) * (1.1 - maturity * .2);
           const cross = env.windAngle === undefined ? 0 : Math.sin(env.windAngle - direct);
-          const offset = Math.sin(this.scentCastPhase) * arc * this.scentArcSign + cross * arc * .25;
+          const offset = Math.sin(this.scentCastPhase) * arc * cast * this.scentArcSign + cross * arc * .25;
           this.heading = turnToward(this.heading, direct + offset, 3.2 * dt);
           // Birdy: the dog stays up on its feet through the first, faint part
           // of the cone and comes down to a careful trot as the scent firms.
-          this.gait = confidence < .45 ? 'run' : 'trot';
-          const pace = (.5 + close * (.1 + maturity * .04)) * (confidence < .45 ? 1 : 1.6);
+          // With momentum it settles from one to the other once: a gust that
+          // brushes the line does not flip it back and forth.
+          if (env.momentum) {
+            this.scentFirm += (confidence - this.scentFirm) * (1 - Math.exp(-dt / .5));
+            this.scentCareful = this.scentFirm > (this.scentCareful ? .3 : .5);
+          } else this.scentCareful = confidence >= .45;
+          this.gait = this.scentCareful ? 'trot' : 'run';
+          const pace = (.5 + close * (.1 + maturity * .04)) * (this.scentCareful ? 1.6 : 1);
           this.advanceTowardPoint(this.heading, birdDistance, this.workingSpeed(env, this.trackSpeed) * pace * movementDt);
           if (dist(this.pos, bird.pos) <= POINT_SETTLE_RANGE + 5 && this.scentLocatedMs >= style.locateMs &&
             (handlerReady || this.scentHandlerHoldMs >= 8000)) {
@@ -1415,12 +1513,13 @@ export class Dog {
       }
       // Interior comb: tight serpentine with a soft pull toward the core
       // (pups spend almost all their budget here).
-      this.weavePhase += workDt * WEAVE_RATE * COVER_WEAVE_MULT;
+      const comb = env.momentum ? 1 + .34 * castVariation(this.weavePhase, 7) : 1;
+      this.weavePhase += workDt * WEAVE_RATE * COVER_WEAVE_MULT / comb;
       const toCore = Math.atan2(rectCy(patch) - this.pos.y, rectCx(patch) - this.pos.x);
       this.heading = turnToward(this.heading, toCore, 0.9 * workDt);
       this.steerInsideRect(workDt, patch, localBeat ? Math.min(2, patch.w * .2, patch.h * .2) : COVER_EDGE_MARGIN);
       this.steerToAnchor(dt, env.workAnchor ?? env.hunterPos, this.effectiveRangeRadius(env));
-      this.advanceSearch(Math.sin(this.weavePhase) * this.weave, this.workingSpeed(env, this.speed) * movementDt, dt, continuousSearch);
+      this.advanceSearch(Math.sin(this.weavePhase) * this.weave * comb, this.workingSpeed(env, this.speed) * movementDt, dt, continuousSearch);
       return;
     }
 
@@ -1440,7 +1539,8 @@ export class Dog {
       const objective = this.nextObjective(env, quarterAnchor, range, dtMs);
       if (objective) {
         const ox = objective.x - quarterAnchor.x, oy = objective.y - quarterAnchor.y, od = Math.hypot(ox, oy) || 1;
-        fx += ox / od * OBJECTIVE_LEAN; fy += oy / od * OBJECTIVE_LEAN;
+        const lean = OBJECTIVE_LEAN + OBJECTIVE_RECOVER * Math.max(0, -(ox * fx + oy * fy) / od);
+        fx += ox / od * lean; fy += oy / od * lean;
         const fl = Math.hypot(fx, fy) || 1;
         fx /= fl; fy /= fl;
       }
@@ -1607,7 +1707,11 @@ export class Dog {
     // go; the body gets there like a running animal: it brakes in proportion
     // to how hard it must turn, the turn radius widens with speed, and it
     // accelerates out of the turn instead of snapping to a new line.
-    if (this.travelDir === null) this.travelDir = desired;
+    if (this.travelDir === null) {
+      // Momentum carries on from whatever the dog was already doing.
+      this.travelDir = this.carry > 0 ? this.moveDir : desired;
+      if (this.momentum && distance > 0) this.travelPace = clamp(this.carry * dt / distance, .3, 1);
+    }
     const error = Math.abs(Math.atan2(Math.sin(desired - this.travelDir), Math.cos(desired - this.travelDir)));
     const brake = clamp(1 - (error - .35) / 1.9, SEARCH_BRAKE_FLOOR, 1);
     const paceRate = brake < this.travelPace ? SEARCH_DECEL_RATE : SEARCH_ACCEL_RATE;
@@ -1619,7 +1723,7 @@ export class Dog {
     const before = this.heading;
     this.advance(this.travelDir, travel);
     // An obstacle detour bends the actual path as well as the steering line.
-    this.travelDir += this.heading - before;
+    this.travelDir = this.momentum && this.carry > 0 ? this.moveDir : this.travelDir + this.heading - before;
   }
 
   /** Follow the handler's direction of travel from sampled positions. */
@@ -1698,7 +1802,10 @@ export class Dog {
     const ahead = { x: this.pos.x + Math.cos(this.slamHeading) * step, y: this.pos.y + Math.sin(this.slamHeading) * step };
     const floor = Math.min(dist(this.pos, bird.pos), POINT_SETTLE_RANGE - 1.5);
     if (dist(ahead, bird.pos) < floor) step = 0;
-    if (step > 0) this.advance(this.slamHeading, step);
+    if (!this.momentum) { if (step > 0) this.advance(this.slamHeading, step); return; }
+    this.travelled = true;
+    if (step > 0) this.place(this.slamHeading, Math.min(step, this.maxTravel));
+    if (step <= 0 || this.slamMs <= 0) this.carry = 0;
   }
 
   private beginScentApproach(bird: Bird, stage: Exclude<DogScentStage, 'none'>): void {
@@ -1707,6 +1814,7 @@ export class Dog {
     this.scentSample = null;
     this.scentCloseOrigin = stage === 'stalking' ? { ...bird.pos } : null;
     this.scentCastPhase = 0;
+    this.scentFirm = 0; this.scentCareful = false;
     this.scentLostMs = 0;
     this.scentHandlerHoldMs = 0;
     // Alternate the opening cast without consuming the gameplay RNG stream
@@ -1817,14 +1925,15 @@ export class Dog {
     this.heading = turnToward(this.heading, desired, (env.retrieveTurnRate ?? Infinity) * dt);
     const alignment = Math.cos(desired - this.heading);
     // Turn before travelling after pickup; don't skate backwards through a U-turn.
-    if (alignment < .5) { this.gait = 'still'; return; }
+    // With momentum it walks a tight turn instead, as a dog does with a bird.
+    if (!this.momentum && alignment < .5) { this.gait = 'still'; return; }
     const available = Math.max(0, dist(this.pos, target) - range * .8);
-    this.advance(this.heading, Math.min(available, requested) * Math.max(0, alignment));
+    this.advance(this.heading, Math.min(available, requested) * Math.max(this.momentum ? .2 : 0, alignment), available);
   }
 
   private advanceTowardPoint(heading: number, distance: number, requested: number): void {
     const available = Math.max(0, distance - POINT_SETTLE_RANGE);
-    this.advance(heading, Math.min(requested, available));
+    this.advance(heading, Math.min(requested, available), available);
   }
 
   /** Checked patches become interesting again as their cooldown runs out. */
@@ -2332,8 +2441,37 @@ export class Dog {
     }
   }
 
-  private advance(heading: number, distance: number): void {
-    distance = Math.min(distance, this.maxTravel);
+  /** Travel this tick. `stopIn` is how far off the dog means to stop, if it does. */
+  private advance(heading: number, distance: number, stopIn = Infinity): void {
+    if (!this.momentum) { this.place(heading, Math.min(distance, this.maxTravel)); return; }
+    this.travelled = true;
+    const dt = this.tickDt, m = 1 / PROPERTY_PX_TO_M;
+    const working = this.state === 'tracking' || this.state === 'pointing';
+    let want = distance / dt;
+    if (stopIn < Infinity) want = Math.min(want, Math.max(MOMENTUM_ARRIVE_FLOOR * m, Math.sqrt(2 * MOMENTUM_ARRIVE * m * Math.max(0, stopIn))));
+    let line = heading;
+    if (this.carry > .3 * m) {
+      // It cannot turn on the spot at a run: it checks itself, hard for a
+      // reversal, and comes round on the tightest curve that pace allows.
+      const off = Math.abs(Math.atan2(Math.sin(heading - this.moveDir), Math.cos(heading - this.moveDir)));
+      want *= clamp(1 - (off - .5) / 1.6, .2, 1);
+      line = turnToward(this.moveDir, heading, this.maxSwing(this.carry) * dt);
+    }
+    const pace = clamp(want, this.carry - (working ? MOMENTUM_WORK_BRAKE : MOMENTUM_BRAKE) * m * dt,
+      this.carry + (working ? MOMENTUM_WORK_ACCEL : MOMENTUM_ACCEL) * m * dt);
+    this.place(line, Math.min(pace * dt, stopIn, this.maxTravel));
+  }
+
+  /** Put the dog this far along this line, round anything solid. */
+  private place(heading: number, distance: number): void {
+    const from = this.momentum ? { ...this.pos } : null;
+    const travel = this.shift(heading, distance);
+    if (!from) return;
+    this.carry = dist(from, this.pos) / this.tickDt;
+    this.moveDir = travel;
+  }
+
+  private shift(heading: number, distance: number): number {
     if (this.obstacles.length) {
       // The travel direction may include a temporary quartering weave.
       // Feed back only an obstacle's detour, not that weave: accumulating
@@ -2342,11 +2480,12 @@ export class Dog {
       this.heading += travel - heading;
       this.pos.x = clamp(this.pos.x, this.bounds.x + 4, this.bounds.x + this.bounds.w - 4);
       this.pos.y = clamp(this.pos.y, this.bounds.y + 4, this.bounds.y + this.bounds.h - 4);
-      return;
+      return travel;
     }
     this.pos = {
       x: clamp(this.pos.x + Math.cos(heading) * distance, this.bounds.x + 4, this.bounds.x + this.bounds.w - 4),
       y: clamp(this.pos.y + Math.sin(heading) * distance, this.bounds.y + 4, this.bounds.y + this.bounds.h - 4),
     };
+    return heading;
   }
 }

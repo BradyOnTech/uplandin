@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { createGeneratedGriffonHead, createGeneratedGspHead, createGeneratedSetterHead } from './generatedGspHead';
-import { BOUND_STRIDE, createLocomotionPose, writeLocomotionPose, type GallopLead, type LocomotionGait, type FootTuple } from './locomotion';
+import { pasternLean, swingSolePitch, BOUND_STRIDE, createLocomotionPose, writeLocomotionPose, type GallopLead, type LocomotionGait, type FootTuple } from './locomotion';
 import { createTwoBoneSolution, solveTwoBone } from './legIk';
 import { createCollarGeometry, createCollarMaterial, measureNeck } from './generatedCollar';
 import { germanShorthairedPointerAppearance, isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
@@ -719,6 +719,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // nearly level with it.
   const pointTail = setter ? 1.2 : griffon ? .08 : .20;
   const setPose = (pose: 'stand' | 'point', presence = 1) => {
+    lean.fill(0); sole.fill(0);
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
     if (pose === 'point') {
       const t = THREE.MathUtils.clamp(presence, 0, 1);
@@ -740,6 +741,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     root.updateMatrixWorld(true); skeleton.update(); if(!live){skin.computeBoundingBox(); skin.computeBoundingSphere();}
   };
   const locomotion = createLocomotionPose(), solution = createTwoBoneSolution();
+  /** Lean of each pastern from the ground's normal, and each sole's pitch from
+   * the ground (rad; `pasternLean`). The gait sets them, a pose stands square. */
+  const lean = [0, 0, 0, 0], sole = [0, 0, 0, 0];
   const chains = paws.map(paw => {
     const distal = paw.parent as THREE.Bone, lower = distal.parent as THREE.Bone, upper = lower.parent as THREE.Bone;
     return { paw,distal,lower,upper,
@@ -762,14 +766,15 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     let clamped = 0;
     chains.forEach((leg,i) => {
       const foot=locomotion.feet[i], footY=.023+foot.lift;
+      lean[i]=pasternLean(gait,i,foot);sole[i]=swingSolePitch(lean[i],foot);
       const shoulderTravel=i<2?locomotion.scapulaZ[i]*strideScale:0;
       leg.upper.position.z+=shoulderTravel;
-      solveTwoBone(footY+leg.distalLength-leg.baseY-body.position.y,leg.footZ+foot.z*strideScale-shoulderTravel,leg.upperLength,leg.lowerLength,i<2?-1:1,solution);
+      solveTwoBone(footY+leg.distalLength*Math.cos(lean[i])-leg.baseY-body.position.y,leg.footZ+foot.z*strideScale-shoulderTravel+leg.distalLength*Math.sin(lean[i]),leg.upperLength,leg.lowerLength,i<2?-1:1,solution);
       if(solution.clamped)clamped++;
       leg.upper.rotation.x=leg.upperAngle-solution.upper;
       leg.lower.rotation.x=leg.lowerAngle-solution.lowerAbsolute-leg.upper.rotation.x;
-      leg.distal.rotation.x=leg.distalAngle-leg.upper.rotation.x-leg.lower.rotation.x;
-      leg.paw.rotation.x=-leg.upper.rotation.x-leg.lower.rotation.x-leg.distal.rotation.x;
+      leg.distal.rotation.x=leg.distalAngle+lean[i]-leg.upper.rotation.x-leg.lower.rotation.x;
+      leg.paw.rotation.x=sole[i]-leg.upper.rotation.x-leg.lower.rotation.x-leg.distal.rotation.x;
     });
     // The raised standing carriage lowers into a working reach with speed.
     // A bounding dog carries its head up to see over the cover it leaps.
@@ -802,7 +807,13 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   };
   const hip=new THREE.Vector3(),wrist=new THREE.Vector3(),direction=new THREE.Vector3(),bendAxis=new THREE.Vector3(),elbow=new THREE.Vector3(),aim=new THREE.Vector3(),normalLocal=new THREE.Vector3();
   const inverse=new THREE.Quaternion(),parentWorld=new THREE.Quaternion(),desiredWorld=new THREE.Quaternion(),rootWorld=new THREE.Quaternion();
-  const up=new THREE.Vector3(0,1,0),forward=new THREE.Vector3(0,0,1);
+  const up=new THREE.Vector3(0,1,0),forward=new THREE.Vector3(0,0,1),across=new THREE.Vector3(1,0,0);
+  const side=new THREE.Vector3(),pastern=new THREE.Vector3(),pitched=new THREE.Quaternion();
+  /** Which way a paw's pastern stands off the ground, in the world. */
+  const pasternOf=(i:number,normal:THREE.Vector3)=>{
+    pastern.copy(normal);
+    return lean[i]===0?pastern:pastern.applyAxisAngle(side.copy(across).applyQuaternion(root.getWorldQuaternion(rootWorld)),lean[i]);
+  };
   /** Targets and normals are world-space; all limb joints retain their authored lengths. */
   const solveWorldFeet=(targets: readonly THREE.Vector3[], normals: readonly THREE.Vector3[], posedFoot = -1)=>{
     root.updateMatrixWorld(true);root.getWorldQuaternion(rootWorld);
@@ -811,7 +822,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       if (i === posedFoot) return;
       const parent=leg.upper.parent as THREE.Bone;parent.getWorldQuaternion(parentWorld);
       hip.copy(leg.upper.position);
-      wrist.copy(targets[i]).addScaledVector(normals[i],leg.distalLength);parent.worldToLocal(wrist);
+      wrist.copy(targets[i]).addScaledVector(pasternOf(i,normals[i]),leg.distalLength);parent.worldToLocal(wrist);
       direction.copy(wrist).sub(hip);const raw=direction.length();direction.normalize();
       const distance=THREE.MathUtils.clamp(raw,Math.abs(leg.upperLength-leg.lowerLength)+1e-5,leg.upperLength+leg.lowerLength-1e-5);
       if(Math.abs(distance-raw)>1e-5)clamped++;
@@ -822,12 +833,13 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       leg.upper.quaternion.setFromUnitVectors(aim.copy(leg.lower.position).normalize(),wrist.copy(elbow).normalize());
       aim.copy(direction).multiplyScalar(distance).sub(elbow).applyQuaternion(inverse.copy(leg.upper.quaternion).invert()).normalize();
       leg.lower.quaternion.setFromUnitVectors(bendAxis.copy(leg.distal.position).normalize(),aim);
-      normalLocal.copy(normals[i]).applyQuaternion(inverse.copy(parentWorld).invert());
+      normalLocal.copy(pasternOf(i,normals[i])).applyQuaternion(inverse.copy(parentWorld).invert());
       inverse.copy(leg.upper.quaternion).multiply(leg.lower.quaternion).invert();
       aim.copy(normalLocal).negate().applyQuaternion(inverse);
       leg.distal.quaternion.setFromUnitVectors(bendAxis.copy(leg.paw.position).normalize(),aim);
       leg.distal.updateWorldMatrix(true,false);leg.distal.getWorldQuaternion(inverse).invert();
       desiredWorld.setFromUnitVectors(up,normals[i]).multiply(rootWorld);
+      if(sole[i]!==0)desiredWorld.multiply(pitched.setFromAxisAngle(across,sole[i]));
       leg.paw.quaternion.copy(inverse).multiply(desiredWorld);
     });
     root.updateMatrixWorld(true);skeleton.update();if(!live){skin.computeBoundingBox();skin.computeBoundingSphere();}
@@ -837,7 +849,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
    * normal; negative when the paw cannot get there from where the body is. */
   const reachSlack=(i:number,target:THREE.Vector3,normal:THREE.Vector3)=>{
     const leg=chains[i];root.updateMatrixWorld(true);
-    wrist.copy(target).addScaledVector(normal,leg.distalLength);leg.upper.getWorldPosition(hip);
+    wrist.copy(target).addScaledVector(pasternOf(i,normal),leg.distalLength);leg.upper.getWorldPosition(hip);
     return leg.upperLength+leg.lowerLength-wrist.distanceTo(hip);
   };
   /** Lower the supported body only as far as required by finite limb reach. */
@@ -845,7 +857,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     root.updateMatrixWorld(true);let allowed=body.position.y;
     chains.forEach((leg,i)=>{
       if (i === posedFoot) return;
-      wrist.copy(targets[i]).addScaledVector(normals[i],leg.distalLength);root.worldToLocal(wrist);
+      wrist.copy(targets[i]).addScaledVector(pasternOf(i,normals[i]),leg.distalLength);root.worldToLocal(wrist);
       // A supported torso may pitch or bank. Measure the actual hip in the
       // root frame rather than assuming that every shoulder stays upright.
       leg.upper.getWorldPosition(hip);root.worldToLocal(hip);
@@ -857,7 +869,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     body.position.y=Math.max(-.14,allowed);root.updateMatrixWorld(true);return body.position.y;
   };
   setPose('stand');
-  return { root, joints, paws, setPose, liftPointingPaw, setLocomotion, setSwimming, solveWorldFeet, fitBodyToFeet, reachSlack, pointTail, material, skin, skeleton, collar,
+  return { root, joints, paws, lean, sole, setPose, liftPointingPaw, setLocomotion, setSwimming, solveWorldFeet, fitBodyToFeet, reachSlack, pointTail, material, skin, skeleton, collar,
     stats: { triangles: geometries.reduce((n,g) => n + g.getAttribute('position').count / 3,0), meshes: geometries.length, materials: 1, geometryBytes: geometries.reduce((n,g) => n + Object.values(g.attributes).reduce((s,a) => s + a.array.byteLength,0),0) },
     collarStats: { triangles: (collarGeometry.index?.count ?? 0) / 3, materials: 1 },
     dispose() { geometries.forEach(g => g.dispose()); material.dispose(); collarGeometry.dispose(); collarMaterial.dispose(); skeleton.dispose(); root.removeFromParent(); },

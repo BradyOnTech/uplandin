@@ -28,6 +28,10 @@ const PACE_STRIDE: Partial<Record<LocomotionGait, number>> = { gallop: 5.2, cant
 const BRAKE_PACE = 3;
 /** How long the braking stop takes to rock back (s). */
 const BRAKE_S = .35;
+/** The change of pace (m/s²) that throws the dog's weight all the way fore or aft. */
+const EFFORT_FULL = 9;
+/** On a long straight run a dog swaps leads now and then: after this many strides, this often. */
+const STRAIGHT_LEAD_STRIDES = 5, STRAIGHT_LEAD_CHANCE = .16;
 /** How long the dog holds its give and settles after the bird leaves its mouth (s). */
 const AFTER_DELIVER_S = .55;
 /** How far a handoff's offer lowers from the carried head pose (rad). */
@@ -80,6 +84,10 @@ export class GeneratedFieldMotion {
   private lastPace=0;
   private brake=0;
   private brakeFor=BRAKE_S;
+  /** Gathering speed (+) or pulling up (-), -1..1: where the dog's weight is. */
+  private effort=0;
+  private pace=0;
+  private leadStrides=0;
   /** How far into a creep's crouch the pup is (0..1). */
   private creep=0;
   clamped=0;
@@ -123,6 +131,9 @@ export class GeneratedFieldMotion {
   /** Seconds since the dog last stopped travelling. */
   private stillFor=0;
   private lastYaw=0;
+  /** Pastern lean and sole pitch last frame, and where the current blend set out from. */
+  private lastLegs=new Float64Array(8);
+  private fromLegs=new Float64Array(8);
   private transitionTime=.24;
   private transitionRaised=false;
   private transitionFree=[false,false,false,false];
@@ -264,7 +275,11 @@ export class GeneratedFieldMotion {
         }
         // Into a turn on the inside lead; the change is made in the air
         // between strides, the way a dog swaps leads. A straight run keeps it.
+        const led=this.lead;
         if(this.turn>LEAD_TURN)this.lead='right';else if(this.turn<-LEAD_TURN)this.lead='left';
+        else if((this.gait==='gallop'||this.gait==='canter')&&this.leadStrides>STRAIGHT_LEAD_STRIDES&&this.random()<STRAIGHT_LEAD_CHANCE)
+          this.lead=led==='left'?'right':'left';
+        this.leadStrides=this.lead===led?this.leadStrides+1:0;
         this.strideVariation=1+(this.random()-.5)*.06;
         this.vigor=this.breedVigor()*(1+(this.random()-.5)*.24);
       }
@@ -279,13 +294,19 @@ export class GeneratedFieldMotion {
       this.transitionTime=0;this.transitionRaised=wasRaised;
       this.transitionFree=this.feet.map(f=>!f.locked);
       this.pose.forEach(p=>{p.fromPosition.copy(p.previousPosition);p.fromRotation.copy(p.previousRotation);});
+      this.fromLegs.set(this.lastLegs);
     }
     this.transitionTime=Math.min(.24,this.transitionTime+Math.max(0,dt));
     const blending=this.transitionTime<.24;
     if(blending) {
       const t=this.transitionTime/.24,blend=t*t*(3-2*t);
       this.pose.forEach(p=>{p.node.position.lerpVectors(p.fromPosition,p.node.position,blend);p.node.quaternion.slerp(p.fromRotation,1-blend);});
+      for(let i=0;i<4;i++){
+        this.asset.lean[i]=THREE.MathUtils.lerp(this.fromLegs[i],this.asset.lean[i],blend);
+        this.asset.sole[i]=THREE.MathUtils.lerp(this.fromLegs[i+4],this.asset.sole[i],blend);
+      }
     }
+    for(let i=0;i<4;i++){this.lastLegs[i]=this.asset.lean[i];this.lastLegs[i+4]=this.asset.sole[i];}
     const desiredBody=this.asset.joints.body.position.y;
     this.bodyHeight=reset?desiredBody:THREE.MathUtils.lerp(this.bodyHeight,desiredBody,1-Math.exp(-dt*12));
     // A bound's leap is ballistic and exact, never smoothed into a lag.
@@ -298,13 +319,20 @@ export class GeneratedFieldMotion {
     if(!moving&&this.wasMoving&&!reset&&slam===null&&this.lastPace>BRAKE_PACE){this.brake=Math.min(1,this.lastPace/5.5);this.brakeFor=0;}
     if(moving||reset)this.brakeFor=BRAKE_S;else this.brakeFor=Math.min(BRAKE_S,this.brakeFor+Math.max(0,dt));
     const braking=this.brakeFor<BRAKE_S?this.brake*Math.sin(Math.PI*this.brakeFor/BRAKE_S):0;
-    const kick=skidding?Math.sin(Math.PI*Math.min(1,slam!/.7)):braking*.6;
+    // The same goes for every change of pace: pulling up drops the forehand
+    // and tucks the hips under; driving off lifts it over the haunches.
+    const paceNow=moving?presentationSpeed??speed:0;
+    const change=reset||dt<=0?0:THREE.MathUtils.clamp((paceNow-this.pace)/dt/EFFORT_FULL,-1,1);
+    this.effort=reset?0:THREE.MathUtils.lerp(this.effort,change,1-Math.exp(-Math.max(0,dt)/.1));
+    this.pace=paceNow;
+    const pulling=skidding||this.gait==='bound'?0:Math.max(0,-this.effort),driving=moving&&this.gait!=='bound'?Math.max(0,this.effort):0;
+    const kick=skidding?Math.sin(Math.PI*Math.min(1,slam!/.7)):Math.max(braking*.6,pulling*.85);
     const leapPitch=moving&&this.gait==='bound'&&contacts?contacts.pitch*this.boundHeight/.45:0;
-    const supportOffset=this.bodySupport.update(this.asset,this.ground,x,z,yaw,speed,signedTurnRate,dt,moving,reset,.12*kick+leapPitch);
+    const supportOffset=this.bodySupport.update(this.asset,this.ground,x,z,yaw,speed,signedTurnRate,dt,moving,reset,.12*kick-.075*driving+leapPitch);
     // A creeping pup moves low and deliberate.
     const creeping=moving&&!!field?.creeping;
     this.creep=reset?(creeping?1:0):THREE.MathUtils.clamp(this.creep+(creeping?1:-1)*Math.max(0,dt)/.3,0,1);
-    const crouch=.035*kick+CREEP_CROUCH*this.creep;
+    const crouch=.035*kick+.02*driving+CREEP_CROUCH*this.creep;
     this.asset.joints.body.position.y-=crouch;
     root.updateMatrixWorld(true);
     // An airborne pointing paw carries the authored bend through entry and
@@ -385,17 +413,25 @@ export class GeneratedFieldMotion {
       }
       this.groundNormal(foot.target.x,foot.target.z,foot.normal);
     });
+    // A paw on the ground stands flat; one stepping to a new hold folds.
+    this.feet.forEach((foot,i)=>{
+      if(foot.step>0){const fold=Math.sin(Math.PI*foot.step);this.asset.lean[i]+=(.6-this.asset.lean[i])*fold;this.asset.sole[i]=.5*fold;}
+      else if(foot.locked)this.asset.sole[i]=0;
+    });
     // The stride's trunk: rock, rise and bend over the chosen contacts, and
     // curve through the loin round a turn, the hips trailing inside the chest.
     const curving=moving&&this.gait!=='bound'?this.turn/Math.max(1,speed):0;
     this.curve=reset?curving:THREE.MathUtils.lerp(this.curve,curving,1-Math.exp(-Math.max(0,dt)/.12));
     const bend=THREE.MathUtils.clamp(this.curve*BEND_SPAN,-.3,.3);
     const gaitLift=this.gaitBody.apply(this.asset,-bend);
+    this.asset.joints.pelvis.rotation.x+=.08*driving-.16*pulling;
     // The head holds the line of travel against the trunk's rocking, leads a
     // turn by a few degrees before the trunk curves, and steadies the gait's
     // pitch; the neck takes half, the head the rest.
     const turnLead=moving&&this.gait!=='bound'?THREE.MathUtils.clamp(this.turn/5,-.2,.2)*(.72+.28*this.breedMotion.headFreedom):0;
-    this.asset.joints.neck.rotation.x+=gaitBody.pitch*.5;
+    // Pulling up, the head comes up over the forehand; driving, it reaches on.
+    this.asset.joints.neck.rotation.x+=gaitBody.pitch*.5-.2*pulling+.09*driving;
+    this.asset.joints.head.rotation.x+=.1*pulling-.04*driving;
     this.asset.joints.neck.rotation.y+=bend*.8+turnLead*.35;
     this.asset.joints.head.rotation.y+=bend*.4+turnLead*.65;
     // Shift the supported chest toward the fall before solving the legs.
@@ -436,6 +472,8 @@ export class GeneratedFieldMotion {
       this.asset.joints.tail.rotation.y+=Math.sin(phase)*sway*this.tailStride;
       this.asset.joints.tail.rotation.x+=Math.cos(phase*2)*sway*.35*this.tailStride;
     }
+    // The tail balances a hard stop.
+    if(!retrieve)this.asset.joints.tail.rotation.x+=.2*pulling*(1-this.pointPresence);
     // A creeping pup is still on its bird: it keeps its point's flag,
     // exactly as the point carries it, high and still through the step.
     if(this.creep>.001){

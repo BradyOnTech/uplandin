@@ -232,3 +232,35 @@ Merged with no conflicts onto Birds M4.
 - Nothing touches the pup scent range or cast hints.
 
 **Still open:** Brady's six motion questions above, and a natural-input playthrough on the new motion.
+
+## Milestone D3: a dog with weight (2026-12-23)
+
+The aim was the "awkward and repetitive" movement. Most of it came from the simulation, not the animation: six recorded four-minute hunts held 191 instant stops, 196 instant starts and 187 jumps of over 0.8 m/s in one tick. All three are now 0.
+
+**Simulation** (`src/game/dog.ts`, behind `DogEnv.momentum`; only the 3D hunt sets it, so the 2D game is unchanged):
+- **Momentum.** The hunt still decides where the dog goes and how fast. Its body now gathers speed, brakes, eases into a stop and comes round on a curve. A tick with no decision no longer freezes it.
+- **Scent work.** It settles from a run to a careful trot once, instead of flipping with every gust. Another bird of the same covey, within 10 yd, carries on the same find.
+- **Casts.** Each swing is wider or tighter than the last (`castVariation`), so the pattern no longer repeats on a beat.
+- **Leading the hunter in circles** (both versions had this). The dog hunts ahead of where the hunter looks, and he looks at his dog, so it could pull them both away from the cover it was making for. It now leans harder toward that cover the further behind it lies (`OBJECTIVE_RECOVER`). This one is not behind the flag; it only acts on grounds with an objective reach (Chukar Ridge).
+
+**Animation:**
+- Paws fold at the wrist in the air and lie flat on the ground (`pasternLean`, `swingSolePitch`).
+- The gallop reaches further, gathers more and streams the hind feet out behind.
+- The trunk drops onto the forehand to brake and lifts to drive off.
+- The trunk follows steep ground up to 0.56 rad, so the hind legs stay under the body.
+
+**Evidence:**
+- **Hunt lab, 312 ten-minute hunts, old against new.** The new dog finds slightly fewer birds, because it slows for its turns.
+  - Quail and prairie ground, 192 hunts: 4.24 coveys a hunt against 4.52 (difference 0.27, standard error 0.13), and 4.40 points against 4.57.
+  - Chukar's West Track, 120 hunts: 4.44 coveys against 4.51, within the noise.
+  - Hunts with no birds at all: 3 of 312 against 2.
+- **Following the dog on Chukar.** With a trained dog, all 160 hunts (40 from each entry) meet birds within five minutes; one of the old dog's did not. With a pup from West Track, all 80 do within seven minutes; again one of the old dog's did not.
+- **Motion bench,** all three breeds, both tiers: no paw drift, sink or float, and the same update cost.
+
+**Tests:** `test/dogMomentum.test.ts` is new. `bobwhiteWalkIn` and `followTheDog` now judge several hunts each. They used to depend on one seed, and bird ids run on between hunts, so even test order could change the result.
+
+**Build:** candidate I (`258899181863b620`). The full suite passes, 2,878 of 2,878, and so do the packaged-build checks.
+- `sightlines` still reports its known scene mismatches: it places its camera from the dog's point, and the new dog points from a slightly different spot.
+- The stock-pond check used to read the compass before its 0.2 s redraw; it now waits for it.
+
+**Still open:** a human playtest and a physical phone.

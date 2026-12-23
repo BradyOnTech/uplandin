@@ -30,7 +30,7 @@ import { build } from 'esbuild';
 import { createServer } from 'node:http';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
 
@@ -136,7 +136,8 @@ const segments = arg('--segments', 'paces').split(',').map(spec => {
   if (which === 'brace') return { name, ground: 'chukar', patches: trace.patches, ticks: span.map(t => t.brace), companion: span.map(({ brace, ...lead }) => lead) };
   // <trace>/lead replays a brace hunt's lead dog with the second dog beside it.
   if (which === 'lead') return { name, ground: 'chukar', patches: trace.patches, ticks: span.map(({ brace, ...lead }) => lead), companion: span.map(t => t.brace) };
-  return { name, ground: 'chukar', patches: trace.patches, ticks: span };
+  // Only Chukar's own ground is rebuilt here; the gentler grounds replay on the flat.
+  return { name, ground: trace.meta.area === 'chukar-ridge' ? 'chukar' : 'flat', patches: trace.patches, ticks: span };
 });
 
 // ---- bundle the browser half against the chosen checkout ----
@@ -144,7 +145,7 @@ const redirect = { name: 'bench-root', setup(b) {
   b.onResolve({ filter: /^\.\.\/src\// }, a => a.importer.startsWith(here) ? { path: resolve(root, a.path.slice(3)) + '.ts' } : undefined);
 } };
 const bundle = await build({ entryPoints: [resolve(here, 'dogMotionBench.ts')], bundle: true, write: false, format: 'esm',
-  platform: 'browser', plugins: [redirect], logLevel: 'error',
+  platform: 'browser', plugins: [redirect], loader: { '.css': 'empty' }, logLevel: 'error',
   define: { __UPLANDIN_BUILD__: JSON.stringify({ version: 'bench', commit: 'bench', releases: [] }), 'import.meta.env': '{"BASE_URL":"/"}' } });
 const config = JSON.stringify({ quality, breeds, views, fps, segments, panel: { w: pw, h: ph }, label });
 const server = createServer((req, res) => {
@@ -159,6 +160,8 @@ const browser = await puppeteer.launch({ headless: true, protocolTimeout: 0,
   args: ['--ignore-gpu-blocklist', '--no-sandbox', ...(args.includes('--gpu') ? ['--use-angle=metal'] : ['--enable-unsafe-swiftshader']),
     ...(args.includes('--uncapped') ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : [])] });
 let result;
+// Without ffmpeg the bench still keeps its stills and numbers.
+const video = spawnSync('ffmpeg', ['-version']).status === 0;
 const encoders = new Map(), still = Number(arg('--still', '6'));
 try {
   const page = await browser.newPage();
@@ -170,7 +173,7 @@ try {
   await page.exposeFunction('saveFrame', async (name, data) => {
     const [segment, frame] = name.split('/'), jpeg = Buffer.from(data.slice(data.indexOf(',') + 1), 'base64');
     let encoder = encoders.get(segment);
-    if (!encoder) {
+    if (!encoder && video) {
       mkdirSync(resolve(out, 'video'), { recursive: true });
       const child = spawn('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'image2pipe', '-framerate', String(fps), '-i', '-',
         '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p', resolve(out, 'video', `${segment}.mp4`)],
@@ -178,7 +181,7 @@ try {
       encoder = { process: child, closed: new Promise(done => child.on("close", done)) };
       encoders.set(segment, encoder);
     }
-    if (!encoder.process.stdin.write(jpeg)) await new Promise(done => encoder.process.stdin.once('drain', done));
+    if (encoder && !encoder.process.stdin.write(jpeg)) await new Promise(done => encoder.process.stdin.once('drain', done));
     if (Number(frame.slice(0, 5)) % still === 0) {
       const file = resolve(out, 'frames', name); mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, jpeg);
     }

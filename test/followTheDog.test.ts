@@ -57,9 +57,9 @@ function follow(areaId: string, drop: string, seed: number, seconds: number): nu
 describe('a hunter who only follows the dog', () => {
   const area = getArea('chukar-ridge');
   it.each(area.dropPoints.map(drop => drop.id))('meets birds from the %s entry on Chukar Ridge', drop => {
-    const firsts = [41, 2026, 48291].map(seed => follow('chukar-ridge', drop, seed, 300));
+    const firsts = [41, 2026, 48291, 1000, 8919, 16838, 24757].map(seed => follow('chukar-ridge', drop, seed, 300));
     // Every hunt meets birds inside five minutes, most well inside three.
     expect(firsts.every(t => t !== null), JSON.stringify(firsts)).toBe(true);
-    expect([...firsts].sort((a, b) => a! - b!)[1]!, JSON.stringify(firsts)).toBeLessThan(180);
-  }, 120_000);
+    expect([...firsts].sort((a, b) => a! - b!)[3]!, JSON.stringify(firsts)).toBeLessThan(180);
+  }, 240_000);
 });

@@ -129,8 +129,11 @@ it('solves translated and rotated world targets on a slope, including sole orien
   dog.paws.forEach((paw,i)=>{
     expect(paw.getWorldPosition(new THREE.Vector3()).distanceTo(targets[i])).toBeLessThan(.00001);
     const up=new THREE.Vector3(0,1,0).applyQuaternion(paw.getWorldQuaternion(new THREE.Quaternion()));
-    expect(up.dot(normals[i])).toBeGreaterThan(.99999);
-  });dog.dispose();
+    // A supporting sole lies flat on the slope; one in the air hangs from its folded wrist.
+    if(dog.sole[i]===0)expect(up.dot(normals[i])).toBeGreaterThan(.99999);
+    else expect(dog.sole[i]).toBeGreaterThan(0);
+  });
+  expect(dog.sole.filter(pitch=>pitch===0).length).toBeGreaterThanOrEqual(2);dog.dispose();
 });
 it('uses four staggered gallop touchdowns and two airborne intervals per cycle',()=>{
   const dog=createGeneratedGsp('lite');let starts=0,wasAirborne=true;

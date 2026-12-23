@@ -55,17 +55,17 @@ export function writeGaitBodyPose(gait: LocomotionGait, cycle: number, lead: Gal
     out.hipRoll = .03 * Math.sin(TAU * c);
   } else if (gait === 'canter') {
     // Trailing hind at 0, the diagonal at .27, the lead fore at .54; one flight from about .86.
-    out.pitch = .075 * Math.cos(TAU * (c - .2)) * vigor;
-    out.heave = .02 * Math.cos(TAU * (c - .93)) * vigor;
-    out.loin = (.11 * pulse(c, .93, .22) - .06 * pulse(c, .47, .18)) * vigor;
+    out.pitch = .085 * Math.cos(TAU * (c - .2)) * vigor;
+    out.heave = .028 * Math.cos(TAU * (c - .93)) * vigor;
+    out.loin = (.15 * pulse(c, .93, .22) - .09 * pulse(c, .47, .18)) * vigor;
     out.hipRoll = side * .018 * Math.sin(TAU * c);
   } else if (gait === 'gallop') {
     // Hinds support from 0 to about .29, fores from .5 to about .79: the
     // long extended flight centres near .40, the short gathered one near .9.
-    out.pitch = .065 * Math.cos(TAU * (c - .33)) * vigor;
-    out.heave = .026 * (Math.cos(2 * TAU * (c - .40)) + .3 * Math.cos(TAU * (c - .40))) / 1.3 * vigor;
+    out.pitch = .078 * Math.cos(TAU * (c - .33)) * vigor;
+    out.heave = .042 * (Math.cos(2 * TAU * (c - .40)) + .3 * Math.cos(TAU * (c - .40))) / 1.3 * vigor;
     // The stretch waits for the hinds to leave the ground (about .29).
-    out.loin = (.19 * pulse(c, .91, .2) - .15 * pulse(c, .45, .15)) * vigor;
+    out.loin = (.24 * pulse(c, .91, .2) - .19 * pulse(c, .45, .16)) * vigor;
     out.hipRoll = side * .02 * Math.sin(TAU * c);
   } else {
     // The bound starts at the drive: the loin opens through the leap and

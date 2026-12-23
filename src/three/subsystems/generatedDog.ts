@@ -138,7 +138,7 @@ export class GeneratedDogSystem implements Subsystem {
     // the torso has the opposite sign. Wrap before clamping in the pose layer.
     this.field.intentYaw=Math.atan2(Math.sin(this.heading-intentHeading),Math.cos(this.heading-intentHeading));
     // A creep step walks out of the point pose; the dog sets up again after.
-    const point=(dog.state==='pointing'&&!creeping)||dog.state==='honoring';
+    const point=(dog.state==='pointing'&&!creeping)||(dog.state==='honoring'&&(dog.gait==='still'||this.speed<=.06));
     this.parting+=((point?2:.9)-this.parting)*(1-Math.exp(-Math.max(0,dt)*(point?3:6)));
     const retrieveId=dog.carryingBirdId??dog.reservedRetrieveId?.();
     const retrieve: GeneratedRetrievePose | undefined = dog.state === 'retrieving'

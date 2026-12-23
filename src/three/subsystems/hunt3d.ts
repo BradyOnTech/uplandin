@@ -445,6 +445,7 @@ export class Hunt3DSystem implements Subsystem {
       // A dog finds its way round a canyon's rims to a fall or a bird.
       ...(solids.length ? (() => { const nav = new LandformNav(solids); return { navigate: (from: Vec2, to: Vec2) => nav.steer(from, to) }; })() : {}),
       retrieveTurnRate: 5,
+      momentum: true,
       effortScale: LIVE_DOG_EFFORT_SCALE,
       movementScale: liveMovementScaleForGait(dog.gait),
       rangeRadius: DOG_RANGES[this.dogRange].radiusM / PROPERTY_PX_TO_M,
