@@ -21,6 +21,15 @@ class MemoryCache {
   }
 }
 
+/** What fetch hands back after following a redirect; a clone keeps both facts. */
+function redirected(url: string, body: string): Response {
+  const response = new Response(body, { status: 200, headers: { 'content-type': 'text/html' } });
+  Object.defineProperties(response, {
+    redirected: { value: true }, url: { value: url }, clone: { value: () => redirected(url, body) },
+  });
+  return response;
+}
+
 function fixture(build = 'new') {
   let online = true;
   const networkFiles = new Map<string, string>([
@@ -28,9 +37,12 @@ function fixture(build = 'new') {
     [`${scope}index3d.html`, '<script src="assets/boot-new.js"></script>'],
     [`${scope}assets/boot-new.js`, 'new game'],
   ]);
+  const redirects = new Map<string, string>();
   const fetch = async (request: Request | URL) => {
     if (!online) throw new Error('network offline');
     const url = request instanceof URL ? request.href : request.url;
+    const landed = redirects.get(url);
+    if (landed) return redirected(landed, networkFiles.get(landed) ?? 'sign in to this Wi-Fi');
     const body = networkFiles.get(url);
     return new Response(body ?? 'missing', { status: body === undefined ? 404 : 200 });
   };
@@ -61,7 +73,7 @@ function fixture(build = 'new') {
     await Promise.all(tasks);
     return result;
   }
-  return { stores, caches, windows, networkFiles, dispatch, offline: () => { online = false; }, skipCount: () => skipCount, claimCount: () => claimCount };
+  return { stores, caches, windows, networkFiles, redirects, dispatch, offline: () => { online = false; }, skipCount: () => skipCount, claimCount: () => claimCount };
 }
 
 it('stages a complete build without replacing an open hunt, then cold-launches offline below a subpath', async () => {
@@ -117,6 +129,34 @@ it('rejects interrupted or mixed-deployment installs and leaves the old shell us
   expect(await (await old.match(`${scope}assets/boot-old.js`))?.text()).toBe('old game');
   f.networkFiles.set(`${scope}precache.json`, JSON.stringify({ build: 'wrong', files: ['index3d.html'] }));
   await expect(f.dispatch('install')).rejects.toThrow('different build');
+  expect(f.skipCount()).toBe(0);
+});
+
+it('validates every cached file before reporting ready or activating, then repairs on retry', async () => {
+  const f = fixture();
+  await f.dispatch('install');
+  const cache = f.stores.get(`${prefix}new`)!;
+  cache.data.delete(`${scope}assets/boot-new.js`);
+  const messages: unknown[] = [];
+  const source = { id: 'first', postMessage: (message: unknown) => messages.push(message) };
+  await f.dispatch('message', { data: { type: 'offline-status' }, source });
+  await f.dispatch('message', { data: { type: 'apply-offline-update' }, source });
+  expect(messages).toEqual([{ type: 'offline-unavailable', build: 'new' }, { type: 'offline-update-blocked', reason: 'incomplete' }]);
+  expect(f.skipCount()).toBe(0);
+  await f.dispatch('message', { data: { type: 'retry-offline-install' }, source });
+  expect(messages.at(-1)).toEqual({ type: 'offline-ready', build: 'new' });
+  expect(cache.data.has(`${scope}assets/boot-new.js`)).toBe(true);
+  await f.dispatch('message', { data: { type: 'offline-status' }, source });
+  expect(messages.at(-1)).toEqual({ type: 'offline-ready', build: 'new' });
+});
+
+it('discards an install whose cache addAll resolves without storing every listed file', async () => {
+  const f = fixture();
+  const cache = await f.caches.open(`${prefix}new`);
+  const original = cache.addAll.bind(cache);
+  cache.addAll = async (requests: Request[]) => { await original(requests.slice(0, -1)); };
+  await expect(f.dispatch('install')).rejects.toThrow('Offline install incomplete');
+  expect(f.stores.has(`${prefix}new`)).toBe(false);
   expect(f.skipCount()).toBe(0);
 });
 
@@ -208,4 +248,37 @@ it('leaves the published version, the update manifest and itself to the network,
   }
   const cached = (await Promise.all([...f.stores.values()].map(store => store.keys()))).flat().map(request => request.url);
   expect(cached.some(url => url.includes('version.json'))).toBe(false);
+});
+
+it('saves a page the host redirected inside the game as a plain copy the browser will open', async () => {
+  const f = fixture();
+  f.redirects.set(`${scope}index3d.html`, `${scope}index3d`);
+  f.networkFiles.set(`${scope}index3d`, 'field page');
+  await f.dispatch('install');
+  await f.dispatch('activate');
+  f.offline();
+  const page = await f.dispatch('fetch', { request: { method: 'GET', mode: 'navigate', url: `${scope}index3d.html` } });
+  expect(page?.redirected).toBe(false);
+  expect(page?.headers.get('content-type')).toBe('text/html');
+  expect(await page?.text()).toBe('field page');
+});
+
+it('never saves a sign-in page from somewhere else as the game', async () => {
+  const f = fixture();
+  f.redirects.set(`${scope}assets/boot-new.js`, 'https://wifi.test/login');
+  await expect(f.dispatch('install')).rejects.toThrow('redirected away');
+  expect(f.stores.has(`${prefix}new`)).toBe(false);
+  const late = `${scope}assets/late.js`;
+  f.redirects.set(late, 'https://wifi.test/login');
+  await f.dispatch('fetch', { request: new Request(late) });
+  expect(await (await f.caches.open(`${prefix}new`)).match(late)).toBeUndefined();
+});
+
+it('opens a redirected page an earlier worker had already saved', async () => {
+  const f = fixture();
+  await f.dispatch('install');
+  await (await f.caches.open(`${prefix}new`)).put(`${scope}index3d.html`, redirected(`${scope}index3d`, 'field page'));
+  const page = await f.dispatch('fetch', { request: { method: 'GET', mode: 'navigate', url: `${scope}index3d.html` } });
+  expect(page?.redirected).toBe(false);
+  expect(await page?.text()).toBe('field page');
 });

@@ -108,7 +108,7 @@ export function chukarGrassGeometry(lite:boolean):THREE.BufferGeometry {
   // Spend the Lite budget on a wider basal body rather than many seed stalks.
   // Every random draw is consumed in both tiers so their outline stays put.
   for(let blade=0;blade<20;blade++){
-    const az=blade*2.399,root=rng()*.13,height=.28+rng()*.43,reach=.24+rng()*.27,width=.016+rng()*.015;
+    const az=blade*2.399,root=rng()*.13,height=.26+rng()*.43,reach=.22+rng()*.25,width=.010+rng()*.010;
     if(lite&&blade%2===0)continue;
     const x=Math.sin(az)*root,z=Math.cos(az)*root,segments=lite?2:3;
     let previous:Point=[x,0,z];
@@ -125,7 +125,7 @@ export function chukarGrassGeometry(lite:boolean):THREE.BufferGeometry {
   // Folded cured leaves interlock around the living core. Their tips return
   // to the ground, so there is no hovering disk or identical upright fan.
   for(let blade=0;blade<16;blade++){
-    const az=blade*2.399+.3,reach=.42+rng()*.22,height=.12+rng()*.13,width=.033+rng()*.014;
+    const az=blade*2.399+.3,reach=.53+rng()*.22,height=.07+rng()*.10,width=.019+rng()*.012;
     if(lite&&blade%3===0)continue;
     const bend=az+.16*Math.sin(blade*1.7),root:Point=[Math.sin(az)*.075,.014,Math.cos(az)*.075];
     const shoulder:Point=[Math.sin(az)*reach*.46,height,Math.cos(az)*reach*.46];
@@ -143,7 +143,7 @@ export function chukarGrassGeometry(lite:boolean):THREE.BufferGeometry {
     surface.ribbon([x,0,z],middle,.0055,az,.72);surface.ribbon(middle,tip,.004,az,.91);
     for(let n=0;n<(lite?1:3);n++){
       const t=.88+n*.04,base:Point=[x+.14*t,h*t,z+.045*t];
-      surface.leaf(base,az+(n%2?1:-1),.072,.011,.98);
+      surface.leaf(base,az+(n%2?1:-1),.068,.008,.98);
     }
   }
   return surface.geometry('chukar-dry-bunchgrass');

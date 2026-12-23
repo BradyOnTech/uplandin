@@ -7,6 +7,7 @@ import type { SlopeApproach } from '../../game/fieldcraft';
 import { isFalconryPractice, FALCONRY_PRACTICE } from '../../game/falconryPractice';
 import { GoshawkFlight } from '../../game/falconry';
 import { ShallowWater } from '../../game/shallowWater';
+import { HANDOFF_PRESENT } from '../handoff';
 import { quailGroundPropObstacles } from './quailGroundProps';
 import { groundKitTrunks } from '../groundKit/groundKit';
 import { LandformNav } from '../../game/landformNav';
@@ -14,11 +15,23 @@ import { getDropPoint, type AreaConfig, type DropPoint } from '../../game/areas'
 import { playWhistle } from '../../audio';
 import { circleBack } from '../../game/birds';
 import { BREEDS, getBreed, type BreedMotion } from '../../game/breeds';
-import { awaitsFirstPoint, inLastSeason, loadCareer, saveCareer, type KennelDog } from '../../game/career';
+import { awaitsFirstPoint, inLastSeason, isRecordId, loadCareer, newRecordId, readCareerState, saveCareerResult, type Career, type KennelDog } from '../../game/career';
+import { attachHuntPhoto, type CareerJournalEntry } from '../../game/huntJournal';
+import { resolveCareerSaveFailure, sameJournalHunt, sameJournalHuntWork, showCareerSaveFailure } from '../careerRecovery';
 import { HOME_HUNT_WEEKS, SEASON_WEEKS, TRIP_HUNT_WEEKS } from '../../game/season';
 import { regionOfArea } from '../../game/regions';
 import { Dog, type CommandResponse, type DogGait, type DogState, type HandlerCommand, type HandlerCommandKind } from '../../game/dog';
-import { dogCommandFeedback, dogNoteFeedback } from '../dogFeedback';
+import {
+  DOG_CALLOUT_MS,
+  MILESTONE_CALLOUT_MS,
+  UNMARKED_FALL_NOTICE,
+  UNMARKED_FALL_PROMPT,
+  deadBirdCommandAvailable,
+  dogCommandFeedback,
+  dogNoteFeedback,
+  type DogFeedbackEvent,
+  type DogFeedbackMeta,
+} from '../dogFeedback';
 import { conditionMults, type Condition } from '../../game/conditions';
 import { createThreeHuntSetup } from '../../game/gameplayMode';
 import type { HuntChallenge } from '../../game/huntChallenge';
@@ -85,8 +98,41 @@ const DEFAULT_DOG_BREED = 'english-setter';
 const LIVE_DOG_AHEAD_M = 5;
 const LIVE_DOG_LEFT_M = 2;
 const LIVE_DOG_RELEASE_MOVE_PX = 1;
-/** A retrieving dog presents the bird this far (m) in front of the hunter. */
-const DELIVERY_AHEAD_M = 1.05;
+/** A retrieving dog presents the bird within a bounded hand-reach distance
+ * (m) in front of the hunter, so the offered mouth/palm read close and the
+ * sleeve need not stretch across the field. Near a rock or the parcel edge
+ * it falls back through progressively closer and angled spots inside bounds. */
+export const DELIVERY_AHEAD_M = HANDOFF_PRESENT.aheadM;
+const DELIVERY_BOUNDS_INSET_PX = 5;
+const DELIVERY_FALLBACKS: readonly (readonly [aheadM: number, sideM: number])[] = [
+  [DELIVERY_AHEAD_M, 0], [1.0, 0],
+  [1.25, 1.0], [1.25, -1.0],
+  [1.1, .65], [1.1, -.65], [-1.2, 0],
+];
+/** Choose the presentation spot for a returning dog without putting it in
+ * rock, outside its keep-in, or underfoot. Pure so framing can be tested. */
+export function planDeliverySpot(
+  hunter: Readonly<Vec2>,
+  forwardX: number,
+  forwardZ: number,
+  world: Readonly<{ x: number; y: number; w: number; h: number }>,
+  blocked: (x: number, y: number) => boolean,
+  out: Vec2 = { x: 0, y: 0 },
+): Vec2 {
+  const length = Math.hypot(forwardX, forwardZ) || 1;
+  const fx = forwardX / length, fz = forwardZ / length;
+  const minX = world.x + DELIVERY_BOUNDS_INSET_PX, maxX = world.x + world.w - DELIVERY_BOUNDS_INSET_PX;
+  const minY = world.y + DELIVERY_BOUNDS_INSET_PX, maxY = world.y + world.h - DELIVERY_BOUNDS_INSET_PX;
+  for (const [ahead, side] of DELIVERY_FALLBACKS) {
+    const x = hunter.x + (fx * ahead - fz * side) / PROPERTY_PX_TO_M;
+    const y = hunter.y + (fz * ahead + fx * side) / PROPERTY_PX_TO_M;
+    if (x < minX || x > maxX || y < minY || y > maxY || blocked(x, y)) continue;
+    out.x = x; out.y = y;
+    return out;
+  }
+  out.x = hunter.x; out.y = hunter.y;
+  return out;
+}
 /** 2D's 75 px/s reads as 69 m/s under the 3D yard mapping. */
 const LIVE_DOG_MOVEMENT_SCALE = 0.05;
 // The short 2D work clock must make the same transition as field travel.
@@ -225,10 +271,27 @@ export class Hunt3DSystem implements Subsystem {
   }> = [];
   /** Slow deterministic acceleration/deceleration while actively searching. */
   private pacePhases: number[] = [];
-  /** Career settlement is idempotent even if the HUD renders many frames. */
+  /** A verified settlement writes once; a failed one stays retryable from the
+   * latest stored career, so retrying never duplicates the day's award. */
   private careerDogIds: Array<string | null> = [];
   private careerResult: CareerHuntResult | null = null;
-  private careerSettled = false;
+  private careerSaved = false;
+  private careerSavePending = false;
+  private careerPendingExportable = false;
+  private trainingSaved = false;
+  private trainingSavePending = false;
+  private trainingPendingExportable = false;
+  /** The readable career as it stood when this hunt/training launched. Used
+   * only to offer a pending copy if storage later becomes unreadable. */
+  private careerBaseSnapshot: Career | null = null;
+  /** Stable local career-instance token and this hunt's settlement token,
+   * assigned outside simulation rules. Legacy saves may lack an instance id. */
+  private careerLaunchInstanceId: string | null = null;
+  private careerSettlementId = newRecordId();
+  /** Tailgate print waiting for its settled hunt to land, or for a separate
+   * photo retry once the hunt itself is already saved. */
+  private pendingPhoto: { huntNumber: number; settlementId?: string; expected: CareerJournalEntry; print: string } | null = null;
+  private lastHuntFailureDetail = 'It’s still here in this window. Try again before closing the game.';
   private gearTier = 0;
   private dogRange: DogRange = DEFAULT_DOG_RANGE;
   private assistsAbort: AbortController | null = null;
@@ -248,6 +311,13 @@ export class Hunt3DSystem implements Subsystem {
   private castToMark = false;
   private runnerChecked = new Map<number, Vec2>();
   private monthValue: Month = 'October';
+  /** Unmarked-fall callout state: one neutral notice and one actionable prompt
+   * per outstanding episode, never auto-sent or repeated. */
+  private unmarkedFalls = new Set<number>();
+  private unmarkedFallEpisode: { noticeShown: boolean; promptShown: boolean } | null = null;
+  private feedbackClockMs = 0;
+  private calloutBusyUntilMs = 0;
+  private feedbackAbort: AbortController | null = null;
 
   constructor(private readonly landscape: LandscapeModel) {}
 
@@ -256,6 +326,11 @@ export class Hunt3DSystem implements Subsystem {
 
   init(ctx: Ctx): void {
     this.pointRevisions = [];
+    this.feedbackAbort?.abort();
+    this.feedbackAbort = new AbortController();
+    this.feedbackClockMs = 0;
+    this.calloutBusyUntilMs = 0;
+    this.clearUnmarkedFallFeedback();
     this.frozen = new URLSearchParams(location.search).has('capture');
 
     const search = new URLSearchParams(location.search);
@@ -278,10 +353,33 @@ export class Hunt3DSystem implements Subsystem {
       for (const motion of this.liveDogMotions) motion.rangeRadius = DOG_RANGES[this.dogRange].radiusM / PROPERTY_PX_TO_M;
     }, this.assistsAbort.signal);
     this.ctxRef = ctx;
+    if (typeof ctx.events?.addEventListener === 'function') {
+      const signal = this.feedbackAbort.signal;
+      const noteCallout = (event: Event) => this.noteCallout((event as DogFeedbackEvent).dogFeedback);
+      ctx.events.addEventListener('dog-feedback', noteCallout, { signal });
+      ctx.events.addEventListener('hunt-milestone', noteCallout, { signal });
+      ctx.events.addEventListener('pause', ((event: Event) => {
+        if ((event as CustomEvent<boolean>).detail === false) return;
+        this.clearUnmarkedFallFeedback();
+        this.calloutBusyUntilMs = 0;
+      }) as EventListener, { signal });
+      ctx.events.addEventListener('hunt-complete', () => this.clearUnmarkedFallFeedback(), { signal });
+    }
     this.dogNames = [setup.kennelDog?.name ?? shortBreedName(setup.breed.id), ...(setup.brace ? [setup.brace.kennelDog?.name ?? shortBreedName(setup.brace.breedId)] : [])];
     this.careerDogIds = setup.launch?.kind === 'career'
       ? [setup.kennelDog?.id ?? null, setup.brace?.kennelDog?.id ?? null]
       : [];
+    this.careerBaseSnapshot = null;
+    this.careerLaunchInstanceId = null;
+    this.careerSettlementId = newRecordId();
+    if (setup.launch?.kind === 'career') {
+      const launchState = readCareerState();
+      if (launchState.status === 'ok') {
+        const instanceId = isRecordId(launchState.career.instanceId) ? launchState.career.instanceId : newRecordId();
+        this.careerLaunchInstanceId = instanceId;
+        this.careerBaseSnapshot = { ...launchState.career, instanceId };
+      }
+    }
     this.firstPointPending = !parseTraining(location.search) && setup.launch?.kind === 'career'
       ? [setup.kennelDog, setup.brace?.kennelDog ?? null].map(dog => !!dog && awaitsFirstPoint(dog))
       : [];
@@ -437,6 +535,7 @@ export class Hunt3DSystem implements Subsystem {
 
   private tick(ctx: Ctx, dtMs: number): void {
     const t0 = performance.now();
+    this.feedbackClockMs += Math.max(0, dtMs);
     this.syncDogObstacles(ctx);
     // Keep the previous authoritative hunter position until the simulation
     // consumes this movement. Aliasing it here disables walking disturbances.
@@ -448,13 +547,10 @@ export class Hunt3DSystem implements Subsystem {
       hunterPos.x + (forwardX * DOG_RANGES[this.dogRange].aheadM) / PROPERTY_PX_TO_M;
     this.liveDogAnchor.y =
       hunterPos.y + (forwardZ * DOG_RANGES[this.dogRange].aheadM) / PROPERTY_PX_TO_M;
-    // A retrieve is presented a step in front of the hunter, where he looks.
-    this.deliverySpot.x = hunterPos.x + (forwardX * DELIVERY_AHEAD_M) / PROPERTY_PX_TO_M;
-    this.deliverySpot.y = hunterPos.y + (forwardZ * DELIVERY_AHEAD_M) / PROPERTY_PX_TO_M;
-    // Facing off a rim, the step in front of the hunter is rock or air: the
-    // dog brings the bird to the nearest open ground at his side instead.
-    if (this.hasSolids && this.landscape.solidAtProperty(this.deliverySpot.x, this.deliverySpot.y, 1.6))
-      this.landscape.openPropertyNear(hunterPos.x, hunterPos.y, this.deliverySpot);
+    // A retrieve is presented a stride in front of the hunter, where he looks:
+    // the whole dog stays in the ordinary view instead of cropping at his feet.
+    planDeliverySpot(hunterPos, forwardX, forwardZ, this.area.world,
+      (x, y) => this.hasSolids && this.landscape.solidAtProperty(x, y, 1.6), this.deliverySpot);
 
     // The 2D area's hunter/dog spawn lives near its bottom edge, while the
     // 3D player deliberately starts near the field center. Without this
@@ -541,6 +637,7 @@ export class Hunt3DSystem implements Subsystem {
     const events = this.simulation.update(dtMs, {
       hunterPos: hunterPos,
       deliveryPos: this.falconry ? undefined : this.deliverySpot,
+      deliveryPauseMs: this.falconry ? undefined : HANDOFF_PRESENT.pauseS * 1000,
       hunterRunning: player.isRunning(),
       recall,
       holdDogs: this.falconry?.holdsDog,
@@ -568,6 +665,7 @@ export class Hunt3DSystem implements Subsystem {
       this.runnerChecked.set(bird.id, { x: bird.pos.x, y: bird.pos.y });
     }
     this.recordEvents(events);
+    this.pumpUnmarkedFallFeedback();
     for (let slot = 0; slot < this.simDogs.length; slot++) {
       const dog = this.simDogs[slot];
       const snapshot = this.dogSnapshots[slot];
@@ -691,35 +789,218 @@ export class Hunt3DSystem implements Subsystem {
     else if (action === 'send') ctx.events.dispatchEvent(new CustomEvent('hunt-action', { detail: 'release' }));
   }
 
-  settleTraining(): TrainingAward | null {
-    if (!this.training || this.training.config.mode !== 'career' || !this.trainingStarted) return null;
+  /** Pending copy computed from the readable career present at launch, used
+   * only if storage becomes unreadable before settlement can write. */
+  private fallbackTrainingAward(): TrainingAward | null {
     if (this.trainingAward) return this.trainingAward;
-    const id = this.careerDogIds[0]; if (!id) return null;
-    this.trainingAward = settleTraining(loadCareer(), id, this.training.result(), this.trainingStarted);
-    saveCareer(this.trainingAward.career);
+    if (!this.training || !this.trainingStarted) return null;
+    const id = this.careerDogIds[0], base = this.careerBaseSnapshot;
+    if (!id || !base || !base.kennel.some(dog => dog.id === id)) return null;
+    this.trainingAward = settleTraining(base, id, this.training.result(), this.trainingStarted);
+    this.trainingPendingExportable = true;
     return this.trainingAward;
   }
 
-  private say(text: string): void {
-    this.ctxRef?.events?.dispatchEvent(new CustomEvent('dog-feedback', { detail: text }));
+  private trainingOutcomeMatches(intended: TrainingAward, fresh: TrainingAward): boolean {
+    const skills = (award: TrainingAward) => Object.values(award.gained).reduce((sum, value) => sum + (value ?? 0), 0);
+    return intended.dogXp === fresh.dogXp && Math.abs(skills(intended) - skills(fresh)) < 1e-9;
+  }
+
+  private showTrainingSaveFailure(detail: string, award: TrainingAward | null): void {
+    showCareerSaveFailure({
+      message: 'Your training didn’t save.',
+      detail,
+      successMessage: 'Saved. Your training is in the kennel record.',
+      retry: () => this.retryTrainingSave(),
+      pendingCareer: award && this.trainingPendingExportable ? award.career : undefined,
+    });
+  }
+
+  /** Recompute and persist a career training award from the latest readable
+   * career. The session id makes retries idempotent; an unreadable career is
+   * never overwritten and a write that already landed is not credited twice. */
+  private retryTrainingSave(): boolean {
+    if (this.trainingSaved) return true;
+    if (!this.training || this.training.config.mode !== 'career' || !this.trainingStarted) return false;
+    const id = this.careerDogIds[0]; if (!id) return false;
+    const result = this.training.result();
+    const state = readCareerState();
+    if (state.status === 'ok') {
+      const dog = this.launchedDogIn(state.career, 0);
+      if (!dog) {
+        const fallback = this.fallbackTrainingAward();
+        this.trainingSavePending = true;
+        this.showTrainingSaveFailure('The saved career changed and doesn’t have this session’s dog, so nothing was overwritten. Try again if the right career returns, or save a copy before closing.', fallback);
+        return false;
+      }
+      if (!this.careerDescendsFromLaunch(state.career)) {
+        const fallback = this.fallbackTrainingAward();
+        this.trainingSavePending = true;
+        this.showTrainingSaveFailure('The saved career changed since this session started, so nothing was overwritten. Try again if the right career returns, or save a copy before closing.', fallback);
+        return false;
+      }
+      const alreadyCredited = dog.training?.sessionIds?.includes(result.sessionId) ?? false;
+      if (alreadyCredited && this.trainingAward) {
+        this.trainingSaved = true;
+        const wasPending = this.trainingSavePending;
+        this.trainingSavePending = false;
+        if (wasPending) resolveCareerSaveFailure('Saved. Your training is in the kennel record.');
+        return true;
+      }
+      const intended = this.trainingAward;
+      const fresh = settleTraining(state.career, id, result, this.trainingStarted);
+      const creditedSession = fresh.career.kennel.find(candidate => candidate.id === id)?.training?.sessionIds?.includes(result.sessionId) ?? false;
+      if (!creditedSession || (intended && !this.trainingOutcomeMatches(intended, fresh))) {
+        // Another tab moved the calendar or spent this week's training budget.
+        // Never save an unchanged/stale reward or imply the session was added.
+        const pending = intended ?? this.fallbackTrainingAward();
+        this.trainingSavePending = true;
+        this.showTrainingSaveFailure('Another tab changed the calendar or used this week’s training time, so nothing was overwritten. This session can’t be added on top of that training record; save a copy of the original session before closing.', pending);
+        return false;
+      }
+      const stamped = this.withLaunchIdentity(fresh.career);
+      const award = stamped === fresh.career ? fresh : { ...fresh, career: stamped };
+      this.trainingAward = award;
+      this.trainingPendingExportable = true;
+      const write = saveCareerResult(award.career);
+      if (write.ok) {
+        this.trainingSaved = true;
+        const wasPending = this.trainingSavePending;
+        this.trainingSavePending = false;
+        if (wasPending) resolveCareerSaveFailure('Saved. Your training is in the kennel record.');
+        return true;
+      }
+      this.trainingSavePending = true;
+      this.showTrainingSaveFailure('It’s still here in this window. Try again before closing the game.', award);
+      return false;
+    }
+    // Corrupt, blocked or vanished storage: never write a fallback over unknown
+    // data. Offer the safe launch snapshot as a copy and stay retryable.
+    this.trainingSavePending = true;
+    const fallback = this.fallbackTrainingAward();
+    this.showTrainingSaveFailure(state.status === 'corrupt'
+      ? 'The saved career here can’t be read, so nothing was overwritten. This session is still here in this window — save a copy before closing, or try again if it becomes readable.'
+      : 'The saved career couldn’t be reached, so nothing was overwritten. This session is still here in this window — save a copy before closing, or try again.',
+    fallback);
+    return false;
+  }
+
+  settleTraining(): TrainingAward | null {
+    if (!this.training || this.training.config.mode !== 'career' || !this.trainingStarted) return null;
+    if (this.trainingSaved) return this.trainingAward;
+    const id = this.careerDogIds[0]; if (!id) return null;
+    this.retryTrainingSave();
+    return this.trainingAward;
+  }
+
+  private say(text: string, meta?: DogFeedbackMeta): void {
+    const event = new CustomEvent<string>('dog-feedback', { detail: text }) as DogFeedbackEvent;
+    if (meta) event.dogFeedback = meta;
+    this.noteCallout(meta);
+    this.ctxRef?.events?.dispatchEvent(event);
   }
 
   /** A moment in a dog's life, held a little longer than everyday feedback. */
-  private milestone(text: string): void {
-    this.ctxRef?.events?.dispatchEvent(new CustomEvent('hunt-milestone', { detail: text }));
+  private milestone(text: string, meta?: DogFeedbackMeta): void {
+    const event = new CustomEvent<string>('hunt-milestone', { detail: text }) as DogFeedbackEvent;
+    if (meta) event.dogFeedback = meta;
+    this.noteCallout(meta);
+    this.ctxRef?.events?.dispatchEvent(event);
+  }
+
+  /** Keep unmarked-fall prompts out of the way of higher-priority callouts. */
+  private noteCallout(meta?: DogFeedbackMeta): void {
+    const duration = meta?.kind === 'milestone' ? MILESTONE_CALLOUT_MS : DOG_CALLOUT_MS;
+    this.calloutBusyUntilMs = Math.max(this.calloutBusyUntilMs, this.feedbackClockMs + duration);
+  }
+
+  private unmarkedFallFeedbackEnabled(): boolean {
+    return !this.training && !this.falconry && !this.hunt.fieldSessionEnded
+      && isSpatialEncounterArea(this.area.id);
+  }
+
+  private clearUnmarkedFallFeedback(): void {
+    this.unmarkedFalls.clear();
+    this.unmarkedFallEpisode = null;
+  }
+
+  /** Drop recovered, marked, lost or no-longer-downed falls from the episode. */
+  private pruneUnmarkedFalls(): void {
+    if (this.unmarkedFalls.size === 0) {
+      this.unmarkedFallEpisode = null;
+      return;
+    }
+    if (!this.unmarkedFallFeedbackEnabled()) {
+      this.clearUnmarkedFallFeedback();
+      return;
+    }
+    for (const id of [...this.unmarkedFalls]) {
+      const bird = this.simulation.bird(id);
+      if (!bird || bird.state !== 'downed' || bird.fallPending || bird.marked !== false || bird.lost) {
+        this.unmarkedFalls.delete(id);
+      }
+    }
+    if (this.unmarkedFalls.size === 0) this.unmarkedFallEpisode = null;
+  }
+
+  private birdsRiseActive(): boolean {
+    try {
+      const birds = this.ctxRef?.get<BirdsSystem>('birds');
+      if (birds && typeof birds.isRiseActive === 'function') return birds.isRiseActive();
+    } catch { /* not every harness registers the presentation birds system */ }
+    return this.hunt.birds.some(bird => bird.state === 'flushed');
+  }
+
+  /** Use the same availability contract as Dog.command/obey, plus wait for a
+   * settled sky and a free dog so the prompt never sends the handler blind. */
+  private canPromptUnmarkedFall(): boolean {
+    if (!this.unmarkedFallFeedbackEnabled() || this.simDogs.length === 0) return false;
+    if (this.hunt.birds.some(bird => bird.state === 'downed' && bird.fallPending)) return false;
+    if (this.birdsRiseActive()) return false;
+    return this.simDogs.every(dog => dog.state !== 'seeking'
+      && deadBirdCommandAvailable(dog, this.hunt.hunterPos, this.gearTier));
+  }
+
+  private pumpUnmarkedFallFeedback(): void {
+    this.pruneUnmarkedFalls();
+    const episode = this.unmarkedFallEpisode;
+    if (!episode || this.unmarkedFalls.size === 0) return;
+    if (this.feedbackClockMs < this.calloutBusyUntilMs) return;
+    if (!episode.noticeShown) {
+      this.say(UNMARKED_FALL_NOTICE, { kind: 'unmarked-fall', stage: 'notice' });
+      episode.noticeShown = true;
+      return;
+    }
+    if (episode.promptShown || !this.canPromptUnmarkedFall()) return;
+    this.say(UNMARKED_FALL_PROMPT, { kind: 'unmarked-fall', stage: 'ready' });
+    episode.promptShown = true;
+  }
+
+  private trackUnmarkedFall(birdId: number): void {
+    if (!this.unmarkedFallFeedbackEnabled()) return;
+    this.pruneUnmarkedFalls();
+    this.unmarkedFalls.add(birdId);
+    if (!this.unmarkedFallEpisode) this.unmarkedFallEpisode = { noticeShown: false, promptShown: false };
+    this.pumpUnmarkedFallFeedback();
   }
 
   private recordEvents(events: readonly HuntSimulationEvent[]): void {
     for (const event of events) {
       if (event.type === 'command') {
-        const said = dogCommandFeedback(event.kind, event.responses as CommandResponse[], this.simDogs.map(dog => dog.state), this.dogNames);
+        if (event.kind === 'dead' && event.responses.some(response => response === 'hunting-dead')) {
+          this.clearUnmarkedFallFeedback();
+        }
+        const states = this.simDogs.map(dog => dog.state);
+        const said = dogCommandFeedback(event.kind, event.responses as CommandResponse[], states, this.dogNames);
         // A cast to his mark says where it went.
-        this.say(event.kind === 'cast' && this.castToMark ? said.replace(/ casts? out/, match => `${match.replace(' out', '')} to your mark`) : said);
+        this.say(event.kind === 'cast' && this.castToMark ? said.replace(/ casts? out/, match => `${match.replace(' out', '')} to your mark`) : said,
+          { kind: 'command', command: event.kind, responses: [...event.responses], states });
         continue;
       }
       if (event.type === 'dog-note') {
+        if (event.kind === 'dead-found' || event.kind === 'dead-lost') this.clearUnmarkedFallFeedback();
         const text = dogNoteFeedback(event.kind, this.dogNames[event.dogIndex] ?? 'Dog');
-        if (text) this.say(text);
+        if (text) this.say(text, { kind: 'note', note: event.kind });
         continue;
       }
       if (event.type === 'dog-pointed') {
@@ -727,7 +1008,7 @@ export class Hunt3DSystem implements Subsystem {
         if (this.firstPointPending[event.dogIndex]) {
           // A pup's first point is a day the hunter remembers.
           this.firstPointPending[event.dogIndex] = false;
-          this.milestone(`${this.dogNames[event.dogIndex] ?? 'The pup'}'s first point`);
+          this.milestone(`${this.dogNames[event.dogIndex] ?? 'The pup'}'s first point`, { kind: 'milestone', milestone: 'first-point' });
         }
         continue;
       }
@@ -859,7 +1140,7 @@ export class Hunt3DSystem implements Subsystem {
     const position = this.landscape.openPropertyNear(contact.x, contact.y, { x: 0, y: 0 });
     const recorded = this.simulation.recordFall(birdId, position);
     const bird = this.simulation.bird(birdId);
-    if (recorded && bird?.marked === false) this.say(`Fall not marked · send ${this.dogNames[0] ?? 'the dog'} with Dead bird`);
+    if (recorded && bird?.marked === false) this.trackUnmarkedFall(birdId);
     else if (recorded && bird?.wounded) this.say('Wounded bird down · it will run');
     return recorded;
   }
@@ -891,6 +1172,7 @@ export class Hunt3DSystem implements Subsystem {
 
   /** Close a world-space field session without inventing escapes from untouched cover. */
   endHunt(): number {
+    this.clearUnmarkedFallFeedback();
     if (this.training) { this.training.end(); return 0; }
     if (this.falconry && !this.falconry.canEnd) return 0;
     if (isSpatialEncounterArea(this.area.id)) {
@@ -901,20 +1183,299 @@ export class Hunt3DSystem implements Subsystem {
     return endHuntEarly(this.hunt);
   }
 
+  /** Pending copy computed from the readable career present at launch, used
+   * only if storage becomes unreadable before settlement can write. */
+  private fallbackHuntResult(): CareerHuntResult | null {
+    if (this.careerResult) return this.careerResult;
+    const base = this.careerBaseSnapshot;
+    if (!base) return null;
+    const dogs = this.careerDogIds.map((id) =>
+      id ? base.kennel.find((candidate) => candidate.id === id) ?? null : null,
+    );
+    if (!dogs[0]) return null;
+    this.careerResult = settleCareerHunt(base, this.hunt, dogs, this.careerSettlementId);
+    this.careerResult = { ...this.careerResult, career: this.withLaunchIdentity(this.careerResult.career) };
+    this.careerPendingExportable = true;
+    return this.careerResult;
+  }
+
+  /** The launched dog in a current career, refusing a same-id stranger from a
+   * different kennel/career that happens to reuse the generic `dog-1` id. */
+  private launchedDogIn(career: Career, slot: number): KennelDog | null {
+    const id = this.careerDogIds[slot];
+    if (!id) return null;
+    const dog = career.kennel.find(candidate => candidate.id === id);
+    if (!dog) return null;
+    const original = this.careerBaseSnapshot?.kennel.find(candidate => candidate.id === id);
+    if (original && (original.name !== dog.name || original.breedId !== dog.breedId || original.bornSeason !== dog.bornSeason)) return null;
+    return dog;
+  }
+
+  /** A legacy id-less career edited in the pause menu (currently only the
+   * equipped shotgun) is bound to this hunt's launch instance before saving.
+   * Anything else differing from launch is left unstamped and stays uncertain. */
+  prepareCareerSelfEdit(career: Career): Career {
+    if (isRecordId(career.instanceId) || !this.careerLaunchInstanceId || !this.careerBaseSnapshot) return career;
+    const comparable = (value: Career) => {
+      const { instanceId: _instanceId, hunter, ...rest } = value;
+      const { shotgunId: _shotgunId, ...hunterRest } = hunter;
+      return JSON.stringify({ ...rest, hunter: hunterRest });
+    };
+    return comparable(career) === comparable(this.careerBaseSnapshot)
+      ? { ...career, instanceId: this.careerLaunchInstanceId } : career;
+  }
+
+  private withLaunchIdentity(career: Career): Career {
+    const id = this.careerLaunchInstanceId;
+    if (!id || career.instanceId === id) return career;
+    if (career.instanceId && career.instanceId !== id) return career;
+    return { ...career, instanceId: id };
+  }
+
+  /** A recovered career may be merged with only when it is plainly the same
+   * kennel's career, at the same or later point than launch. A reset, imported
+   * or independently replaced career is left untouched and offered as a copy. */
+  private careerDescendsFromLaunch(current: Career): boolean {
+    const base = this.careerBaseSnapshot;
+    if (!base) return true;
+    // Distinct new-career identities reject even a zero-progress reset with
+    // identical dog name/breed/week.
+    if (this.careerLaunchInstanceId && isRecordId(current.instanceId) && current.instanceId !== this.careerLaunchInstanceId) return false;
+    if (!isRecordId(current.instanceId)) {
+      // A legacy career with no id can be merged only while it is still the
+      // exact launch snapshot. Any changed id-less career is uncertain (could
+      // be a reset or another profile), so never merge blindly; offer a copy.
+      const withoutIdentity = (career: Career) => {
+        const { instanceId: _ignored, ...rest } = career;
+        return JSON.stringify(rest);
+      };
+      return withoutIdentity(current) === withoutIdentity(base);
+    }
+    if (current.hunts < base.hunts || current.downed < base.downed || current.escaped < base.escaped) return false;
+    if (current.date.season < base.date.season
+      || (current.date.season === base.date.season && current.date.week < base.date.week)) return false;
+    if (current.hunter.level < base.hunter.level || current.hunter.xp < base.hunter.xp) return false;
+    if (!base.regionsUnlocked.every(id => current.regionsUnlocked.includes(id))) return false;
+    for (const [areaId, before] of Object.entries(base.areas)) {
+      const now = current.areas[areaId];
+      if (!now || now.hunts < before.hunts || now.downed < before.downed
+        || now.escaped < before.escaped || now.best < before.best) return false;
+    }
+    for (const dog of base.kennel) {
+      const now = current.kennel.find(candidate => candidate.id === dog.id);
+      if (!now || now.name !== dog.name || now.breedId !== dog.breedId || now.bornSeason !== dog.bornSeason) return false;
+      if (now.level < dog.level || now.xp < dog.xp) return false;
+      if (dog.retiredSeason !== undefined && now.retiredSeason !== dog.retiredSeason) return false;
+    }
+    // Any still-retained launch journal entry must describe the same hunt.
+    const currentJournal = current.recentHunts ?? [];
+    const oldestKept = currentJournal.length ? Math.min(...currentJournal.map(row => row.huntNumber)) : current.hunts + 1;
+    for (const entry of base.recentHunts ?? []) {
+      if (entry.huntNumber < oldestKept) continue;
+      const now = currentJournal.find(row => row.huntNumber === entry.huntNumber);
+      if (!now || !sameJournalHunt(now, entry)) return false;
+    }
+    return true;
+  }
+
+  /** True only when this precise settlement already sits in the career: by
+   * stable settlement id for new records, or exact content for legacy ones. */
+  private huntSettlementCredited(career: Career, pending: CareerHuntResult): boolean {
+    const entry = pending.career.recentHunts?.find(row => row.huntNumber === pending.career.hunts);
+    if (!entry) return false;
+    if (isRecordId(entry.id)) return !!career.recentHunts?.some(row => row.id === entry.id);
+    const stored = career.recentHunts?.find(row => row.huntNumber === entry.huntNumber);
+    return !!stored && !isRecordId(stored.id) && sameJournalHunt(stored, entry) && career.hunts >= pending.career.hunts;
+  }
+
+  private pendingPhotoTarget(career: Career): CareerJournalEntry | undefined {
+    const pending = this.pendingPhoto;
+    if (!pending) return undefined;
+    if (isRecordId(pending.settlementId)) return career.recentHunts?.find(row => row.id === pending.settlementId);
+    return career.recentHunts?.find(row => sameJournalHuntWork(row, pending.expected));
+  }
+
+  private attachPendingPhotoTo(career: Career): { career: Career; attached: boolean } {
+    const pending = this.pendingPhoto;
+    if (!pending) return { career, attached: false };
+    const entry = this.pendingPhotoTarget(career);
+    if (!entry) return { career, attached: false };
+    const updated = attachHuntPhoto(career, entry.huntNumber, pending.print);
+    return updated === career ? { career, attached: false } : { career: updated, attached: true };
+  }
+
+  private pendingPhotoCopy(): Career | undefined {
+    if (!this.pendingPhoto) return undefined;
+    const state = readCareerState();
+    if (state.status !== 'ok') return undefined;
+    const { career, attached } = this.attachPendingPhotoTo(state.career);
+    return attached ? this.withLaunchIdentity(career) : undefined;
+  }
+
+  private showPhotoSaveFailure(detail: string): void {
+    showCareerSaveFailure({
+      message: 'Your field photo didn’t save.',
+      detail,
+      successMessage: 'Saved. Your field photo is in the journal.',
+      retry: () => this.retryPendingPhoto(),
+      pendingCareer: this.pendingPhotoCopy(),
+    });
+  }
+
+  /** Write the retained print onto the latest stored career, never recomputing
+   * the hunt's awards and never replacing a different recorded hunt. */
+  private persistPendingPhoto(): boolean {
+    const pending = this.pendingPhoto;
+    if (!pending) return true;
+    const state = readCareerState();
+    if (state.status !== 'ok') return false;
+    const entry = this.pendingPhotoTarget(state.career);
+    if (!entry) return false;
+    if (entry.photo === pending.print) return true;
+    const updated = this.withLaunchIdentity(attachHuntPhoto(state.career, entry.huntNumber, pending.print));
+    if (updated === state.career) return false;
+    return saveCareerResult(updated).ok;
+  }
+
+  private retryPendingPhoto(): boolean {
+    if (!this.pendingPhoto) return true;
+    if (!this.careerSaved) return this.retryCareerSave();
+    if (this.persistPendingPhoto()) {
+      this.pendingPhoto = null;
+      return true;
+    }
+    this.showPhotoSaveFailure('Your hunt is saved. The photo is still here in this window — try again before closing, or save a copy.');
+    return false;
+  }
+
+  private showHuntSaveFailure(detail: string, pendingCareer: Career | undefined): void {
+    this.lastHuntFailureDetail = detail;
+    showCareerSaveFailure({
+      message: 'Your hunt didn’t save.',
+      detail,
+      successMessage: this.pendingPhoto
+        ? 'Saved. Your hunt and field photo are in the field journal.'
+        : 'Saved. Your hunt is in the field journal.',
+      retry: () => this.retryCareerSave(),
+      pendingCareer,
+    });
+  }
+
+  /** Recompute and persist one completed career hunt from the latest readable
+   * career. A failed attempt stays retryable without double-awarding, a write
+   * that already landed is recognized instead of counted again, and an
+   * unreadable career is never overwritten with a stale fallback. */
+  private retryCareerSave(): boolean {
+    if (this.careerSaved) return true;
+    if (this.training) return false;
+    if (this.careerDogIds.length === 0 || this.careerDogIds.every((id) => id === null)) return false;
+    const state = readCareerState();
+    if (state.status === 'ok') {
+      const dogs = this.careerDogIds.map((_id, slot) => this.launchedDogIn(state.career, slot));
+      if (!dogs[0]) {
+        const fallback = this.fallbackHuntResult();
+        this.careerSavePending = true;
+        this.showHuntSaveFailure('The saved career changed and doesn’t have this hunt’s dog, so nothing was overwritten. Try again if the right career returns, or save a copy before closing.',
+          fallback && this.careerPendingExportable ? fallback.career : undefined);
+        return false;
+      }
+      if (!this.careerDescendsFromLaunch(state.career)) {
+        const fallback = this.fallbackHuntResult();
+        this.careerSavePending = true;
+        this.showHuntSaveFailure('The saved career changed since this hunt started, so nothing was overwritten. Try again if the right career returns, or save a copy before closing.',
+          fallback && this.careerPendingExportable ? fallback.career : undefined);
+        return false;
+      }
+      if (this.careerResult && this.huntSettlementCredited(state.career, this.careerResult)) {
+        // Ambiguous write or another tab already stored this exact hunt.
+        this.careerSaved = true;
+        const wasPending = this.careerSavePending;
+        const hadPhoto = !!this.pendingPhoto;
+        this.careerSavePending = false;
+        let photoFailed = false;
+        if (this.pendingPhoto && !this.persistPendingPhoto()) photoFailed = true;
+        else if (this.pendingPhoto) this.pendingPhoto = null;
+        if (photoFailed) {
+          this.showPhotoSaveFailure('Your hunt is saved. The photo is still here in this window — try again before closing, or save a copy.');
+        } else if (wasPending) {
+          resolveCareerSaveFailure(hadPhoto ? 'Saved. Your hunt and field photo are in the field journal.' : 'Saved. Your hunt is in the field journal.');
+        }
+        return true;
+      }
+      let result = settleCareerHunt(state.career, this.hunt, dogs, this.careerSettlementId);
+      result = { ...result, career: this.withLaunchIdentity(result.career) };
+      let photoAttached = false;
+      if (this.pendingPhoto) {
+        const attached = this.attachPendingPhotoTo(result.career);
+        if (attached.attached) { result = { ...result, career: attached.career }; photoAttached = true; }
+      }
+      this.careerResult = result;
+      this.careerPendingExportable = true;
+      const write = saveCareerResult(result.career);
+      if (write.ok) {
+        this.careerSaved = true;
+        const wasPending = this.careerSavePending;
+        this.careerSavePending = false;
+        if (photoAttached) this.pendingPhoto = null;
+        let photoFailed = false;
+        if (this.pendingPhoto && !this.persistPendingPhoto()) photoFailed = true;
+        else if (this.pendingPhoto) this.pendingPhoto = null;
+        if (photoFailed) {
+          this.showPhotoSaveFailure('Your hunt is saved. The photo is still here in this window — try again before closing, or save a copy.');
+        } else if (wasPending) {
+          resolveCareerSaveFailure(photoAttached ? 'Saved. Your hunt and field photo are in the field journal.' : 'Saved. Your hunt is in the field journal.');
+        }
+        return true;
+      }
+      this.careerSavePending = true;
+      this.showHuntSaveFailure('It’s still here in this window. Try again before closing the game.', result.career);
+      return false;
+    }
+    // Corrupt, blocked or vanished storage: never write a fallback over unknown
+    // data. Offer the safe launch snapshot as a copy and stay retryable.
+    this.careerSavePending = true;
+    const fallback = this.fallbackHuntResult();
+    this.showHuntSaveFailure(state.status === 'corrupt'
+      ? 'The saved career here can’t be read, so nothing was overwritten. Your hunt is still here in this window — save a copy before closing, or try again if it becomes readable.'
+      : 'The saved career couldn’t be reached, so nothing was overwritten. Your hunt is still here in this window — save a copy before closing, or try again.',
+    fallback && this.careerPendingExportable ? fallback.career : undefined);
+    return false;
+  }
+
   /** Persist one completed 3D career hunt through the shared result module. */
   settleCareer(): CareerHuntResult | null {
     if (this.training) return null;
-    if (this.careerSettled) return this.careerResult;
-    this.careerSettled = true;
+    if (this.careerSaved) return this.careerResult;
     if (this.careerDogIds.length === 0 || this.careerDogIds.every((id) => id === null)) return null;
-    const career = loadCareer();
-    const dogs = this.careerDogIds.map((id) =>
-      id ? career.kennel.find((candidate) => candidate.id === id) ?? null : null,
-    );
-    if (!dogs[0]) return null;
-    this.careerResult = settleCareerHunt(career, this.hunt, dogs);
-    saveCareer(this.careerResult.career);
+    this.retryCareerSave();
     return this.careerResult;
+  }
+
+  /** Retain the tailgate print until the settled hunt is safely stored, then
+   * attach it to that exact latest record without recomputing the settlement. */
+  attachTailgatePhoto(print: string): boolean {
+    if (this.training) return false;
+    if (!this.careerResult) this.settleCareer();
+    const result = this.careerResult;
+    if (!result) return false;
+    const huntNumber = result.career.hunts;
+    const entry = result.career.recentHunts?.find(row => row.huntNumber === huntNumber
+      && (!isRecordId(this.careerSettlementId) || row.id === this.careerSettlementId));
+    if (!entry) return false;
+    this.pendingPhoto = { huntNumber, ...(isRecordId(entry.id) ? { settlementId: entry.id } : {}), expected: { ...entry }, print };
+    if (this.careerSaved) {
+      if (this.persistPendingPhoto()) { this.pendingPhoto = null; return true; }
+      this.showPhotoSaveFailure('Your hunt is saved. The photo is still here in this window — try again before closing, or save a copy.');
+      return false;
+    }
+    // Settlement is still pending: carry the print with the pending career so
+    // one retry saves both, and refresh the notice's copy and message.
+    const withPhoto = attachHuntPhoto(result.career, huntNumber, print);
+    if (withPhoto !== result.career) this.careerResult = { ...result, career: withPhoto };
+    if (this.careerSavePending) {
+      this.showHuntSaveFailure(this.lastHuntFailureDetail, this.careerResult!.career);
+    }
+    return false;
   }
 
   /** Per-bird launch metadata survives a newer overlapping covey rise. */

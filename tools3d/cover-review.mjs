@@ -8,7 +8,9 @@
  *
  * --spot is the dog's property position (yards); the camera stands back
  * along the line from --toward through the spot, at eye height (--nodog
- * leaves the dog out, for plant close-ups). Staged
+ * leaves the dog out, for plant close-ups). --size sets the capture viewport
+ * (default 1440x810); --day names the staged visit's weather (mild, rain,
+ * frost, snow) so before/after art views share one sky. Staged
  * camera positions only: look-development evidence, never playthrough.
  * Needs the Vite dev server; starts one on --url's port when none answers.
  */
@@ -24,6 +26,8 @@ const area = arg('--area', 'sharptail-prairie');
 const label = arg('--label', 'cover');
 const quality = arg('--quality', 'high');
 const tod = arg('--tod', 'morning');
+const [width, height] = arg('--size', '1440x810').split('x').map(Number);
+const day = arg('--day', '');
 const styles = arg('--styles', 'legacy,masses').split(',');
 const [sx, sy] = arg('--spot', '700,560').split(',').map(Number);
 const [tx, ty] = arg('--toward', '1000,470').split(',').map(Number);
@@ -41,7 +45,7 @@ const report = { area, label, quality, tod, spot: [sx, sy], toward: [tx, ty], fr
 try {
   for (const style of styles) {
     const page = await browser.newPage();
-    await page.setViewport({ width: 1440, height: 810 });
+    await page.setViewport({ width, height });
     await page.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
     page.on('pageerror', error => report.errors.push(`${style}: ${error}`));
     const query = new URLSearchParams({ area, drop: 'south-gate', quality, tod, dog: 'generated', seed: '7701', capture: '1', cover: style });
@@ -63,11 +67,13 @@ try {
         hideDog: () => { asset.root.visible = false; },
       };
     }, area, quality);
-    const poses = await page.evaluate(async (id, spot, toward, distances, pitch) => {
+    const poses = await page.evaluate(async (id, spot, toward, distances, pitch, day) => {
       const { getArea } = await import('/src/game/areas.ts');
       const { LandscapeModel } = await import('/src/game/landscape.ts');
       const landscape = new LandscapeModel(getArea(id));
       window.__api3d.pause(true);
+      // Staged visits roll their own day; name it for matched before/after art review.
+      if (day) window.__fieldReview?.setDay(day, 'October', 'breezy');
       const dog = landscape.propertyToWorld(spot[0], spot[1], { x: 0, z: 0 });
       const far = landscape.propertyToWorld(toward[0], toward[1], { x: 0, z: 0 });
       const len = Math.hypot(far.x - dog.x, far.z - dog.z), ux = (far.x - dog.x) / len, uz = (far.z - dog.z) / len;
@@ -79,7 +85,7 @@ try {
         const yaw = -Math.atan2(ux, -uz) * 180 / Math.PI;
         return { d, x, z, yaw, pitch: d >= 100 ? pitch - 1 : pitch };
       }) };
-    }, area, [sx, sy], [tx, ty], distances, pitch);
+    }, area, [sx, sy], [tx, ty], distances, pitch, day);
     for (const view of poses.views) {
       // --nodog frames the cover alone (plant close-ups).
       const pose = (v, dog, staged) => {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Condition } from '../game/conditions';
 import type { Month } from '../game/season';
 import type { TimeOfDay, TodSpec } from './palette';
+import { SHARPTAIL_FIELD_GLSL, SHARPTAIL_SEASON, SHARPTAIL_SNOW } from './sharptailField';
 
 /**
  * The day on the ground: season, wetness, frost, snow and the wind's sheen,
@@ -31,8 +32,9 @@ import type { TimeOfDay, TodSpec } from './palette';
  * Every value is a departure from neutral, so zeros leave the scene as it
  * was. A shader of another kind can adopt the layer with `FIELD_GLSL` and
  * `fieldConditionsUniforms()` (it also needs the ground light's), calling
- * `uplandFieldColor(albedo, world, worldNormal, surface, plant, wet)` with
- * surface 1 and plant 1 for grass, cover and shrubs.
+ * `uplandFieldColor(albedo, world, worldNormal, surface, plant, woody, wet)`
+ * with surface 1 for lit things, plant 1 for instanced grass/cover, and woody
+ * 1 for merged ground-kit woody crowns and bark.
  */
 
 export const FIELD_UNIFORM = 'uplandField';
@@ -88,17 +90,21 @@ vec3 uplandCrown(vec3 c, float k, vec2 leaf) {
   vec3 gone = mix(vec3(1.93, .79, .29) * l * .85, vec3(1.16, .96, .91) * mix(l, .13, .65), smoothstep(.35, .9, leaf.y));
   return mix(c, gone, k * smoothstep(0.0, .5, leaf.y));
 }
-/** The ground's height and openness here (x height, y open, z inside map). */
-vec3 uplandGroundAt(vec2 xz) {
+/** The ground's height, openness, map inside and crest here (x height,
+ * y open, z inside map, w crest -1..1). */
+vec4 uplandGroundAt(vec2 xz) {
   vec4 m = uplandGround[0];
   vec2 uv = (xz - m.xy) * m.zw;
   vec4 t = texture2D(uplandSkyMap, uv);
   float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0) * ${FIELD_UNIFORM}[4].w;
-  return vec3(${FIELD_UNIFORM}[4].x + t.b * ${FIELD_UNIFORM}[4].y, mix(1.0, t.r, inside), inside);
+  return vec4(${FIELD_UNIFORM}[4].x + t.b * ${FIELD_UNIFORM}[4].y, mix(1.0, t.r, inside), inside,
+    mix(0.0, t.g * 2.0 - 1.0, inside));
 }
-vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, out float wet) {
+${SHARPTAIL_FIELD_GLSL}
+vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, float woody, out float wet) {
   vec4 f0 = ${FIELD_UNIFORM}[0], f1 = ${FIELD_UNIFORM}[1], f2 = ${FIELD_UNIFORM}[2], f3 = ${FIELD_UNIFORM}[3], f4 = ${FIELD_UNIFORM}[4], f6 = ${FIELD_UNIFORM}[6];
-  vec3 g = uplandGroundAt(world.xz);
+  vec4 f5 = ${FIELD_UNIFORM}[5];
+  vec4 g = uplandGroundAt(world.xz);
   float above = max(world.y - g.x, 0.0) * g.z;
   // Tree crowns over the ground layer keep the leaf year. Each part of the
   // day below is skipped on a day without it (the same for every fragment).
@@ -110,7 +116,10 @@ vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, ou
   wet = 0.0;
   if (surface <= 0.0) return c;
   // Plants by their colour (straw to green), or any instanced plant.
-  float veg = max(uplandVegetation(c), plant * smoothstep(.02, .07, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)))) * surface;
+  // Merged woody crowns keep their own warm leaf palette: the grass tint,
+  // bleach and swale green never apply to them.
+  float rawVeg = max(uplandVegetation(c), plant * smoothstep(.02, .07, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b)))) * surface;
+  float veg = rawVeg * (1.0 - woody);
   float lum = dot(c, vec3(.2126, .7152, .0722));
   // Season: the month's tint and saturation, bleaching, green swales.
   vec3 s = c * (1.0 + f0.rgb);
@@ -118,16 +127,29 @@ vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, ou
   s = mix(s, vec3(lum * 1.22), f1.x);
   float low = 1.0 - smoothstep(f4.z, f4.z + 6.0, world.y);
   // Green swales are the hollows and draws, not all low country.
-  s = mix(s, s * vec3(.72, 1.06, .66), f1.y * clamp((1.0 - g.y) * 2.5 + low * .25, 0.0, 1.0));
+  // Sharptail limits the September green to its swale pockets.
+  float greenSwale = f1.y * clamp((1.0 - g.y) * 2.5 + low * .25, 0.0, 1.0);
+  vec3 greenTint = vec3(.72, 1.06, .66);
+  if (f5.a > .5) {
+    greenSwale = f1.y * sharptailGreenPocket(g.y);
+    greenTint = vec3(.68, 1.12, .60);
+  }
+  s = mix(s, s * greenTint, greenSwale);
   c = mix(c, s, veg);
   // Wind: bands of sheen rolling downwind across the grass.
   vec2 across = vec2(-f3.y, f3.x);
   float wave = uplandNoise(vec2((dot(world.xz, f3.xy) - f3.z) / 9.0, dot(world.xz, across) / 26.0));
   c *= 1.0 + f2.w * (wave - .5) * 2.0 * veg;
+  // Sharptail's warm bleached tips: upper blades catch the pale straw sun
+  // while roots keep the community colour.
+  if (f5.a > .5) {
+    float tip = sharptailWarmTip(above) * plant;
+    c = mix(c, c * vec3(1.16, 1.06, .80) + vec3(.02, .015, 0.0), tip * (.42 + f1.x * .90));
+  }
   // Wet ground darkens; the sheen is added with the light.
   if (f2.x > 0.0) {
     wet = f2.x * surface;
-    c *= 1.0 - wet * (.38 - .14 * veg);
+    c *= 1.0 - wet * (.38 - .14 * rawVeg);
     wet *= 1.0 - plant;
   }
   float facing = clamp(n.y, 0.0, 1.0);
@@ -137,22 +159,53 @@ vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, ou
     float sunward = clamp(n.y * .85 + dot(n.xz, f6.xy) * .7, 0.0, 1.0);
     float linger = max(max(1.0 - g.y * g.y, low), 1.0 - sunward);
     float frost = f2.y * (1.0 - f2.z * (1.0 - linger)) * surface;
-    // Hoar on the ground's open faces and a silver rime on the grass (plant
-    // normals often point up, so they take a fixed share), broken, not paint.
-    frost *= mix(.2 + .8 * smoothstep(.3, .95, facing), .62, plant);
-    frost *= .7 + .6 * uplandNoise(world.xz / 2.7 + vec2(5.0, 11.0));
-    c = mix(c, vec3(.7, .75, .8), clamp(frost, 0.0, 1.0) * .36);
+    float frostNoise = .7 + .6 * uplandNoise(world.xz / 2.7 + vec2(5.0, 11.0));
+    if (woody > 0.5) {
+      // Woody crowns take a thin rime on leaf faces only; bark and lower
+      // planes stay their own colour instead of turning white plates.
+      float rime = frost * uplandLeaf(c) * (.30 + .34 * smoothstep(.55, .92, facing)) * frostNoise;
+      c = mix(c, vec3(.7, .75, .8), clamp(rime, 0.0, 1.0) * .20);
+    } else {
+      // Hoar on the ground's open faces and a silver rime on the grass (plant
+      // normals often point up, so they take a fixed share), broken, not paint.
+      frost *= mix(.2 + .8 * smoothstep(.3, .95, facing), .62, plant);
+      frost *= frostNoise;
+      c = mix(c, vec3(.7, .75, .8), clamp(frost, 0.0, 1.0) * .36);
+    }
   }
   // Snow: upward faces, deeper in the lee, broken into drifts, with the
   // grass standing through it. The fine drift detail settles to its mean
   // with distance so far snow does not sparkle.
   if (f1.w > 0.0) {
-    float drift = 1.0 + f3.w * dot(n.xz, f3.xy);
-    float fine = mix(uplandNoise(world.xz / 2.3), .5, smoothstep(25.0, 90.0, length(world - cameraPosition)));
-    float drifts = uplandNoise(world.xz / 7.0 + vec2(13.0, 3.0)) * .6 + fine * .4;
-    float snow = f1.w * smoothstep(.55, .86, facing) * drift;
-    snow = smoothstep(.3, .7, snow + (drifts - .5) * .55) * surface * (1.0 - .78 * plant);
-    c = mix(c, vec3(.82, .85, .9), clamp(snow, 0.0, 1.0));
+    if (woody > 0.5) {
+      // Woody crowns and bark: only leaf faces take a light dusting, with
+      // the drift broken across the crown; bark keeps its own colour.
+      float drift = 1.0 + f3.w * dot(n.xz, f3.xy);
+      float fine = mix(uplandNoise(world.xz / 2.3), .5, smoothstep(25.0, 90.0, length(world - cameraPosition)));
+      float drifts = uplandNoise(world.xz / 7.0 + vec2(13.0, 3.0)) * .6 + fine * .4;
+      float dust = uplandLeaf(c) * smoothstep(.62, .93, facing) * (.45 + .55 * drifts) * drift;
+      c = mix(c, vec3(.82, .85, .9), clamp(f1.w * dust, 0.0, 1.0) * .18);
+    } else if (f5.a > .5) {
+      // Sharptail: scoured crowns, snow gathered in slope/lee hollows along
+      // the wind, with cool blue in the hollows and shade.
+      float slope = length(n.xz);
+      float lee = dot(n.xz / max(slope, 1e-4), f3.xy) * smoothstep(.015, .075, slope);
+      float along = dot(world.xz, f3.xy), acrossWind = dot(world.xz, across);
+      float broad = uplandNoise(vec2(along / ${SHARPTAIL_SNOW.alongM.toFixed(1)}, acrossWind / ${SHARPTAIL_SNOW.acrossM.toFixed(1)}) + vec2(13.0, 3.0));
+      float fine = mix(uplandNoise(vec2(along / ${SHARPTAIL_SNOW.fineAlongM.toFixed(1)}, acrossWind / ${SHARPTAIL_SNOW.fineAcrossM.toFixed(2)})), .5,
+        smoothstep(25.0, 90.0, length(world - cameraPosition)));
+      float driftN = broad * .62 + fine * .38;
+      float snow = sharptailSnowCover(clamp(n.y, 0.0, 1.0), g.y, g.w, lee, driftN, f1.w, surface, plant);
+      float sunward = clamp(n.y * .85 + dot(n.xz, f6.xy) * .7, 0.0, 1.0);
+      c = mix(c, sharptailSnowColor(1.0 - smoothstep(.70, .865, g.y), sunward, g.w), clamp(snow, 0.0, 1.0));
+    } else {
+      float drift = 1.0 + f3.w * dot(n.xz, f3.xy);
+      float fine = mix(uplandNoise(world.xz / 2.3), .5, smoothstep(25.0, 90.0, length(world - cameraPosition)));
+      float drifts = uplandNoise(world.xz / 7.0 + vec2(13.0, 3.0)) * .6 + fine * .4;
+      float snow = f1.w * smoothstep(.55, .86, facing) * drift;
+      snow = smoothstep(.3, .7, snow + (drifts - .5) * .55) * surface * (1.0 - .78 * plant);
+      c = mix(c, vec3(.82, .85, .9), clamp(snow, 0.0, 1.0));
+    }
   }
   return c;
 }`;
@@ -161,10 +214,13 @@ const SURFACE = /* glsl */`
 float uplandWet = 0.0;
 #if defined( USE_FOG ) && defined( UPLAND_FIELD_LIT ) && !defined( ${FIELD_EXEMPT} )
 {
-	// Not the skinned dog, not the gun at the eye; instanced plants apart.
+	// Not the skinned dog, not the gun at the eye; instanced plants and
+	// merged woody crowns are separate classes (2 grass, 3 woody).
 	float uplandSurface = min( vUplandSurface, 1.0 ) * smoothstep( 1.6, 3.0, length( vFogRay ) );
+	float uplandPlant = step( 1.5, vUplandSurface ) * step( vUplandSurface, 2.5 );
+	float uplandWoody = step( 2.5, vUplandSurface );
 	vec3 uplandWorldNormal = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
-	diffuseColor.rgb = uplandFieldColor( diffuseColor.rgb, cameraPosition + vFogRay, uplandWorldNormal, uplandSurface, step( 1.5, vUplandSurface ), uplandWet );
+	diffuseColor.rgb = uplandFieldColor( diffuseColor.rgb, cameraPosition + vFogRay, uplandWorldNormal, uplandSurface, uplandPlant, uplandWoody, uplandWet );
 	// Only open, upward ground takes a wet sheen; blades and rock faces do not.
 	uplandWet *= smoothstep( .6, .95, uplandWorldNormal.y );
 }
@@ -232,8 +288,9 @@ const REGION_SEASON: Readonly<Record<string, Partial<Record<Month, Partial<Seaso
   // the year; it greens after the November rains.
   'chukar-ridge': { September: { tint: [.03, .005, -.05], saturation: -.05, bleach: .1, swales: 0, leafGreen: .4 },
     November: { tint: [-.04, .05, -.04], saturation: -.06, bleach: .04 }, December: { snow: .3 } },
-  // The Coteau whitens early.
-  'sharptail-prairie': { November: { snow: .12 } },
+  // The Coteau stays warm-cured in September with green swale pockets,
+  // and whitens through winter (see sharptailField.ts).
+  'sharptail-prairie': SHARPTAIL_SEASON,
   // Farm ground: September's stubble is straw; only the slough margins and
   // the CRP keep some green.
   'pheasant-coverts': { September: { tint: [-.02, .015, -.03], swales: .3 } },
@@ -278,8 +335,8 @@ const WEATHER: Readonly<Record<Condition, WeatherLook>> = {
   mild: { wetness: 0, frost: 0, snow: 0, overcast: 0, sun: 1, fog: 1, dust: 0 },
   frost: { wetness: 0, frost: 1, snow: 0, overcast: 0, sun: 1, fog: .9, dust: 0 },
   hot: { wetness: 0, frost: 0, snow: 0, overcast: 0, sun: 1.05, fog: 1.25, dust: .1 },
-  rain: { wetness: .85, frost: 0, snow: 0, overcast: .92, sun: .3, fog: 1.6, dust: 0 },
-  snow: { wetness: .15, frost: 0, snow: .92, overcast: .8, sun: .45, fog: 1.4, dust: 0 },
+  rain: { wetness: .85, frost: 0, snow: 0, overcast: .92, sun: .4, fog: 1.6, dust: 0 },
+  snow: { wetness: .15, frost: 0, snow: .92, overcast: .8, sun: .52, fog: 1.4, dust: 0 },
 };
 
 export function weatherLook(condition: Condition): WeatherLook { return WEATHER[condition]; }
@@ -302,23 +359,24 @@ export function weatherSpec(spec: TodSpec, condition: Condition, wind = AUTHORED
   if (condition === 'mild') return spec;
   // A frost morning is clear, still air.
   if (condition === 'frost') return { ...spec, fogDensity: spec.fogDensity * w.fog };
-  const deck = condition === 'snow' ? 0xa9aeb4 : 0x8f969c;
+  const deck = condition === 'snow' ? 0xaeb7c0 : 0x8e9aa2;
   const o = w.overcast;
   return {
     ...spec,
-    skyTop: toward(spec.skyTop, condition === 'snow' ? 0xa9b0b8 : 0x6f7880, o),
+    skyTop: toward(spec.skyTop, condition === 'snow' ? 0x9eabb8 : 0x566774, o),
     skyMid: toward(spec.skyMid, deck, o),
-    skyHorizon: toward(spec.skyHorizon, condition === 'snow' ? 0xd2d4d4 : 0xa4a8aa, o),
+    skyHorizon: toward(spec.skyHorizon, condition === 'snow' ? 0xd8dadd : 0xb0b1aa, o),
     hotStrength: spec.hotStrength * (1 - o), glowStrength: spec.glowStrength * (1 - o * .85),
-    fogColor: condition === 'hot' ? toward(spec.fogColor, 0xb8a888, .35) : toward(spec.fogColor, condition === 'snow' ? 0xb6bcc2 : 0x8a9094, o * .7),
+    fogColor: condition === 'hot' ? toward(spec.fogColor, 0xb8a888, .35) : toward(spec.fogColor, condition === 'snow' ? 0xbac1c8 : 0x899398, o * .68),
     fogDensity: spec.fogDensity * w.fog,
     sunIntensity: spec.sunIntensity * w.sun,
-    fillIntensity: spec.fillIntensity * (1 - o * .4),
-    ambientIntensity: spec.ambientIntensity * (1 + o * .55),
-    ambientSky: toward(spec.ambientSky, deck, o * .6),
+    fillIntensity: spec.fillIntensity * (1 - o * .18),
+    ambientIntensity: spec.ambientIntensity * (1 + o * .48),
+    ambientSky: toward(spec.ambientSky, deck, o * .55),
+    ambientGround: toward(spec.ambientGround, condition === 'snow' ? 0x7a7f88 : 0x6f7277, o * .35),
     cloudAmount: Math.max(spec.cloudAmount, o),
     groundSunK: spec.groundSunK * (1 - o), groundSunEmit: spec.groundSunEmit * (1 - o),
-    exposure: spec.exposure * (1 + o * .12),
+    exposure: spec.exposure * (1 + o * .10),
   };
 }
 
@@ -340,6 +398,9 @@ export interface FieldState {
   seconds: number;
   /** The hunt's wind: toward direction (world x, z) and 0 to 1 strength. */
   wind: { x: number; z: number; strength: number };
+  /** Integrated wind travel in metres, for continuous sheen motion. If
+   * omitted, the old strength × seconds phase is used. */
+  windPhase?: number;
   /** The ground light's map: height floor and span, and the low ground. */
   ground: { minHeight: number; maxHeight: number; lowGround: number } | null;
   /** Sky colour wet ground reflects. */
@@ -358,8 +419,9 @@ export function writeFieldConditions(s: FieldState, out: Float32Array = FIELD): 
   out[8] = w.wetness; out[9] = w.frost; out[10] = frostBurn(s.tod, s.sunElevation, s.seconds);
   // Calm air barely stirs the grass; a strong wind rolls bright bands.
   out[11] = .025 + .15 * s.wind.strength;
-  out[12] = s.wind.x; out[13] = s.wind.z; out[14] = (2 + 9 * s.wind.strength) * s.seconds; out[15] = .45 + .5 * s.wind.strength;
+  out[12] = s.wind.x; out[13] = s.wind.z; out[14] = s.windPhase ?? (2 + 9 * s.wind.strength) * s.seconds; out[15] = .45 + .5 * s.wind.strength;
   if (s.ground) { out[16] = s.ground.minHeight; out[17] = s.ground.maxHeight - s.ground.minHeight; out[18] = s.ground.lowGround; out[19] = 1; }
   out[20] = s.sky.r; out[21] = s.sky.g; out[22] = s.sky.b;
+  out[23] = s.areaId === 'sharptail-prairie' ? 1 : 0;
   out[24] = s.sun.x; out[25] = s.sun.z; out[26] = season.leafGreen; out[27] = season.leafFall;
 }

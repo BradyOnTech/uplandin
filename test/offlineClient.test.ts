@@ -2,23 +2,38 @@ import { afterEach, expect, it, vi } from 'vitest';
 
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
-async function fixture(canReload = false, phase: 'update' | 'fresh-install' | 'fresh-waiting' = 'update', controlled = true) {
+async function fixture(canReload = false, phase: 'update' | 'fresh-install' | 'fresh-waiting' | 'active-only' = 'update', controlled = true) {
   vi.stubEnv('PROD', true);
   const states: string[] = [];
-  const status = { textContent: '' };
   const windowEvents = new EventTarget();
   const documentEvents = new EventTarget();
   const waiting = Object.assign(new EventTarget(), { state: phase === 'fresh-install' ? 'installing' : 'installed', postMessage: vi.fn() });
-  const active = { postMessage: vi.fn() };
+  const active = Object.assign(new EventTarget(), { state: 'activated', postMessage: vi.fn() });
   const reg = Object.assign(new EventTarget(), {
-    waiting: phase === 'fresh-install' ? null : waiting,
-    active: phase === 'update' ? active : null,
+    waiting: phase === 'update' || phase === 'fresh-waiting' ? waiting : null,
+    active: phase === 'update' || phase === 'active-only' ? active : null,
     installing: phase === 'fresh-install' ? waiting : null,
   });
   const serviceWorker = Object.assign(new EventTarget(), { controller: controlled ? reg.active : null, ready: Promise.resolve(reg), register: vi.fn(async () => reg) });
   const reload = vi.fn();
+  let retryButton: any;
+  const status = {
+    textContent: '',
+    parentNode: {},
+    insertAdjacentElement(_position: string, element: unknown) { retryButton = element; return element; },
+  };
+  const createElement = () => {
+    const listeners = new Map<string, (() => void)[]>();
+    return {
+      type: '', id: '', className: '', textContent: '', hidden: false,
+      addEventListener(name: string, listener: () => void) {
+        listeners.set(name, [...(listeners.get(name) ?? []), listener]);
+      },
+      click() { for (const listener of listeners.get('click') ?? []) listener(); },
+    };
+  };
   vi.stubGlobal('window', Object.assign(windowEvents, { isSecureContext: true }));
-  vi.stubGlobal('document', Object.assign(documentEvents, { hidden: false, getElementById: () => status }));
+  vi.stubGlobal('document', Object.assign(documentEvents, { hidden: false, getElementById: () => status, createElement }));
   vi.stubGlobal('navigator', { serviceWorker });
   vi.stubGlobal('location', { href: 'https://game.test/play/index3d.html?area=chukar-ridge&seed=1', reload });
   const module = await import('../src/three/offline');
@@ -26,7 +41,21 @@ async function fixture(canReload = false, phase: 'update' | 'fresh-install' | 'f
   module.enableOfflineHunts({ canReload: () => safe, onUpdateState: state => states.push(state) });
   await Promise.resolve();
   await Promise.resolve();
-  return { module, states, waiting, active, reg, serviceWorker, reload, status, setSafe: (value: boolean) => { safe = value; } };
+  return { module, states, waiting, active, reg, serviceWorker, reload, status, retry: () => retryButton, setSafe: (value: boolean) => { safe = value; } };
+}
+
+function dispatchMessage(serviceWorker: EventTarget, data: unknown, source?: EventTarget) {
+  const event = new MessageEvent('message');
+  Object.defineProperties(event, { data: { value: data }, source: { value: source } });
+  serviceWorker.dispatchEvent(event);
+}
+
+const ACTIVE_BUILD = '0123456789abcdef';
+const WAITING_BUILD = 'fedcba9876543210';
+const LATER_BUILD = '0011223344556677';
+
+function replacementWorker(state = 'installing') {
+  return Object.assign(new EventTarget(), { state, postMessage: vi.fn() });
 }
 
 it.each(['fresh-install', 'fresh-waiting'] as const)('does not advertise or apply a new version during a %s lifecycle', async phase => {
@@ -106,10 +135,132 @@ it('reports actual cache readiness without claiming only Quail or all 2D art is 
   const f = await fixture();
   f.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-ready', build: 'fresh' } }));
   expect(f.status.textContent).toBe('3D game saved for offline play. 2D artwork is saved as you visit it.');
+  expect(f.retry().hidden).toBe(true);
   f.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-unavailable' } }));
   expect(f.status.textContent).toContain('incomplete');
+  expect(f.retry().hidden).toBe(false);
 });
 
+it('offers a retry after a failed first install and registers again when clicked', async () => {
+  const f = await fixture(false, 'fresh-install');
+  expect(f.retry()).toBeDefined();
+  expect(f.retry().hidden).toBe(true);
+  f.waiting.state = 'redundant';
+  f.waiting.dispatchEvent(new Event('statechange'));
+  expect(f.status.textContent).toContain('did not finish');
+  expect(f.retry().hidden).toBe(false);
+  const calls = f.serviceWorker.register.mock.calls.length;
+  f.retry().click();
+  expect(f.serviceWorker.register.mock.calls.length).toBe(calls + 1);
+  expect(f.status.textContent).toBe('Preparing the game for offline play…');
+  expect(f.retry().hidden).toBe(true);
+});
+
+it('asks an active worker to repair an incomplete cache from the retry control', async () => {
+  const f = await fixture(true, 'update');
+  f.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-unavailable' } }));
+  expect(f.retry().hidden).toBe(false);
+  f.active.postMessage.mockClear();
+  f.retry().click();
+  expect(f.active.postMessage).toHaveBeenCalledWith({ type: 'retry-offline-install' });
+  expect(f.status.textContent).toBe('Preparing the game for offline play…');
+  expect(f.retry().hidden).toBe(true);
+  f.serviceWorker.dispatchEvent(new MessageEvent('message', { data: { type: 'offline-ready', build: 'fresh' } }));
+  expect(f.retry().hidden).toBe(true);
+  expect(f.status.textContent).toContain('saved for offline play');
+});
+
+
+it('reports only the active worker as the installed build and attributes a waiting build to the waiting worker', async () => {
+  const f = await fixture(true, 'active-only');
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: ACTIVE_BUILD }, f.active);
+  expect(f.module.offlineBuildStatus()).toMatchObject({
+    activeBuild: ACTIVE_BUILD, activeChecked: true, waitingBuild: null, waitingChecked: false, support: 'available',
+  });
+
+  const waiting = replacementWorker();
+  f.reg.installing = waiting;
+  f.reg.dispatchEvent(new Event('updatefound'));
+  f.reg.waiting = waiting; f.reg.installing = null; waiting.state = 'installed';
+  waiting.dispatchEvent(new Event('statechange'));
+  expect(f.states).toContain('ready');
+  expect(waiting.postMessage).toHaveBeenCalledWith({ type: 'offline-status' });
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: ACTIVE_BUILD, waitingBuild: null, waitingChecked: false });
+
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: WAITING_BUILD }, waiting);
+  expect(f.module.offlineBuildStatus()).toMatchObject({
+    activeBuild: ACTIVE_BUILD, waitingBuild: WAITING_BUILD, waitingChecked: true,
+  });
+});
+
+it('ignores a superseded waiting worker reply and a malformed build id', async () => {
+  const f = await fixture(true, 'active-only');
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: ACTIVE_BUILD }, f.active);
+
+  const first = replacementWorker();
+  f.reg.installing = first; f.reg.dispatchEvent(new Event('updatefound'));
+  f.reg.waiting = first; f.reg.installing = null; first.state = 'installed';
+  first.dispatchEvent(new Event('statechange'));
+
+  const second = replacementWorker();
+  f.reg.installing = second; f.reg.dispatchEvent(new Event('updatefound'));
+  f.reg.waiting = second; f.reg.installing = null; second.state = 'installed';
+  second.dispatchEvent(new Event('statechange'));
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: ACTIVE_BUILD, waitingBuild: null, waitingChecked: false });
+
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: LATER_BUILD }, first);
+  expect(f.module.offlineBuildStatus().waitingBuild).toBeNull();
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: WAITING_BUILD }, second);
+  expect(f.module.offlineBuildStatus().waitingBuild).toBe(WAITING_BUILD);
+
+  const malformed = replacementWorker();
+  f.reg.installing = malformed; f.reg.dispatchEvent(new Event('updatefound'));
+  f.reg.waiting = malformed; f.reg.installing = null; malformed.state = 'installed';
+  malformed.dispatchEvent(new Event('statechange'));
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: 'not-a-build' }, malformed);
+  expect(f.module.offlineBuildStatus()).toMatchObject({ waitingBuild: null, waitingChecked: true });
+  expect(f.status.textContent).not.toContain('not-a-build');
+});
+
+it('clears the ready state when a staged waiting worker is removed before a replacement is ready', async () => {
+  const f = await fixture(true, 'active-only');
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: ACTIVE_BUILD }, f.active);
+  const staged = replacementWorker();
+  f.reg.installing = staged; f.reg.dispatchEvent(new Event('updatefound'));
+  f.reg.waiting = staged; f.reg.installing = null; staged.state = 'installed';
+  staged.dispatchEvent(new Event('statechange'));
+  expect(f.states.at(-1)).toBe('ready');
+  f.reg.waiting = null;
+  staged.state = 'redundant';
+  staged.dispatchEvent(new Event('statechange'));
+  expect(f.states.at(-1)).toBe('none');
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: ACTIVE_BUILD, waitingBuild: null, waitingChecked: false });
+});
+
+it('surfaces a failed replacement install without losing the active build or reloading', async () => {
+  const f = await fixture(true, 'active-only');
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: ACTIVE_BUILD }, f.active);
+  f.states.length = 0;
+
+  const failing = replacementWorker();
+  f.reg.installing = failing;
+  f.reg.dispatchEvent(new Event('updatefound'));
+  failing.state = 'redundant';
+  failing.dispatchEvent(new Event('statechange'));
+  expect(f.states.at(-1)).toBe('failed');
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: ACTIVE_BUILD, activeChecked: true, waitingBuild: null });
+  expect(f.reload).not.toHaveBeenCalled();
+  expect(f.status.textContent).not.toContain('did not finish');
+});
+
+it('clears the installed build while a new controller answers, then uses only the new active worker', async () => {
+  const f = await fixture(true, 'active-only');
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: ACTIVE_BUILD }, f.active);
+  f.serviceWorker.dispatchEvent(new Event('controllerchange'));
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: null, activeChecked: false });
+  dispatchMessage(f.serviceWorker, { type: 'offline-ready', build: LATER_BUILD }, f.active);
+  expect(f.module.offlineBuildStatus()).toMatchObject({ activeBuild: LATER_BUILD, activeChecked: true });
+});
 
 it('keeps direct 3D installed choices when shared menu or classic pages become hidden', async () => {
   const values = new Map<string, string>();

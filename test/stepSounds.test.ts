@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { onRoute, STEP_RATE, STEP_SURFACES, stepSurface, synthesizeStep, type StepSurface } from '../src/three/sound/stepSounds';
+import { describe, expect, it, vi } from 'vitest';
+import { DOG_MOVE_GAITS, DOG_MOVE_RATE, DOG_MOVE_STRIDE, dogMoveLevel, onRoute, STEP_RATE, STEP_SURFACES, stepSurface,
+  synthesizeDogMovement, synthesizeStep, type StepSurface } from '../src/three/sound/stepSounds';
 import { peak, rms } from '../src/three/sound/dsp';
 import { LandscapeModel, type GroundSample } from '../src/game/landscape';
 import { getArea } from '../src/game/areas';
@@ -82,5 +83,55 @@ describe('footsteps', () => {
     expect(tail('water')).toBeGreaterThan(5 * tail('dirt'));
     // Loose stones: many separate little contacts.
     expect(contacts(step('scree'))).toBeGreaterThan(2 * contacts(step('dirt')));
+  });
+});
+
+describe('working-dog paws', () => {
+  it('prepare a short, finite, deterministic pair for every ground and gait, different each time', () => {
+    for (const surface of STEP_SURFACES) for (const gait of DOG_MOVE_GAITS) {
+      const paw = synthesizeDogMovement(surface, gait, 1);
+      expect(paw.every(Number.isFinite), `${surface} ${gait}`).toBe(true);
+      expect(peak(paw), `${surface} ${gait}`).toBeCloseTo(.9, 2);
+      expect(Math.abs(paw[paw.length - 1]), `${surface} ${gait}`).toBe(0);
+      expect(paw.length / DOG_MOVE_RATE, `${surface} ${gait}`).toBeLessThan(.27);
+      expect(synthesizeDogMovement(surface, gait, 1)).toEqual(paw);
+      expect(synthesizeDogMovement(surface, gait, 2), `${surface} ${gait}`).not.toEqual(paw);
+    }
+    expect(DOG_MOVE_STRIDE.run).toBeGreaterThan(DOG_MOVE_STRIDE.trot);
+    expect(DOG_MOVE_STRIDE.trot).toBeGreaterThan(DOG_MOVE_STRIDE.track);
+    for (const surface of STEP_SURFACES) {
+      expect(dogMoveLevel(surface, 'run')).toBeGreaterThan(dogMoveLevel(surface, 'trot'));
+      expect(dogMoveLevel(surface, 'trot')).toBeGreaterThan(dogMoveLevel(surface, 'track'));
+    }
+    // The synthesized textures never consume shared or browser randomness.
+    const random = vi.spyOn(Math, 'random').mockImplementation(() => { throw Error('No shared randomness'); });
+    try { expect(() => synthesizeDogMovement('cover', 'run', 7)).not.toThrow(); }
+    finally { random.mockRestore(); }
+  });
+
+  it('sound like their ground: stone pads brighter than wet, cover lingers, scree scatters', () => {
+    const trot = (surface: StepSurface) => synthesizeDogMovement(surface, 'trot', 3);
+    const tail = (surface: StepSurface) => rms(trot(surface), Math.round(DOG_MOVE_RATE * .13), Math.round(DOG_MOVE_RATE * .2))
+      / Math.max(1e-9, rms(trot(surface), 0, Math.round(DOG_MOVE_RATE * .08)));
+    expect(brightness(trot('rock'), 0, .08)).toBeGreaterThan(brightness(trot('wet'), 0, .08) * 1.5);
+    expect(brightness(trot('scree'), 0, .08)).toBeGreaterThan(brightness(trot('wet'), 0, .08));
+    expect(tail('cover')).toBeGreaterThan(tail('rock') * 2);
+    expect(tail('cover')).toBeGreaterThan(tail('dirt') * 2);
+    expect(contacts(trot('scree'))).toBeGreaterThan(contacts(trot('grass')));
+    expect(contacts(trot('scree'))).toBeGreaterThan(contacts(trot('rock')));
+  });
+
+  it('give a running dog more low body weight than a cautious track', () => {
+    const run = synthesizeDogMovement('grass', 'run', 1), track = synthesizeDogMovement('grass', 'track', 1);
+    const low = (samples: Float32Array, hz = 180) => {
+      const a = 1 - Math.exp(-2 * Math.PI * hz / DOG_MOVE_RATE);
+      let y = 0, sum = 0;
+      for (const value of samples) { y += a * (value - y); sum += y * y; }
+      return Math.sqrt(sum / samples.length);
+    };
+    expect(low(run)).toBeGreaterThan(low(track));
+    expect(run.length).toBe(track.length);
+    expect(run).not.toEqual(track);
+    expect(dogMoveLevel('grass', 'run')).toBeGreaterThan(dogMoveLevel('grass', 'track') * 1.5);
   });
 });

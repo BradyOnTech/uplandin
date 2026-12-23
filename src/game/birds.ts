@@ -1,5 +1,14 @@
 import { FIELD_BOUNDS, randomPointIn, type Rect } from './field';
 import type { AreaTrail } from './areas';
+import {
+  dayNerveRoll,
+  dayRunnerChance,
+  dayScatterScale,
+  daySizeRoll,
+  expectedCoveySize,
+  NEUTRAL_DAY,
+  type DayCharacter,
+} from './dayCharacter';
 import { clamp, dist } from './math';
 import { getSpecies, rollSpecies, type SpeciesShare } from './species';
 import type { RNG, Vec2 } from './types';
@@ -107,6 +116,9 @@ export interface SpawnConfig {
    * the opening is sometimes a secondary species, and every secondary
    * species holds at least one of the first few coveys. */
   mixedCoveys?: boolean;
+  /** Seeded field-day character for initial placement only. Omitted keeps
+   * the legacy neutral day so direct callers and older tests stay unchanged. */
+  dayCharacter?: DayCharacter;
 }
 
 /** Secondary species that make up less than this share are left to chance. */
@@ -150,12 +162,15 @@ export function resetBirdIdsForTest(): void { nextBirdId = 1; }
 export function spawnBirds(cfg: SpawnConfig, rng: RNG = Math.random): Bird[] {
   const bounds = cfg.bounds ?? FIELD_BOUNDS;
   const nerveMult = cfg.nerveMult ?? 1;
+  const day = cfg.dayCharacter ?? NEUTRAL_DAY;
+  const scatterScale = dayScatterScale(day.pack);
   // Mix weights mean share of BIRDS, but we roll per covey — so divide each
-  // weight by the species' average covey size, or big-covey species (a
-  // 9-bird hun covey vs a 2-bird ringneck pair) would eat the stocking.
+  // weight by the species' expected covey size for today, or big-covey
+  // species (a 9-bird hun covey vs a 2-bird ringneck pair) would eat the
+  // stocking. The neutral day keeps the original arithmetic exactly.
   const coveyMix = cfg.speciesMix.map((s) => {
     const sp = getSpecies(s.speciesId);
-    return { speciesId: s.speciesId, weight: s.weight / ((sp.coveyMin + sp.coveyMax) / 2) };
+    return { speciesId: s.speciesId, weight: s.weight / expectedCoveySize(sp, day.pack) };
   });
   const birds: Bird[] = [];
   let coveyId = 0;
@@ -202,11 +217,13 @@ export function spawnBirds(cfg: SpawnConfig, rng: RNG = Math.random): Bird[] {
       cap = secondaryBudget(species.id) - (placed.get(species.id) ?? 0);
       if (cap <= 0) { species = getSpecies(primaryId); cap = Infinity; }
     }
+    const sizeRoll = daySizeRoll(rng(), day.pack);
     const size = Math.min(
       remaining,
       cap,
-      species.coveyMin + Math.floor(rng() * (species.coveyMax - species.coveyMin + 1)),
+      species.coveyMin + Math.floor(sizeRoll * (species.coveyMax - species.coveyMin + 1)),
     );
+    const runnerChance = dayRunnerChance(species.runnerChance, day.hold);
     const patch = cfg.patches[Math.floor(rng() * cfg.patches.length)];
     const plannedAnchor = cfg.coveyAnchors?.[coveyId];
     const anchor = plannedAnchor && outsideExclusions(plannedAnchor) ? plannedAnchor
@@ -222,12 +239,16 @@ export function spawnBirds(cfg: SpawnConfig, rng: RNG = Math.random): Bird[] {
       anchor.x >= candidate.x && anchor.x <= candidate.x + candidate.w &&
       anchor.y >= candidate.y && anchor.y <= candidate.y + candidate.h,
     ) ?? patch;
-    const coveyJitter = species.coveyJitter ?? COVEY_JITTER;
+    const coveyJitter = (species.coveyJitter ?? COVEY_JITTER) * scatterScale;
     for (let i = 0; i < size; i++) {
       const young = rng() < (cfg.youngShare ?? 0);
       // Young birds haven't learned to run from a dog yet.
-      const runs = rng() < species.runnerChance * (young ? 0.5 : 1);
-      const nerveRoll = rng();
+      const runs = rng() < runnerChance * (young ? 0.5 : 1);
+      // The day character bends each bird's nerve inside its species range,
+      // but the raw field roll stays the covey's approach disposition so hold
+      // never rewrites tight coveys or their walk-in radius.
+      const approachRoll = rng();
+      const nerveRoll = dayNerveRoll(approachRoll, day.hold);
       const scattered = coveyOffset(anchor, coveyJitter, rng);
       // Keep the covey inside the patch, with a small edge margin. The clamp
       // is only visible on narrow authored pockets; ordinary patches retain
@@ -249,7 +270,7 @@ export function spawnBirds(cfg: SpawnConfig, rng: RNG = Math.random): Bird[] {
         sex: species.henRule ? (rng() < 0.5 ? 'hen' : 'rooster') : undefined,
         young: young || undefined,
         runs,
-        approachRoll: nerveRoll,
+        approachRoll,
         runEnergy: RUNNER_MAX_ENERGY,
         restingMs: 0,
         nerveMs:

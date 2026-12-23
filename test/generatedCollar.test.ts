@@ -44,4 +44,47 @@ describe('the field collar', () => {
       expect(worstGap(skinned(dog.collar), neckSkin())).toBeLessThan(.015);
     } finally { dog.dispose(); }
   });
+
+  for (const [breed, coat] of BREEDS) for (const look of ['smooth', 'faceted'] as const) it(`keeps the ${look} ${breed} collar clear of the hanging ears`, () => {
+    const dog = createGeneratedGsp('high', false, coat, look);
+    try {
+      const geo = dog.skin.geometry, pos = geo.getAttribute('position'), idx = geo.getAttribute('skinIndex'), wt = geo.getAttribute('skinWeight');
+      const earBones = ['ear-left', 'ear-right'].map(name => dog.skeleton.bones.indexOf(dog.joints[name]));
+      const earAt = new Int8Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        let l = 0, r = 0;
+        for (let c = 0; c < 4; c++) {
+          if (idx.array[i * 4 + c] === earBones[0]) l += wt.array[i * 4 + c];
+          else if (idx.array[i * 4 + c] === earBones[1]) r += wt.array[i * 4 + c];
+        }
+        if (Math.max(l, r) > .5) earAt[i] = r >= l ? 1 : -1;
+      }
+      const earTris: number[][] = [], collarTris: number[][] = [];
+      for (let t = 0; t < pos.count; t += 3) if (earAt[t] && earAt[t] === earAt[t + 1] && earAt[t + 1] === earAt[t + 2]) earTris.push([t, t + 1, t + 2]);
+      const index = dog.collar.geometry.index!;
+      for (let i = 0; i < index.count; i += 3) collarTris.push([index.getX(i), index.getX(i + 1), index.getX(i + 2)]);
+      const e1 = new THREE.Vector3(), e2 = new THREE.Vector3(), dir = new THREE.Vector3(), h = new THREE.Vector3(), s = new THREE.Vector3(), qv = new THREE.Vector3();
+      const edgeHits = (p: THREE.Vector3, q: THREE.Vector3, a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3) => {
+        e1.subVectors(b, a); e2.subVectors(c, a); dir.subVectors(q, p); h.crossVectors(dir, e2);
+        const det = e1.dot(h); if (Math.abs(det) < 1e-10) return false;
+        const inv = 1 / det; s.subVectors(p, a); const u = inv * s.dot(h); if (u < 0 || u > 1) return false;
+        qv.crossVectors(s, e1); const v = inv * dir.dot(qv); if (v < 0 || u + v > 1) return false;
+        const t = inv * e2.dot(qv); return t >= -1e-6 && t <= 1 + 1e-6;
+      };
+      const crosses = (a: THREE.Vector3[], b: THREE.Vector3[]) =>
+        edgeHits(a[0], a[1], b[0], b[1], b[2]) || edgeHits(a[1], a[2], b[0], b[1], b[2]) || edgeHits(a[2], a[0], b[0], b[1], b[2])
+        || edgeHits(b[0], b[1], a[0], a[1], a[2]) || edgeHits(b[1], b[2], a[0], a[1], a[2]) || edgeHits(b[2], b[0], a[0], a[1], a[2]);
+      for (const pose of ['stand', 'point'] as const) {
+        dog.setPose(pose); dog.root.updateMatrixWorld(true); dog.skeleton.update();
+        const skin = skinned(dog.skin), collar = skinned(dog.collar);
+        const ears = earTris.map(t => { const pts = t.map(i => skin[i]); return { pts, box: new THREE.Box3().setFromPoints(pts) }; });
+        let overlaps = 0;
+        for (const t of collarTris) {
+          const pts = t.map(i => collar[i]), box = new THREE.Box3().setFromPoints(pts);
+          for (const ear of ears) if (box.intersectsBox(ear.box) && crosses(pts, ear.pts)) { overlaps++; break; }
+        }
+        expect(overlaps).toBe(0);
+      }
+    } finally { dog.dispose(); }
+  });
 });

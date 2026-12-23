@@ -54,6 +54,9 @@ export interface HunterProfile {
 
 export interface Career {
   version: 2;
+  /** Random local instance identity for NEW careers; absent on legacy saves.
+   * Not personal data and never used by simulation rules. */
+  instanceId?: string;
   hunts: number;
   downed: number;
   escaped: number;
@@ -74,6 +77,20 @@ export interface Career {
 
 export const STARTER_REGION = 'southern-plains';
 export const STARTER_SHOTGUN = 'remington-870';
+
+const RECORD_ID = /^[A-Za-z0-9._:-]{1,80}$/;
+/** Valid optional instance/settlement id; legacy records simply lack one. */
+export function isRecordId(value: unknown): value is string {
+  return typeof value === 'string' && RECORD_ID.test(value);
+}
+let fallbackIdCounter = 0;
+/** Random, opaque local record identity for new saves/hunts (never personal data). */
+export function newRecordId(): string {
+  const randomUUID = globalThis.crypto?.randomUUID;
+  if (typeof randomUUID === 'function') return randomUUID.call(globalThis.crypto);
+  fallbackIdCounter++;
+  return `id-${Date.now().toString(36)}-${fallbackIdCounter.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
 
 export function emptyCareer(): Career {
   return {
@@ -112,6 +129,20 @@ export function recordHunt(career: Career, areaId: string, downed: number, escap
   };
 }
 
+/** Choose a durable kennel id not used by any dog in this career, including
+ * retired or legacy-loaded dogs, or by any explicit id retained in the
+ * journal. Normal careers continue dog-1, dog-2…; sparse/imported kennels and
+ * old unnamed/removed-dog snapshots never collide with an existing id. */
+export function nextDogId(career: Pick<Career, 'kennel'> & Partial<Pick<Career, 'recentHunts'>>): string {
+  const used = new Set(career.kennel.map((dog) => dog.id));
+  for (const entry of sanitizeHuntJournal(career.recentHunts ?? [])) {
+    for (const dog of entry.dogs) if (dog.dogId !== undefined) used.add(dog.dogId);
+  }
+  let n = career.kennel.length + 1;
+  while (used.has(`dog-${n}`)) n++;
+  return `dog-${n}`;
+}
+
 /** Add a dog to the kennel; the first dog becomes the active dog. */
 export function addDogToKennel(
   career: Career,
@@ -120,7 +151,7 @@ export function addDogToKennel(
   coatId?: string,
 ): { career: Career; dog: KennelDog } {
   const dog: KennelDog = {
-    id: `dog-${career.kennel.length + 1}`,
+    id: nextDogId(career),
     name,
     breedId,
     level: 1,
@@ -133,6 +164,7 @@ export function addDogToKennel(
     dog,
     career: {
       ...career,
+      ...(isRecordId(career.instanceId) ? {} : { instanceId: newRecordId() }),
       kennel: [...career.kennel, dog],
       activeDogId: career.activeDogId ?? dog.id,
     },
@@ -293,10 +325,134 @@ export function awardHunterXp(
 }
 
 export const CAREER_KEY = 'uplandin.career.v1';
+/** The first unreadable career copied aside before a later write replaces it. */
+export const CAREER_RECOVERY_KEY = 'uplandin.career.recovery.v1';
 
 export interface StorageLike {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  /** Present on localStorage; optional so lightweight test stores still fit. */
+  removeItem?(key: string): void;
+  /** Browser storage enumeration, used to list older raw recovery copies. */
+  readonly length?: number;
+  key?(index: number): string | null;
+}
+
+export interface CareerRecoveryCopy {
+  key: string;
+  /** The original stored text, exactly as preserved. */
+  raw: string;
+  /** When this copy was taken, when its key carries a timestamp. */
+  savedAt: number | null;
+}
+
+export type CareerStorageStatus = 'none' | 'ok' | 'corrupt' | 'unavailable';
+export interface CareerReadResult {
+  status: CareerStorageStatus;
+  /** Always a usable career for callers that only need to read; empty when
+   * storage has no readable career. Check `status` before writing. */
+  career: Career;
+  raw: string | null;
+  error?: string;
+}
+
+export type CareerWriteFailure = 'unavailable' | 'backup-failed' | 'write-failed' | 'verify-failed' | 'restore-failed';
+export interface CareerWriteResult {
+  ok: boolean;
+  reason?: CareerWriteFailure;
+  detail?: string;
+  /** Where unreadable existing data was preserved before this write. */
+  recoveryKey?: string;
+  backedUpRaw?: boolean;
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+/** Read and classify the stored career without hiding corruption or blocked storage. */
+export function readCareerState(storage: StorageLike | null = defaultStorage()): CareerReadResult {
+  if (!storage) return { status: 'unavailable', career: emptyCareer(), raw: null, error: 'Browser storage is unavailable.' };
+  let raw: string | null;
+  try {
+    raw = storage.getItem(CAREER_KEY);
+  } catch (error) {
+    return { status: 'unavailable', career: emptyCareer(), raw: null, error: errorText(error) };
+  }
+  if (raw === null) return { status: 'none', career: emptyCareer(), raw: null };
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return { status: 'corrupt', career: emptyCareer(), raw };
+  }
+  const career = readCareer(parsed);
+  if (!career) return { status: 'corrupt', career: emptyCareer(), raw };
+  return { status: 'ok', career, raw };
+}
+
+/** Preserve unreadable career text without ever replacing an existing recovery copy. */
+export function protectCorruptCareerRaw(storage: StorageLike, raw: string): { ok: boolean; key: string | null } {
+  const stamp = Date.now();
+  const prefix = `${CAREER_RECOVERY_KEY}.`;
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const key = attempt === 0 ? CAREER_RECOVERY_KEY
+      : attempt === 1 ? `${prefix}${stamp}` : `${prefix}${stamp}.${attempt - 1}`;
+    try {
+      const existing = storage.getItem(key);
+      if (existing === raw) return { ok: true, key };
+      if (existing !== null) continue;
+      storage.setItem(key, raw);
+      if (storage.getItem(key) === raw) return { ok: true, key };
+      return { ok: false, key: null };
+    } catch {
+      return { ok: false, key: null };
+    }
+  }
+  return { ok: false, key: null };
+}
+
+function recoveryTimestamp(key: string): number | null {
+  if (!key.startsWith(`${CAREER_RECOVERY_KEY}.`)) return null;
+  const first = key.slice(CAREER_RECOVERY_KEY.length + 1).split('.')[0];
+  const value = Number(first);
+  return Number.isFinite(value) && value > 0 ? value : null;
+}
+
+/** Every raw career copy preserved on this device, newest first. Never writes. */
+export function readCareerRecoveries(storage: StorageLike | null = defaultStorage()): CareerRecoveryCopy[] {
+  if (!storage) return [];
+  const keys = new Set<string>();
+  try {
+    if (typeof storage.length === 'number' && typeof storage.key === 'function') {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key === CAREER_RECOVERY_KEY || key?.startsWith(`${CAREER_RECOVERY_KEY}.`)) keys.add(key);
+      }
+    } else keys.add(CAREER_RECOVERY_KEY);
+  } catch {
+    return [];
+  }
+  const copies: CareerRecoveryCopy[] = [];
+  for (const key of keys) {
+    try {
+      const raw = storage.getItem(key);
+      if (raw !== null) copies.push({ key, raw, savedAt: recoveryTimestamp(key) });
+    } catch { /* skip an unreadable recovery key, keep the rest */ }
+  }
+  return copies.sort((a, b) => (b.savedAt ?? -1) - (a.savedAt ?? -1) || b.key.localeCompare(a.key));
+}
+
+function restoreRaw(storage: StorageLike, previousRaw: string | null): boolean {
+  try {
+    if (previousRaw === null) {
+      if (typeof storage.removeItem !== 'function') return false;
+      storage.removeItem(CAREER_KEY);
+    } else storage.setItem(CAREER_KEY, previousRaw);
+    return storage.getItem(CAREER_KEY) === previousRaw;
+  } catch {
+    return false;
+  }
 }
 
 function defaultStorage(): StorageLike | null {
@@ -330,7 +486,7 @@ function migrate(parsed: Record<string, unknown>): Career {
   const base = emptyCareer();
   if (parsed.version === 2) {
     const v2 = parsed as Partial<Career>;
-    return {
+    const migrated: Career = {
       ...base,
       ...v2,
       areas: v2.areas ?? {},
@@ -342,6 +498,9 @@ function migrate(parsed: Record<string, unknown>): Career {
       homeRegionId: v2.homeRegionId ?? null,
       ...(v2.recentHunts === undefined ? {} : { recentHunts: sanitizeHuntJournal(v2.recentHunts) }),
     };
+    if (isRecordId(v2.instanceId)) migrated.instanceId = v2.instanceId;
+    else delete migrated.instanceId;
+    return migrated;
   }
   return {
     ...base,
@@ -365,22 +524,61 @@ export function readCareer(value: unknown): Career | null {
   }
 }
 
+/** Compatibility reader: always returns a career, empty when none is readable.
+ * Write paths that must protect existing data should use `readCareerState`. */
 export function loadCareer(storage: StorageLike | null = defaultStorage()): Career {
-  if (!storage) return emptyCareer();
-  try {
-    const raw = storage.getItem(CAREER_KEY);
-    if (!raw) return emptyCareer();
-    return migrate(JSON.parse(raw) as Record<string, unknown>);
-  } catch {
-    return emptyCareer();
-  }
+  return readCareerState(storage).career;
 }
 
-export function saveCareer(career: Career, storage: StorageLike | null = defaultStorage()): void {
-  if (!storage) return;
-  try {
-    storage.setItem(CAREER_KEY, JSON.stringify(career));
-  } catch {
-    // storage full or blocked — career simply doesn't persist
+/**
+ * Write and verify the career. If unreadable data is already stored, its raw
+ * text is copied to a recovery key first; when that cannot be done the write
+ * is refused and the old text is left alone. Any failed or unverified write
+ * restores the previous value when the storage allows it.
+ */
+export function saveCareerResult(career: Career, storage: StorageLike | null = defaultStorage()): CareerWriteResult {
+  if (!storage) return { ok: false, reason: 'unavailable', detail: 'Browser storage is unavailable.' };
+  const state = readCareerState(storage);
+  if (state.status === 'unavailable') return { ok: false, reason: 'unavailable', detail: state.error ?? 'Browser storage could not be read.' };
+  let recoveryKey: string | undefined;
+  if (state.status === 'corrupt' && state.raw !== null) {
+    const backup = protectCorruptCareerRaw(storage, state.raw);
+    if (!backup.ok) return {
+      ok: false, reason: 'backup-failed',
+      detail: 'The unreadable career here could not be copied aside, so it was left untouched.',
+    };
+    recoveryKey = backup.key ?? undefined;
   }
+  let raw: string;
+  try {
+    raw = JSON.stringify(career);
+  } catch (error) {
+    return { ok: false, reason: 'write-failed', detail: errorText(error), recoveryKey, backedUpRaw: !!recoveryKey };
+  }
+  try {
+    storage.setItem(CAREER_KEY, raw);
+  } catch (error) {
+    let intact = false;
+    try { intact = storage.getItem(CAREER_KEY) === state.raw; } catch { /* checked by restore below */ }
+    if (!intact && !restoreRaw(storage, state.raw)) return {
+      ok: false, reason: 'restore-failed', detail: errorText(error), recoveryKey, backedUpRaw: !!recoveryKey,
+    };
+    return { ok: false, reason: 'write-failed', detail: errorText(error), recoveryKey, backedUpRaw: !!recoveryKey };
+  }
+  let verified = false;
+  try { verified = storage.getItem(CAREER_KEY) === raw; } catch { /* treat as unverified */ }
+  if (!verified) {
+    const restored = restoreRaw(storage, state.raw);
+    return {
+      ok: false, reason: restored ? 'verify-failed' : 'restore-failed',
+      detail: 'The browser did not keep the career as it was written.',
+      recoveryKey, backedUpRaw: !!recoveryKey,
+    };
+  }
+  return { ok: true, recoveryKey, backedUpRaw: !!recoveryKey };
+}
+
+/** Backwards-compatible boolean form: true only after a verified write. */
+export function saveCareer(career: Career, storage: StorageLike | null = defaultStorage()): boolean {
+  return saveCareerResult(career, storage).ok;
 }

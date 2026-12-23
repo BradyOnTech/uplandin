@@ -152,23 +152,6 @@ body:has(#field-overlay:not([hidden])) :is(#hunt-hud,#controls,#pause-hunt,#fiel
 #field-overlay :is(button,a,select,input):focus-visible,#hunt-summary button:focus-visible,#field-map button:focus-visible { outline-color:#8a6d36; }
 #field-overlay .field-menu-heading button:focus-visible,#hunt-summary .hunt-summary-heading button:focus-visible { outline-color:#d7c393; }
 
-/* Preparation has already chosen the kit. Arrival is an invitation to the
-   rendered property, while the same full menu remains one action away. */
-#field-arrival-review { display:flex; align-items:center; justify-content:space-between; gap:16px; min-height:44px; width:100%; margin:16px 0 -8px; padding:10px 0; border-radius:0; background:transparent; box-shadow:0 -1px #d4c49e24; color:#d7c393; font-size:13px; text-align:left; }
-#field-arrival-review:hover { color:#f4e2ba; background:transparent; }
-#field-arrival-review:focus-visible { outline-color:#d7c393; }
-#field-arrival-review span { font-size:17px; font-weight:300; }
-#field-overlay.prepared-arrival:not(.review-expanded) { justify-items:start; padding-left:max(32px,5vw,env(safe-area-inset-left)); background:linear-gradient(90deg,#12201964,transparent 74%); }
-#field-overlay.prepared-arrival:not(.review-expanded) .field-card { width:min(420px,100%); height:auto; max-height:100%; grid-template-rows:minmax(0,1fr) auto; box-shadow:0 3px 8px #0002,0 20px 70px #0004; }
-#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading { min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:27px 28px 21px; background:#303d31ec; }
-#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-tabs,
-#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-body,
-#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-pager { display:none !important; }
-#field-overlay.prepared-arrival:not(.review-expanded) #field-title { font-size:38px; }
-#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { padding:14px 18px; gap:16px; }
-#field-overlay.prepared-arrival:not(.review-expanded) #field-preparation { max-width:120px; line-height:1.3; font-size:13px; }
-#field-overlay.prepared-arrival:not(.review-expanded) #enter-field { flex:1; min-width:0; padding-inline:14px; }
-
 /* Hunt results use the same paper, with the actual bag as the visual anchor. */
 #hunt-summary { width:min(760px,calc(100vw - 40px)); max-height:calc(100dvh - 40px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius:8px 18px 18px 8px; background:#f3eddf; color:#455039; color-scheme:light; box-shadow:0 3px 8px #0002,0 26px 100px #0007; }
 .hunt-summary-heading { flex:none; padding:24px 30px; gap:20px; align-items:center; color:#f1e9d5; background:radial-gradient(ellipse at top right,#77765a30,transparent 58%),#303d31; }
@@ -249,11 +232,6 @@ body #hunt-arrival button:active { transform:scale(.96); }
 @media (max-width:600px) {
   #field-overlay,body.touch-controls-active #field-overlay { padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left)); }
   #field-overlay .field-card { height:100%; border-radius:6px 12px 12px 6px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) { align-items:end; padding-left:max(12px,env(safe-area-inset-left)); padding-right:max(12px,env(safe-area-inset-right)); padding-bottom:max(12px,env(safe-area-inset-bottom)); background:linear-gradient(0deg,#12201950,transparent 82%); }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-card { width:100%; max-height:78dvh; }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading { padding:21px 22px 16px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-title { font-size:33px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { padding:12px 16px; gap:12px; }
   .field-menu-heading { padding:18px; }
   #field-title { font-size:31px; }
   #field-description { font-size:12px; line-height:1.5; }
@@ -327,22 +305,6 @@ body #hunt-arrival button:active { transform:scale(.96); }
   #field-guide-preferences label,#field-guide-repeat { min-height:34px; }
   .field-menu-utilities>.field-section-kicker,.field-menu-utilities>.field-section-heading { display:none; }
   #field-overlay .field-card { width:min(1000px,100%); height:100%; }
-  #field-overlay.prepared-arrival:not(.review-expanded) { padding-left:max(16px,env(safe-area-inset-left)); padding-right:max(16px,env(safe-area-inset-right)); }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-card { width:min(355px,46vw); height:auto; }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading { display:block; padding:17px 21px 14px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading>.eyebrow { max-width:none; margin-bottom:9px; font-size:11px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-title { font-size:29px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-description,
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-species,
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-method { display:block; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-description { font-size:13px; line-height:1.45; margin-top:9px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-species { margin-top:11px; font-size:11px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-method { font-size:11px; margin-top:6px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #loading-status { margin-top:10px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #loading-progress { max-width:none; }
-  #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { padding:9px 14px; gap:12px; }
-  #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review { margin-top:12px; margin-bottom:-6px; font-size:13px; }
-  #field-overlay.review-expanded #field-arrival-review { width:auto; margin:0 0 0 auto; white-space:nowrap; font-size:13px; box-shadow:none; }
   .field-menu-heading { padding:12px 22px; display:flex; align-items:baseline; gap:20px; }
   .field-menu-heading>.eyebrow { margin:0; max-width:170px; line-height:1.4; font-size:11px; }
   #field-title { margin:0; font-size:27px; }
@@ -374,9 +336,25 @@ body #hunt-arrival button:active { transform:scale(.96); }
   body #hunt-arrival p { font-size:23px; }
 }
 @media (prefers-reduced-motion:reduce) {
-  #field-overlay button,#field-overlay a,#hunt-summary button,#field-map button,body #hunt-arrival button { transition:none; }
-  #field-overlay button:active,#hunt-summary button:active,#field-map button:active,body #hunt-arrival button:active { transform:none; }
+  :root:not([data-reduced-motion="full"]) #field-overlay button,
+  :root:not([data-reduced-motion="full"]) #field-overlay a,
+  :root:not([data-reduced-motion="full"]) #hunt-summary button,
+  :root:not([data-reduced-motion="full"]) #field-map button,
+  :root:not([data-reduced-motion="full"]) body #hunt-arrival button { transition:none; }
+  :root:not([data-reduced-motion="full"]) #field-overlay button:active,
+  :root:not([data-reduced-motion="full"]) #hunt-summary button:active,
+  :root:not([data-reduced-motion="full"]) #field-map button:active,
+  :root:not([data-reduced-motion="full"]) body #hunt-arrival button:active { transform:none; }
 }
+:root[data-reduced-motion="reduce"] #field-overlay button,
+:root[data-reduced-motion="reduce"] #field-overlay a,
+:root[data-reduced-motion="reduce"] #hunt-summary button,
+:root[data-reduced-motion="reduce"] #field-map button,
+:root[data-reduced-motion="reduce"] body #hunt-arrival button { transition:none; }
+:root[data-reduced-motion="reduce"] #field-overlay button:active,
+:root[data-reduced-motion="reduce"] #hunt-summary button:active,
+:root[data-reduced-motion="reduce"] #field-map button:active,
+:root[data-reduced-motion="reduce"] body #hunt-arrival button:active { transform:none; }
 
 /* The dog report on the paper field notes. */
 #hunt-summary .field-dog-report { padding:20px 0 0; margin-top:20px; box-shadow:0 -1px #aa997538; }
@@ -387,3 +365,152 @@ body #hunt-arrival button:active { transform:scale(.96); }
 #hunt-summary .dog-report-notes { color:#4f5a42; }
 #hunt-summary .handler-notes { color:#7a4e28; }
 #hunt-summary .field-notes-note { font-size:14px; }
+
+/* ---------- Cinematic arrival: lower-third title card ----------
+   First open of a normal hunt only. The live field fills the screen; a soft
+   dark gradient sits behind the lower-left text, never a panel over the view.
+   The full paper menu is one press away (Hunt details) and Pause/Report never
+   use this presentation. */
+body #field-overlay.prepared-arrival:not(.review-expanded) {
+  --arrival-fade: 44px; --arrival-rise: 96px; --arrival-reach: 150px;
+  overflow: clip;
+  align-items: end; justify-items: start;
+  padding: max(20px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) max(30px, calc(env(safe-area-inset-bottom) + 10px)) max(32px, calc(env(safe-area-inset-left) + 12px));
+  background: none;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-card {
+  position: relative; isolation: isolate;
+  width: min(640px, 100%); height: auto; max-height: 100%;
+  display: flex; flex-direction: column; min-height: 0; overflow: visible;
+  padding: 22px var(--arrival-fade) 20px 26px;
+  border: 0; border-radius: 0;
+  background: none;
+  box-shadow: none; color: #f5ecd5; color-scheme: dark;
+}
+/* Shade gathered in the corner behind the copy, as on a film's title card:
+   even under the words, then gone before it reaches the truck. */
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-card::before {
+  content: ''; position: absolute; z-index: -1; pointer-events: none;
+  inset: calc(-1 * var(--arrival-rise)) calc(-1 * var(--arrival-reach)) -40px -60px;
+  background: radial-gradient(100% 100% at 0 100%, #0c140fde 0, #0c140fc4 70%, #0c140f7a 82%, #0c140f2b 92%, #0c140f00 100%);
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading {
+  display: block; min-height: 0; overflow: visible; padding: 0;
+  border: 0; background: none; box-shadow: none; color: inherit;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading > .eyebrow,
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-description,
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-species,
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-method { display: none !important; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-kicker {
+  display: block; margin: 0 0 7px; color: #e7cd98;
+  font: 650 11px/1.3 var(--sans); letter-spacing: .16em;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-title {
+  margin: 0 0 11px; color: #f8f1e1;
+  font: 400 clamp(42px, 5vw, 62px)/1.02 var(--menu-serif);
+  letter-spacing: -.035em; text-wrap: balance;
+  text-shadow: 0 2px 18px #0000004d;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-arrival-line {
+  margin: 0; color: #ece5d4; font: 500 14px/1.45 var(--sans); letter-spacing: .01em; text-wrap: pretty;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-kit { margin-top: 2px; color: #ded7c4; }
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-arrival-line:empty { display: none; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #loading-status {
+  margin: 14px 0 0; color: #ebe4d3; font-size: 13px; line-height: 1.5;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #loading-progress {
+  width: min(240px, 100%); margin: 8px 0 0; accent-color: #e2c88f;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #retry-field {
+  margin-top: 14px; min-height: 44px; padding: 11px 16px;
+  border: 1px solid #e8dcc052; border-radius: 6px; background: #152019c9; color: #f1ead8;
+  font: 650 12px/1.2 var(--sans);
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #retry-field:focus-visible { outline: 2px solid #f0d38c; outline-offset: 3px; }
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-tabs,
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-body,
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-pager { display: none !important; }
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer {
+  display: flex; align-items: center; justify-content: flex-start; gap: 12px;
+  margin-top: 16px; padding: 0; border: 0; background: none; box-shadow: none;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer:not(:has(button:not([hidden]))) { display: none; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-preparation { display: none; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field {
+  order: 1; display: inline-flex; justify-content: space-between; align-items: center; gap: 18px;
+  flex: 0 1 auto; width: auto; min-width: 170px; min-height: 48px; margin: 0; padding: 13px 20px;
+  border: 1px solid #ffffff1f; border-radius: 6px; background: #3e4a35; color: #f4eedc;
+  box-shadow: 0 2px 10px #00000038, inset 0 1px #ffffff24;
+  font: 650 13px/1.2 var(--sans); letter-spacing: .02em;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field:hover { background: #4d5d42; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field:focus-visible { outline: 2px solid #f0d38c; outline-offset: 3px; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field span { color: #e2c88f; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review {
+  order: 2; display: inline-flex; align-items: center; justify-content: space-between; gap: 10px;
+  flex: 0 1 auto; width: auto; min-height: 44px; margin: 0; padding: 11px 16px;
+  border: 1px solid #e8dcc052; border-radius: 6px; background: #152019c9; color: #f1ead8;
+  box-shadow: none; font: 650 12px/1.2 var(--sans); letter-spacing: .02em; text-align: left;
+}
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review:hover { background: #223126; color: #fff8e8; border-color: #f0dfb6; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review:focus-visible { outline: 2px solid #f0d38c; outline-offset: 3px; }
+body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review span { color: #e2c88f; font-size: 15px; line-height: 1; font-weight: 400; }
+
+/* Arrival copy is only for the card; full Pause/expanded panels keep today's heading. */
+#field-overlay:not(.prepared-arrival) :is(#field-arrival-kicker, #field-arrival-day, #field-arrival-kit),
+#field-overlay.review-expanded :is(#field-arrival-kicker, #field-arrival-day, #field-arrival-kit) { display: none !important; }
+
+/* Expanded from the arrival card: the full paper panel, plus a quiet return. */
+body #field-overlay.review-expanded .field-menu-footer { justify-content: flex-end; gap: 12px; }
+body #field-overlay.review-expanded #field-preparation { margin-right: auto; }
+body #field-overlay.review-expanded .field-menu-footer #field-arrival-review {
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex: none; width: auto; min-height: 44px; margin: 0; padding: 10px 14px;
+  border: 1px solid #a99e7a66; border-radius: 5px; background: #fbf7ed; color: #4e5b43;
+  box-shadow: inset 0 0 0 1px #ffffff80, 0 1px 2px #3a301a0a;
+  font: 650 12px/1.2 var(--sans); letter-spacing: .01em; white-space: nowrap;
+}
+body #field-overlay.review-expanded .field-menu-footer #field-arrival-review:hover { background: #fffdf7; color: #34422e; border-color: #b79a6a; }
+body #field-overlay.review-expanded .field-menu-footer #field-arrival-review:focus-visible { outline: 2px solid #8a6d36; outline-offset: 3px; }
+body #field-overlay.review-expanded .field-menu-footer #field-arrival-review span { color: #806237; font-size: 15px; line-height: 1; }
+
+@media (max-height: 550px) and (min-width: 601px) {
+  body #field-overlay.prepared-arrival:not(.review-expanded) {
+    --arrival-fade: 36px; --arrival-rise: 60px; --arrival-reach: 110px;
+    padding: max(14px, env(safe-area-inset-top)) max(18px, env(safe-area-inset-right)) max(16px, calc(env(safe-area-inset-bottom) + 6px)) max(20px, calc(env(safe-area-inset-left) + 8px));
+  }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-card { width: min(560px, 84vw); padding: 13px var(--arrival-fade) 12px 18px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-kicker { margin-bottom: 4px; font-size: 10px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-title { margin-bottom: 7px; font-size: clamp(30px, 4.4vw, 40px); }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-arrival-line { font-size: 12.5px; line-height: 1.4; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { margin-top: 10px; gap: 10px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field { min-height: 44px; min-width: 150px; padding: 10px 16px; font-size: 12px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review { min-height: 44px; padding: 10px 14px; font-size: 11.5px; }
+}
+@media (max-width: 600px) {
+  body #field-overlay.prepared-arrival:not(.review-expanded) {
+    --arrival-fade: 26px; --arrival-rise: 90px; --arrival-reach: 190px;
+    padding: max(14px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(14px, calc(env(safe-area-inset-bottom) + 4px)) max(12px, calc(env(safe-area-inset-left) + 4px));
+  }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-card { width: 100%; padding: 16px var(--arrival-fade) 14px 16px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-kicker { margin-bottom: 5px; font-size: 10px; letter-spacing: .14em; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-title { margin-bottom: 8px; font-size: clamp(35px, 9vw, 42px); }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-arrival-line { font-size: 12.5px; line-height: 1.4; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { margin-top: 12px; gap: 10px; flex-wrap: wrap; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field { min-height: 44px; min-width: 148px; padding: 11px 15px; font-size: 12px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review { min-height: 44px; padding: 10px 13px; font-size: 11.5px; }
+  body #field-overlay.review-expanded .field-menu-footer { flex-wrap: wrap; row-gap: 8px; }
+  body #field-overlay.review-expanded #field-preparation { max-width: 132px; }
+  body #field-overlay.review-expanded .field-menu-footer #field-arrival-review { min-height: 44px; padding: 9px 11px; font-size: 11.5px; }
+  body #field-overlay.review-expanded .field-menu-footer #enter-field { flex: 0 0 auto; }
+}
+@media (max-height: 400px) {
+  body #field-overlay.prepared-arrival:not(.review-expanded) { --arrival-rise: 34px; --arrival-reach: 40px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-card { padding-top: 10px; padding-bottom: 10px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-title { font-size: clamp(28px, 6vw, 34px); margin-bottom: 5px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) .field-menu-footer { margin-top: 8px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #enter-field { padding: 9px 14px; }
+  body #field-overlay.prepared-arrival:not(.review-expanded) #field-arrival-review { padding: 9px 12px; }
+}

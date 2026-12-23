@@ -6,7 +6,7 @@ import type { Ctx, Quality } from '../engine';
 import { buildQuailTerrainGeometry } from './quailTerrain';
 import { buildSharptailHorizonGeometries } from './sharptailHorizonGeometry';
 import { drawnQuailGroundHeight, quailGroundNearDistance, quailGroundTiles, quailGroundUsesNear, type QuailGroundTile } from './quailGroundGeometry';
-import { PHEASANT_MATERIALS, fieldTimeOfDay, type TimeOfDay } from '../palette';
+import { PHEASANT_MATERIALS, type TimeOfDay, type TodSpec } from '../palette';
 import { pheasantFields, pheasantNeighbourFields, pheasantPonds, samplePheasantHarvest, type PheasantHarvestSample } from './pheasantLandscape';
 import { createPheasantFarmPainter } from './pheasantFarmSurface';
 import { sharptailCommunityAt, tintSharptailCommunity, type SharptailCommunitySample } from './sharptailCommunities';
@@ -18,6 +18,7 @@ import { sharptailMeadowAt, SHARPTAIL_MEADOW_COLORS } from './sharptailMeadow';
 import { sharptailBandSurfaceTexture, SHARPTAIL_BAND_SURFACE_FRAGMENT } from './sharptailBandSurface';
 import { sharptailMeadowNormalTexture, SHARPTAIL_SURFACE_COLOR_FRAGMENT, SHARPTAIL_SURFACE_NORMAL_FRAGMENT } from './sharptailMeadowSurface';
 import { groundKitPaint, groundKitStyle, groundKitSurface, type GroundKitSurface } from '../groundKit/groundKit';
+import { GroundWeather, groundCloudShade } from './groundWeather';
 
 type Paint = (landscape: LandscapeModel, x: number, y: number, out: THREE.Color) => THREE.Color;
 
@@ -358,6 +359,7 @@ export class PropertyTerrain {
     uCloudShK: { value: 0 },
     uCloudT: { value: 0 },
   };
+  private readonly weather = new GroundWeather();
 
   prairieCanopySurface(): PrairieCanopySurface | undefined {
     if (this.landscape.area.id !== 'sharptail-prairie') return undefined;
@@ -491,10 +493,10 @@ export class PropertyTerrain {
       this.prairieBands.value = sharptailBandSurfaceTexture();
     }
     this.nearDistance = quailGroundNearDistance(ctx.quality as Quality);
-    this.applyTod(ctx.timeOfDay);
+    this.weather.start(this.landscape.area.id, ctx.timeOfDay, this.writeWeather);
     ctx.events.addEventListener('tod', (event) => {
       const tod = (event as CustomEvent<TimeOfDay>).detail;
-      this.applyTod(tod);
+      this.weather.setTod(ctx, tod, this.writeWeather);
     }, { signal: this.abort.signal });
     const wetPools = this.landscape.area.id === 'woodcock-bottoms' ? wetPondLayout(this.landscape.area) : [];
     const farmGround = createPheasantHomesteadGround(this.landscape.area)?.bounds;
@@ -542,8 +544,8 @@ export class PropertyTerrain {
     this.update(ctx);
   }
 
-  private applyTod(tod: TimeOfDay): void {
-    const spec = fieldTimeOfDay(this.landscape.area.id, tod);
+  /** Write one live weather day to the ground-light uniforms (no allocation). */
+  private readonly writeWeather = (spec: TodSpec, overcast: number): void => {
     const azimuth = THREE.MathUtils.degToRad(spec.sunAzimuth);
     this.light.uSunXZ.value.set(Math.sin(azimuth), Math.cos(azimuth));
     this.light.uSunTint.value.setHex(spec.groundSunTint);
@@ -552,9 +554,8 @@ export class PropertyTerrain {
     this.light.uSunRange.value.set(spec.groundSunNear, spec.groundSunFar);
     this.light.uCoolTint.value.setHex(spec.groundCoolTint);
     this.light.uCoolK.value = spec.groundCoolK;
-    this.light.uCloudShK.value = spec.cloudAmount
-      * THREE.MathUtils.clamp((spec.sunElevation - 15) / 20, 0, 1);
-  }
+    this.light.uCloudShK.value = groundCloudShade(spec, overcast);
+  };
 
   /** The drawn ground under a point, as a viewer at (viewX, viewZ) sees it. */
   surfaceHeightAt(x: number, z: number, viewX: number, viewZ: number): number {
@@ -562,7 +563,8 @@ export class PropertyTerrain {
       tile => this.divisions.get(tile) ?? { near: 48, far: 14 });
   }
 
-  update(ctx: Ctx): void {
+  update(ctx: Ctx, dt = 0): void {
+    this.weather.update(ctx, ctx.timeOfDay, dt, this.writeWeather);
     this.light.uCloudT.value = ctx.time;
     for (const tile of this.tiles) {
       const near = quailGroundUsesNear(tile.x, tile.z, ctx.camera.position.x, ctx.camera.position.z, this.nearDistance);

@@ -1,3 +1,5 @@
+import { wingTwist } from './birdFlightMotion';
+
 function smoothstep(value: number, low: number, high: number): number {
   const t = Math.max(0, Math.min(1, (value - low) / (high - low)));
   return t * t * (3 - 2 * t);
@@ -19,7 +21,7 @@ export function sharptailLaunchDelay(index: number, count: number, rng: () => nu
   return index / Math.max(1, count - 1) * 190 + rng() * 45;
 }
 
-export interface SharptailWingPose { angle: number; recovery: number }
+export interface SharptailWingPose { angle: number; recovery: number; twist: number }
 
 /** Shared by the visible wing and its short launch sound. */
 export function sharptailWingPhase(seconds: number, hz: number, phaseOffset = 0): number {
@@ -28,11 +30,9 @@ export function sharptailWingPhase(seconds: number, hz: number, phaseOffset = 0)
   return cycles * Math.PI * 2 + phaseOffset;
 }
 
-/** Art-tuned power/recovery phrasing, not a change to flight physics. The
- * absolute interpolated flight clock makes live 30/60/120Hz views and capture
- * agree. A fast initial drive settles into brief beat bouts and open glides,
- * replacing the old permanent rigid-wing pose after 800ms. */
-export function sharptailWingbeat(seconds: number, hz: number, phaseOffset = 0, glideAt = .8): SharptailWingPose {
+/** Write the art-tuned wing pose into `out`: the flight loop calls this with
+ * its pooled scratch so no pose object is allocated per airborne bird. */
+export function measureSharptailWingbeat(out: SharptailWingPose, seconds: number, hz: number, phaseOffset = 0, glideAt = .8): SharptailWingPose {
   const time = Math.max(0, seconds);
   // Integral of a decaying initial cadence: no phase reset at level-out.
   const phase = sharptailWingPhase(time, hz, phaseOffset);
@@ -44,6 +44,17 @@ export function sharptailWingbeat(seconds: number, hz: number, phaseOffset = 0, 
     const bout = smoothstep(period, .23, .32) * (1 - smoothstep(period, .58, .70));
     power = 1 + (.82 * bout - 1) * smoothstep(since, 0, .22);
   }
-  return { angle: .15 + (drive - .15) * power,
-    recovery: smoothstep(Math.cos(phase), -.10, .80) * power };
+  out.angle = .15 + (drive - .15) * power;
+  out.recovery = smoothstep(Math.cos(phase), -.10, .80) * power;
+  out.twist = wingTwist(phase, power);
+  return out;
+}
+
+/** Allocating form for tests, sound timing and other callers.
+ * Art-tuned power/recovery phrasing, not a change to flight physics. The
+ * absolute interpolated flight clock makes live 30/60/120Hz views and capture
+ * agree. A fast initial drive settles into brief beat bouts and open glides,
+ * replacing the old permanent rigid-wing pose after 800ms. */
+export function sharptailWingbeat(seconds: number, hz: number, phaseOffset = 0, glideAt = .8): SharptailWingPose {
+  return measureSharptailWingbeat({ angle: 0, recovery: 0, twist: 0 }, seconds, hz, phaseOffset, glideAt);
 }

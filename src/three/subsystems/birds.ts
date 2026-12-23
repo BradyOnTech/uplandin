@@ -4,25 +4,31 @@ import { huntStreamSeed, parseHuntSeed } from '../../game/huntSeed';
 import { birdFlightExpired } from '../../game/birdFlightLifetime';
 import { fallLine, lineFamilyFor, PASS_CLEAR_M, planFlightLine, skyBehind, stepFlightLine, type FlightLine } from '../../game/flightLine';
 import { buildPheasantBody, buildPheasantLegs, buildPheasantWing, buildPheasantTail, pheasantLegTuck, pheasantTailFan, posePheasantFoldedWings, pheasantWingbeat } from '../assets/pheasant';
+import { addTailFanMorph, addWingRecoveryMorph } from '../assets/birdMorphs';
+import { BANK_ROLL_COUPLING, burstLiftRad, flightTailFan, GLIDE_DIHEDRAL, measureFieldBirdWingbeat, wingTwist, type FieldWingBeat } from '../birdFlightMotion';
+import { pheasantWingPhase } from '../pheasantWingMotion';
 import { buildBirdLegs } from '../assets/birdLegs';
 import { quailLaunchDelay } from '../quailPresentation';
 import { flyingBirdScale, type BirdSizeMode } from '../birdScale';
 import { identityBoost, SIGHT_FLOOR_PX, shownWingHz } from '../birdIdentity';
 import { chooseHitReaction, createHitReaction, featherCount, stepHitReaction, tumbleRate, type HitReaction, type HitReactionKind, type HitShot } from '../hitReactions';
 import { FeatherDrift, featherTones } from '../featherDrift';
+import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
+import { applyFeatherSpriteShader } from '../featherSprites';
 import { QuailFlushDebris } from '../quailFlushDebris';
 import { CoverEruption, type ImpactSurface } from '../coverEruption';
-import { BOUNCE_MAX_MPS, BOUNCE_MIN_MPS, BOUNCE_SHARE, COLLAPSE_MS, fallBall, fallWeight, featherPuffSize, impactSurface, strideLength } from '../fallPresentation';
+import { BOUNCE_MAX_MPS, BOUNCE_MIN_MPS, BOUNCE_SHARE, COLLAPSE_MS, fallBall, fallTumbleSide, fallWeight, featherPuffSize, impactSurface, strideLength, wingFold } from '../fallPresentation';
 import { fallSoundDelay } from '../fallAudio';
 import { pheasantPondRadii } from '../../game/pheasantHabitat';
 import type { GroundSample } from '../../game/landscape';
 import * as THREE from 'three';
 import { buildBobwhiteBody, buildBobwhiteWing, poseBobwhiteFoldedWings } from '../assets/bobwhite';
+import { buildFieldBirdBody, buildFieldBirdWing, isFieldBird } from '../assets/fieldBirds';
 import { buildSharptailBody, buildSharptailWing, poseSharptailFoldedWings } from '../assets/sharptail';
 import { buildChukarBody, buildChukarWing, poseChukarFoldedWings } from '../assets/chukar';
 import { buildHunBody, buildHunWing, poseHunFoldedWings } from '../assets/hun';
 import { buildPrairieChickenBody, buildPrairieChickenWing, posePrairieChickenFoldedWings } from '../assets/prairieChicken';
-import { sharptailLaunchDelay, sharptailWingbeat } from '../sharptailPresentation';
+import { measureSharptailWingbeat, sharptailLaunchDelay, type SharptailWingPose } from '../sharptailPresentation';
 import { addCarriedBirdPoses, poseCarriedBird, restingBirdScale } from '../carriedBirdPresentation';
 import { dogRendererId } from '../dogs/rendererId';
 import { playFall, playPheasantFlush, playBirdFlush, playCoveyThunder, type PheasantFlushSound } from '../../audio';
@@ -328,7 +334,7 @@ interface Slot {
   departureMs?: number;
   bank?: number;
   bankYaw?: number;
-  fallPose?: { startMs: number; rotation: THREE.Euler; groundedMs?: number };
+  fallPose?: { startMs: number; rotation: THREE.Euler; groundedMs?: number; side?: number };
   /** How the bird came down when it was hit (hitReactions.ts). */
   reaction?: HitReaction;
   /** Set for shot sampling: hit, and still coming down under its own power. */
@@ -354,8 +360,10 @@ interface Slot {
   /** The wings as they were when the bird was hit: the collapse eases from them. */
   collapseFrom?: { left: THREE.Quaternion; right: THREE.Quaternion; ms: number };
   carryPose?: { elapsed: number; rotation: THREE.Quaternion };
-  /** Taken from the dog: the bird follows the hunter's grip until stowed. */
-  inHand?: { position: THREE.Vector3; quaternion: THREE.Quaternion; blend: number };
+  /** Taken from the dog: the bird follows the hunter's grip until stowed.
+   * The orientation starts at the mouth's exact carried pose, not last frame's
+   * already-blended value, so the transfer is deterministic at any frame rate. */
+  inHand?: { position: THREE.Vector3; quaternion: THREE.Quaternion; fromQuaternion: THREE.Quaternion; blend: number };
   /** The hunter's hand is on its way to take it: keep it through the give. */
   handClaim?: boolean;
   delayMs: number;
@@ -412,6 +420,8 @@ class SoupBuilder {
     this.quad(a, b, c, d, color);
     this.quad(d, c, b, a, color);
   }
+
+  get vertexCount(): number { return this.pos.length / 3; }
 
   build(): THREE.BufferGeometry {
     const geo = new THREE.BufferGeometry();
@@ -571,10 +581,26 @@ export class BirdsSystem implements Subsystem {
   private featherPos = new Float32Array(FEATHER_PUFF * 3);
   private featherVel = new Float32Array(FEATHER_PUFF * 3);
   private featherCol = new Float32Array(FEATHER_PUFF * 3);
+  private featherTurn = new Float32Array(FEATHER_PUFF);
+  private featherRoll = new Float32Array(FEATHER_PUFF).fill(1);
+  private featherShade = new Float32Array(FEATHER_PUFF).fill(1);
+  private featherSize = new Float32Array(FEATHER_PUFF).fill(1);
+  private featherAlpha = new Float32Array(FEATHER_PUFF);
+  private featherDynAttrs: THREE.BufferAttribute[] = [];
+  private featherTickAttrs: THREE.BufferAttribute[] = [];
+  /** Per burst feather: flutter phase, rock rate, base turn, fall speed, sway, base shade. */
+  private featherMotion = new Float32Array(FEATHER_PUFF * 6);
+  private featherActive = 0;
   private featherMs = -1;
   /** Body feathers that drift down after a hit and lie where they land. */
   private loose?: FeatherDrift;
+  private reducedMotion = false;
+  private lite = false;
   private readonly windDrift = { x: 0, z: 0 };
+
+  /** Per-frame wing scratches; no pose objects are allocated while birds fly. */
+  private readonly wingScratch: FieldWingBeat = { angle: 0, recovery: 0, twist: 0, effort: 0 };
+  private readonly sharptailScratch: SharptailWingPose = { angle: 0, recovery: 0, twist: 0 };
 
   // Preallocated scratch.
   private w2 = { x: 0, z: 0 };
@@ -658,8 +684,18 @@ export class BirdsSystem implements Subsystem {
     this.eruption = new CoverEruption(ctx.quality, (x, z) => this.drawnGround(x, z), this.hunt.areaConfig().id,
       cover?.launchHeightAt ? (x, z) => cover.launchHeightAt!(x, z) : undefined);
     ctx.scene.add(this.eruption.puffMesh, this.eruption.chaffMesh);
+    this.lite = ctx.quality === 'lite';
+    this.reducedMotion = reducedMotionActive();
     this.buildFeathers(ctx);
-    this.loose = new FeatherDrift(); ctx.scene.add(this.loose.points);
+    this.loose = new FeatherDrift(96, { lite: this.lite, reducedMotion: this.reducedMotion });
+    ctx.scene.add(this.loose.points);
+    const stopComfort = onCameraComfortChange(() => {
+      const reduced = reducedMotionActive();
+      if (reduced === this.reducedMotion) return;
+      this.reducedMotion = reduced;
+      this.loose?.setReducedMotion(reduced);
+    });
+    signal.addEventListener('abort', stopComfort, { once: true });
 
     // Tooling-only family gallery: a frozen, live-material bird at honest
     // shooting distance. Useful for silhouette review without needing a
@@ -850,11 +886,13 @@ export class BirdsSystem implements Subsystem {
     const body = species.id === 'ringneck' ? buildPheasantBody(hen) : species.id === 'bobwhite' ? buildBobwhiteBody()
       : species.id === 'sharptail' ? buildSharptailBody() : species.id === 'chukar' ? buildChukarBody()
         : species.id === 'hun' ? buildHunBody() : species.id === 'prairie-chicken' ? buildPrairieChickenBody()
-          : this.buildBodyGeo(back, backDim, belly, cap, throat, tail, shape);
+          : isFieldBird(species.id) ? buildFieldBirdBody(species.id, shape)
+            : this.buildBodyGeo(back, backDim, belly, cap, throat, tail, shape);
     const wing = (side: -1 | 1) => species.id === 'ringneck' ? buildPheasantWing(side, hen) : species.id === 'bobwhite' ? buildBobwhiteWing(side)
       : species.id === 'sharptail' ? buildSharptailWing(side) : species.id === 'chukar' ? buildChukarWing(side)
         : species.id === 'hun' ? buildHunWing(side) : species.id === 'prairie-chicken' ? buildPrairieChickenWing(side)
-          : this.buildWingGeo(side, wingTop, wingTopDim, wingUnder, shape);
+          : isFieldBird(species.id) ? buildFieldBirdWing(side, species.id, shape)
+            : this.buildWingGeo(side, wingTop, wingTopDim, wingUnder, shape);
     const wingL = wing(-1), wingR = wing(1);
     const tailGeo = species.id === 'ringneck' ? buildPheasantTail(hen) : undefined;
     const legsGeo = species.id === 'ringneck' ? buildPheasantLegs(hen) : buildBirdLegs(species.id);
@@ -989,9 +1027,12 @@ export class BirdsSystem implements Subsystem {
     const tailRoot = -0.07 * shape.bodyLength;
     const tailTip = tailRoot - 0.048 * shape.tailLength;
     const tw = shape.tailWidth;
+    const tailStart = b.vertexCount;
     b.quad2([-0.018 * tw, 0.01, tailRoot], [0.004 * tw, 0.012, tailRoot], [0.002 * tw, 0.0, tailTip], [-0.02 * tw, -0.002, tailTip * 0.96], tailC);
     b.quad2([-0.004 * tw, 0.012, tailRoot], [0.018 * tw, 0.01, tailRoot], [0.02 * tw, -0.002, tailTip * 0.96], [-0.002 * tw, 0.0, tailTip], tailC);
-    return b.build();
+    const geometry = b.build();
+    addTailFanMorph(geometry, { firstVertex: tailStart, rootZ: tailRoot, spread: .40 });
+    return geometry;
   }
 
   /**
@@ -1040,13 +1081,28 @@ export class BirdsSystem implements Subsystem {
       [s * 0.124, -0.011, -0.016],
       topDim,
     );
-    return b.build();
+    const geometry = b.build();
+    addWingRecoveryMorph(geometry, side, {
+      hinge: 0.058 * shape.wingSpan, full: 0.112 * shape.wingSpan, fold: 0.95, lift: 0.14,
+    });
+    return geometry;
   }
 
   private buildFeathers(ctx: Ctx): void {
+    this.lite = this.lite || ctx.quality === 'lite';
     this.featherGeo = new THREE.BufferGeometry();
-    this.featherGeo.setAttribute('position', new THREE.BufferAttribute(this.featherPos, 3));
+    this.featherGeo.setAttribute('position', new THREE.BufferAttribute(this.featherPos, 3).setUsage(THREE.DynamicDrawUsage));
     this.featherGeo.setAttribute('color', new THREE.BufferAttribute(this.featherCol, 3));
+    this.featherGeo.setAttribute('featherAlpha', new THREE.BufferAttribute(this.featherAlpha, 1).setUsage(THREE.DynamicDrawUsage));
+    this.featherGeo.setAttribute('featherSize', new THREE.BufferAttribute(this.featherSize, 1));
+    this.featherGeo.setAttribute('featherTurn', new THREE.BufferAttribute(this.featherTurn, 1).setUsage(THREE.DynamicDrawUsage));
+    this.featherGeo.setAttribute('featherRoll', new THREE.BufferAttribute(this.featherRoll, 1).setUsage(THREE.DynamicDrawUsage));
+    this.featherGeo.setAttribute('featherShade', new THREE.BufferAttribute(this.featherShade, 1).setUsage(THREE.DynamicDrawUsage));
+    this.featherGeo.setDrawRange(0, 0);
+    this.featherDynAttrs = ['position', 'color', 'featherAlpha', 'featherSize', 'featherTurn', 'featherRoll', 'featherShade']
+      .map(name => this.featherGeo!.getAttribute(name) as THREE.BufferAttribute);
+    this.featherTickAttrs = ['position', 'featherTurn', 'featherRoll', 'featherShade']
+      .map(name => this.featherGeo!.getAttribute(name) as THREE.BufferAttribute);
     this.featherMat = new THREE.PointsMaterial({
       vertexColors: true,
       size: 0.085,
@@ -1055,15 +1111,7 @@ export class BirdsSystem implements Subsystem {
       opacity: 0.95,
       depthWrite: false,
     });
-    this.featherMat.onBeforeCompile = shader => {
-      // Small tapered down feathers instead of untextured square point sprites.
-      shader.fragmentShader = shader.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
-        vec2 featherUV = gl_PointCoord * 2.0 - 1.0;
-        float featherEdge = 1.0 - abs(featherUV.y) - abs(featherUV.x) * 2.5;
-        if (featherEdge <= 0.0) discard;
-        diffuseColor.a *= smoothstep(0.0, 0.2, featherEdge);
-      `);
-    };
+    applyFeatherSpriteShader(this.featherMat);
     this.featherPoints = new THREE.Points(this.featherGeo, this.featherMat);
     this.featherPoints.frustumCulled = false;
     this.featherPoints.visible = false;
@@ -1071,35 +1119,53 @@ export class BirdsSystem implements Subsystem {
   }
 
   /** The hit's puff of feathers: the species' own body colours, sized for
-   * the range the way the bird is, so it reads as far off as the bird does. */
+   * the range the way the bird is, so it reads as far off as the bird does.
+   * Fewer are thrown on Lite and with reduced motion, each a little larger. */
   private burstFeathers(slot: Slot, rng: () => number): void {
     const camera = this.listener?.position;
     const distance = camera ? Math.hypot(slot.x - camera.x, slot.y - camera.y, slot.z - camera.z) : 25;
     const enlarge = this.flightScale(slot.species.id, slot) / restingBirdScale(birdFamilyFor(slot.species.id));
     const puff = featherPuffSize(distance, enlarge, this.viewHeight());
     const tones = featherTones(slot.species.id, slot.sex);
+    const active = this.reducedMotion ? Math.min(8, FEATHER_PUFF) : this.lite ? Math.min(12, FEATHER_PUFF) : FEATHER_PUFF;
+    const energy = this.reducedMotion ? .72 : 1;
+    const grow = this.lite || this.reducedMotion ? 1.1 : 1;
+    this.featherActive = active;
     for (let i = 0; i < FEATHER_PUFF; i++) {
-      const j = i * 3;
-      this.featherPos[j] = slot.x;
-      this.featherPos[j + 1] = slot.y;
-      this.featherPos[j + 2] = slot.z;
+      const on = i < active, j = i * 3, f = i * 6;
+      if (!on) { this.featherAlpha[i] = 0; this.featherSize[i] = 1; continue; }
+      this.featherPos[j] = slot.x + (rng() - .5) * .16;
+      this.featherPos[j + 1] = slot.y + (rng() - .5) * .12;
+      this.featherPos[j + 2] = slot.z + (rng() - .5) * .16;
       const azimuth = rng() * Math.PI * 2;
-      const speed = (0.7 + rng() * 1.8) * puff.spread;
-      this.featherVel[j] = Math.cos(azimuth) * speed + slot.vxW * .25;
-      this.featherVel[j + 1] = (0.5 + rng() * 1.7) * puff.spread;
-      this.featherVel[j + 2] = Math.sin(azimuth) * speed + slot.vzW * .25;
+      const speed = (0.8 + rng() * 1.9) * puff.spread * energy;
+      this.featherVel[j] = Math.cos(azimuth) * speed + slot.vxW * .23;
+      this.featherVel[j + 1] = (0.55 + rng() * 1.65) * puff.spread * energy;
+      this.featherVel[j + 2] = Math.sin(azimuth) * speed + slot.vzW * .23;
       const tone = tones[i % tones.length];
       this.featherCol[j] = tone.r; this.featherCol[j + 1] = tone.g; this.featherCol[j + 2] = tone.b;
+      this.featherAlpha[i] = 1;
+      this.featherSize[i] = (.88 + rng() * .28) * grow;
+      this.featherMotion[f] = rng() * Math.PI * 2;
+      this.featherMotion[f + 1] = (2.6 + rng() * 3.4) * (this.reducedMotion ? .35 : 1);
+      this.featherMotion[f + 2] = rng() * Math.PI * 2;
+      this.featherMotion[f + 3] = .48 + rng() * .34;
+      this.featherMotion[f + 4] = (.10 + rng() * .16) * energy;
+      this.featherMotion[f + 5] = .82 + rng() * .24;
+      // Start in the same rocking pose the first tick continues from, so the
+      // burst never snaps to a new angle on the frame after it appears.
+      const phase = this.featherMotion[f], motion = this.reducedMotion ? .2 : 1, face = Math.abs(Math.cos(phase * 1.9));
+      this.featherTurn[i] = this.featherMotion[f + 2] + (Math.sin(phase) * .82 + Math.sin(phase * 1.9) * .16) * motion;
+      this.featherRoll[i] = this.reducedMotion ? .58 + .42 * face : .22 + .78 * face;
+      this.featherShade[i] = this.featherMotion[f + 5] * (.91 + .09 * Math.cos(phase));
     }
     if (this.featherMat) this.featherMat.size = puff.size;
     if (this.frozen) this.hitLog.push({ simId: slot.simId, fieldMs: Math.round(this.fieldMs), rangeM: +distance.toFixed(1),
       featherPx: +(puff.size * this.viewHeight() / 2 / Math.max(1, distance)).toFixed(1) });
     this.featherMs = 0;
-    if (this.featherPoints) this.featherPoints.visible = true;
-    const position = this.featherGeo?.getAttribute('position') as THREE.BufferAttribute | undefined;
-    if (position) position.needsUpdate = true;
-    const color = this.featherGeo?.getAttribute('color') as THREE.BufferAttribute | undefined;
-    if (color) color.needsUpdate = true;
+    if (this.featherGeo) this.featherGeo.setDrawRange(0, active);
+    if (this.featherPoints) this.featherPoints.visible = active > 0;
+    for (const attr of this.featherDynAttrs) attr.needsUpdate = true;
   }
 
   /* ----------------------------- sim tick ---------------------------- */
@@ -1194,7 +1260,7 @@ export class BirdsSystem implements Subsystem {
           stepHitReaction(s, reaction, (s.airMs - reaction.startMs) / 1000, dt, birdFamilyFor(s.species.id));
           if (held && reaction.collapsed) {
             s.gliding = false;
-            s.fallPose = { startMs: s.airMs + dtMs, rotation: s.root.rotation.clone() };
+            s.fallPose = { startMs: s.airMs + dtMs, rotation: s.root.rotation.clone(), side: this.fallRollSide(s) };
             this.beginCollapse(s);
           }
         }
@@ -1333,17 +1399,30 @@ export class BirdsSystem implements Subsystem {
     }
     if (this.featherMs >= 0) {
       this.featherMs += dtMs;
-      for (let i = 0; i < this.featherPos.length; i += 3) {
-        this.featherVel[i + 1] -= 3.2 * dt;
-        this.featherPos[i] += this.featherVel[i] * dt;
-        this.featherPos[i + 1] += this.featherVel[i + 1] * dt;
-        this.featherPos[i + 2] += this.featherVel[i + 2] * dt;
+      const age = this.featherMs / 1000, drag = Math.exp(-2.15 * dt), settle = 1 - Math.exp(-2.6 * dt);
+      const motion = this.reducedMotion ? .2 : 1;
+      for (let i = 0; i < this.featherActive; i++) {
+        const j = i * 3, f = i * 6;
+        const phase = this.featherMotion[f], rate = this.featherMotion[f + 1];
+        this.featherVel[j] *= drag; this.featherVel[j + 2] *= drag;
+        this.featherVel[j + 1] += (-this.featherMotion[f + 3] - this.featherVel[j + 1]) * settle;
+        const sway = this.featherMotion[f + 4];
+        this.featherPos[j] += (this.featherVel[j] + Math.cos(phase + age * rate * .55) * sway) * dt;
+        this.featherPos[j + 1] += (this.featherVel[j + 1] + Math.sin(phase * 2 + age * rate * 1.4) * sway * .3) * dt;
+        this.featherPos[j + 2] += (this.featherVel[j + 2] + Math.sin(phase * .7 + age * rate * .45) * sway) * dt;
+        const rock = phase * 1.9 + age * rate;
+        this.featherTurn[i] = this.featherMotion[f + 2] + (Math.sin(phase + age * rate * .7) * .82 + Math.sin(rock) * .16) * motion;
+        const face = Math.abs(Math.cos(rock));
+        this.featherRoll[i] = this.reducedMotion ? .58 + .42 * face : .22 + .78 * face;
+        this.featherShade[i] = this.featherMotion[f + 5] * (.91 + .09 * Math.cos(phase + age * rate * .7));
       }
-      const position = this.featherGeo?.getAttribute('position') as THREE.BufferAttribute | undefined;
-      if (position) position.needsUpdate = true;
-      if (this.featherMat) this.featherMat.opacity = Math.max(0, 1 - this.featherMs / 900);
+      for (const attr of this.featherTickAttrs) attr.needsUpdate = true;
+      // Feathers stay crisp through the first half second, then thin away.
+      if (this.featherMat) this.featherMat.opacity = Math.max(0, 1 - Math.pow(Math.min(1, this.featherMs / 900), 1.55));
       if (this.featherMs >= 900) {
         this.featherMs = -1;
+        this.featherActive = 0;
+        if (this.featherGeo) this.featherGeo.setDrawRange(0, 0);
         if (this.featherPoints) this.featherPoints.visible = false;
       }
     }
@@ -1868,9 +1947,9 @@ export class BirdsSystem implements Subsystem {
           const kind = force ?? chosen;
           s.reaction = createHitReaction(kind, s.airMs, Math.atan2(s.vxW, s.vzW), s.vyW, rng);
           s.gliding = kind === 'sail';
-          if (kind === 'fold') s.fallPose = { startMs: s.airMs, rotation: s.root.rotation.clone() };
+          if (kind === 'fold') s.fallPose = { startMs: s.airMs, rotation: s.root.rotation.clone(), side: this.fallRollSide(s) };
           this.loose?.emit(s, { x: s.vxW, y: s.vyW, z: s.vzW }, featherCount(kind, shot?.offset ?? 0),
-            featherTones(s.species.id, s.sex), rng);
+            featherTones(s.species.id, s.sex), rng, this.looseFeatherMinM(s));
           if (kind === 'fold') this.beginCollapse(s);
           this.burstFeathers(s, rng);
         }
@@ -1931,10 +2010,10 @@ export class BirdsSystem implements Subsystem {
     if (!s?.reaction) return false;
     s.reaction.collapsed = true;
     s.gliding = false;
-    s.fallPose = { startMs: s.airMs, rotation: s.root.rotation.clone() };
+    s.fallPose = { startMs: s.airMs, rotation: s.root.rotation.clone(), side: this.fallRollSide(s) };
     this.beginCollapse(s);
     const rng = mulberry32((this.riseSeed ^ Math.imul(s.simId + 7, 0x9e3779b1) ^ Math.imul(this.riseSeq + 3, 0x85ebca6b)) >>> 0);
-    this.loose?.emit(s, { x: s.vxW, y: s.vyW, z: s.vzW }, featherCount('fold', shot?.offset ?? 0), featherTones(s.species.id, s.sex), rng);
+    this.loose?.emit(s, { x: s.vxW, y: s.vyW, z: s.vzW }, featherCount('fold', shot?.offset ?? 0), featherTones(s.species.id, s.sex), rng, this.looseFeatherMinM(s));
     this.burstFeathers(s, rng);
     return true;
   }
@@ -2068,12 +2147,17 @@ export class BirdsSystem implements Subsystem {
   /**
    * The hunter takes this bird from the dog: from now until `releaseFromHand`
    * it is drawn at the given world grip, whatever the hunt says about it.
-   * `blend` eases its orientation from the mouth's grip into the hand's.
+   * `blend` eases its orientation from the mouth's grip into the hand's. The
+   * first call captures the mouth orientation, so the path never compounds
+   * frame deltas or snaps when the hand opens.
    */
   holdInHand(simId: number, position: THREE.Vector3, quaternion: THREE.Quaternion, blend: number): boolean {
     const slot = this.slots.find(candidate => candidate.simId === simId && candidate.status === 'grounded');
     if (!slot) return false;
-    slot.inHand ??= { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), blend: 0 };
+    if (!slot.inHand) slot.inHand = {
+      position: new THREE.Vector3(), quaternion: new THREE.Quaternion(),
+      fromQuaternion: slot.root.quaternion.clone(), blend: 0,
+    };
     slot.inHand.position.copy(position); slot.inHand.quaternion.copy(quaternion);
     slot.inHand.blend = THREE.MathUtils.clamp(blend, 0, 1);
     return true;
@@ -2535,13 +2619,27 @@ export class BirdsSystem implements Subsystem {
     playFall(surface, fallWeight(slot.species.id), offset.length(), offset, seed);
   }
 
+  /** Which shoulder a struck bird rolls over, from its line across the eye. */
+  private fallRollSide(slot: Slot): number {
+    const eye = this.listener?.position;
+    return eye ? fallTumbleSide(slot, eye) : 1;
+  }
+
+  /** World size that keeps a loose feather at least ~5.5 px across at this range. */
+  private looseFeatherMinM(slot: { x: number; y: number; z: number }): number {
+    const eye = this.listener?.position;
+    if (!eye) return 0;
+    const range = Math.hypot(slot.x - eye.x, slot.y - eye.y, slot.z - eye.z);
+    return 5.5 * range / Math.max(1, this.viewHeight() / 2);
+  }
+
   /** Dead weight tumbling from the pose it folded in. */
   private poseFalling(slot: Slot): void {
     const fall = slot.fallPose!;
     const t = Math.max(0, slot.airMs - fall.startMs) / 1000;
     slot.root.rotation.copy(fall.rotation);
     slot.root.rotation.x += t * tumbleRate(birdFamilyFor(slot.species.id));
-    slot.root.rotation.z += t * .65;
+    slot.root.rotation.z += t * .65 * (fall.side ?? 1);
   }
 
   /**
@@ -2564,13 +2662,13 @@ export class BirdsSystem implements Subsystem {
   }
 
   private foldWings(slot: Slot): void {
+    // Every wing carries its recovery fold as morph zero; a folded or carried
+    // bird keeps its hand closed and starts its next flight open.
+    if (slot.wingLMesh.morphTargetInfluences) slot.wingLMesh.morphTargetInfluences[0] = 0;
+    if (slot.wingRMesh.morphTargetInfluences) slot.wingRMesh.morphTargetInfluences[0] = 0;
     if (slot.species.id === 'ringneck') {
-      if (slot.wingLMesh.morphTargetInfluences) slot.wingLMesh.morphTargetInfluences[0] = 0;
-      if (slot.wingRMesh.morphTargetInfluences) slot.wingRMesh.morphTargetInfluences[0] = 0;
       posePheasantFoldedWings(slot.wingL, slot.wingR);
     } else if (slot.species.id === 'sharptail') {
-      if (slot.wingLMesh.morphTargetInfluences) slot.wingLMesh.morphTargetInfluences[0] = 0;
-      if (slot.wingRMesh.morphTargetInfluences) slot.wingRMesh.morphTargetInfluences[0] = 0;
       poseSharptailFoldedWings(slot.wingL, slot.wingR);
     } else if (slot.species.id === 'chukar') {
       poseChukarFoldedWings(slot.wingL, slot.wingR);
@@ -2624,9 +2722,11 @@ export class BirdsSystem implements Subsystem {
         // Taken from the dog's mouth: cradled in the glove, wings folded,
         // legs hanging, easing from the mouth's grip into the hand's.
         s.root.position.copy(s.inHand.position);
-        s.root.quaternion.slerp(s.inHand.quaternion, s.inHand.blend);
+        if (s.inHand.blend >= 1) s.root.quaternion.copy(s.inHand.quaternion);
+        else s.root.quaternion.slerpQuaternions(s.inHand.fromQuaternion, s.inHand.quaternion, s.inHand.blend);
         s.root.scale.setScalar(restingBirdScale(birdFamilyFor(s.species.id)) * s.visualScale);
         this.foldWings(s);
+        this.setMorph(s.body, 'tail-fan', 0);
         poseCarriedBird(s, 1, s.carryPose?.elapsed ?? 1, false);
         if (s.legMesh) { s.legMesh.rotation.x = 1.45; s.legMesh.visible = s.species.id === 'ringneck'; }
         if (s.tailMesh?.morphTargetInfluences) s.tailMesh.morphTargetInfluences[0] = 0;
@@ -2666,6 +2766,7 @@ export class BirdsSystem implements Subsystem {
           s.root.rotation.set(.10, dogYaw + Math.PI / 2, .24, 'YXZ');
           s.root.quaternion.slerp(s.carryPose.rotation, 1 - presence);
           this.foldWings(s);
+          this.setMorph(s.body, 'tail-fan', 0);
           poseCarriedBird(s, presence, s.carryPose.elapsed, dog.gait !== 'still');
           if (s.legMesh) { s.legMesh.rotation.x = 1.3; s.legMesh.visible = s.species.id === 'ringneck'; }
           if (s.tailMesh?.morphTargetInfluences) s.tailMesh.morphTargetInfluences[0] = 0;
@@ -2685,14 +2786,20 @@ export class BirdsSystem implements Subsystem {
         scale = THREE.MathUtils.lerp(restingBirdScale(birdFamilyFor(s.species.id)), scale, THREE.MathUtils.smoothstep(height, .06, 2));
       }
       s.root.scale.setScalar(scale * s.visualScale);
+      const visualFlying = s.status === 'flying' || s.status === 'departing';
+      const bank = s.bank ?? 0;
       if (s.tailMesh?.visible) {
-        const flying = s.status === 'flying';
         const settle = Math.exp(-s.airMs / 650);
-        s.tailMesh.rotation.x = flying ? -.13 * settle + .025 * Math.sin(s.airMs * .009) : .08;
-        s.tailMesh.rotation.y = flying ? .045 * Math.sin(s.airMs * .005 + s.wobblePh) : 0;
+        s.tailMesh.rotation.x = visualFlying ? -.13 * settle + .025 * Math.sin(s.airMs * .009) : .08;
+        // The tail steers with the bank: it swings into the turn and fans
+        // further on the outside of the arc as a rudder and brake.
+        s.tailMesh.rotation.y = visualFlying ? .045 * Math.sin(s.airMs * .005 + s.wobblePh) + bank * .55 : 0;
         if (s.tailMesh.morphTargetInfluences) s.tailMesh.morphTargetInfluences[0] =
-          flying ? pheasantTailFan(s.airMs, s.gliding) : s.status === 'falling' ? .6 : 0;
+          visualFlying ? Math.min(1, pheasantTailFan(s.airMs, s.gliding) + .26 * Math.min(1, Math.abs(bank) / .35))
+            : s.status === 'falling' ? .6 : 0;
       }
+      this.setMorph(s.body, 'tail-fan',
+        visualFlying ? flightTailFan(s.airMs, s.gliding, bank) : s.status === 'falling' ? .55 : 0);
       if (s.legMesh && s.species.id !== 'ringneck') {
         // Other species fly with their legs tucked in the body's own shape:
         // the legs show on the jump, dropped on a body hit, trailing in a
@@ -2742,10 +2849,12 @@ export class BirdsSystem implements Subsystem {
         if (s.fallPose) this.poseFalling(s);
         else s.root.rotation.set(s.airMs * 0.001 * TUMBLE_RAD_PER_S, s.root.rotation.y, 0.5);
         this.foldWings(s);
-        const collapse = s.collapseFrom ? THREE.MathUtils.smoothstep(s.airMs - s.collapseFrom.ms, 0, COLLAPSE_MS) : 1;
-        if (s.collapseFrom && collapse < 1) {
-          this.collapseTo.copy(s.wingL.quaternion); s.wingL.quaternion.copy(s.collapseFrom.left).slerp(this.collapseTo, collapse);
-          this.collapseTo.copy(s.wingR.quaternion); s.wingR.quaternion.copy(s.collapseFrom.right).slerp(this.collapseTo, collapse);
+        const foldMs = s.collapseFrom ? s.airMs - s.collapseFrom.ms : COLLAPSE_MS;
+        const collapse = s.collapseFrom ? THREE.MathUtils.smoothstep(foldMs, 0, COLLAPSE_MS) : 1;
+        if (s.collapseFrom && foldMs < COLLAPSE_MS) {
+          const left = wingFold(foldMs, 'left'), right = wingFold(foldMs, 'right');
+          this.collapseTo.copy(s.wingL.quaternion); s.wingL.quaternion.copy(s.collapseFrom.left).slerp(this.collapseTo, left);
+          this.collapseTo.copy(s.wingR.quaternion); s.wingR.quaternion.copy(s.collapseFrom.right).slerp(this.collapseTo, right);
         }
         // The body balls up; the bird's own scale (and so its hit centre) is untouched.
         const ball = fallBall(collapse);
@@ -2760,54 +2869,86 @@ export class BirdsSystem implements Subsystem {
       const hSpeed = Math.hypot(s.vxW, s.vzW);
       const yaw = Math.atan2(s.vxW, s.vzW);
       const pitch = THREE.MathUtils.clamp(Math.atan2(s.vyW, Math.max(hSpeed, 0.3)), -0.5, 1.1);
+      const wingMs = this.frozen ? s.airMs : THREE.MathUtils.lerp(s.previousAirMs ?? s.airMs, s.airMs, ctx.fixedAlpha ?? 1);
+      const seconds = wingMs / 1000;
       s.root.rotation.order = 'YXZ';
-      s.root.rotation.set(-pitch * 0.85, yaw, s.bank ?? 0);
+      s.root.rotation.set(-pitch * 0.85 - burstLiftRad(seconds, s.gliding), yaw, bank);
+      let angle: number, recovery: number, twist: number;
       if (s.species.id === 'sharptail' && !(holding && s.reaction?.kind === 'sail')) {
         // Render on the interpolated clock, not held 30Hz simulation poses.
         // Beat/glide phrasing changes only this species' mesh and morphs;
         // spatial velocities, clearance, glide state and hit center stay live.
-        const wingMs = this.frozen ? s.airMs : THREE.MathUtils.lerp(s.previousAirMs ?? s.airMs, s.airMs, ctx.fixedAlpha ?? 1);
-        const beat = sharptailWingbeat(wingMs / 1000, shownWingHz(s.species.flight.flapRate ?? 13),
+        const beat = measureSharptailWingbeat(this.sharptailScratch, seconds, shownWingHz(s.species.flight.flapRate ?? 13),
           s.wobblePh * .35, s.line?.glideAt ?? .8);
-        s.wingL.rotation.set(0, 0, -beat.angle);
-        s.wingR.rotation.set(0, 0, beat.angle);
-        s.wingLMesh.morphTargetInfluences![0] = beat.recovery;
-        s.wingRMesh.morphTargetInfluences![0] = beat.recovery;
+        angle = beat.angle; recovery = beat.recovery; twist = beat.twist;
       } else if (s.gliding) {
-        // Wings locked in the set-wing dihedral — the glide read.
-        s.wingL.rotation.set(0, 0, -0.16);
-        s.wingR.rotation.set(0, 0, 0.16);
-        if (s.species.id === 'ringneck') {
-          s.wingLMesh.morphTargetInfluences![0] = 0;
-          s.wingRMesh.morphTargetInfluences![0] = 0;
-        }
+        // Wings locked in the set-wing dihedral — the glide read. The hand
+        // stays open, the chord sits slightly nose-level, and banking still
+        // lifts the outside wing and lowers the inside one.
+        angle = GLIDE_DIHEDRAL; recovery = 0; twist = -0.05;
       } else if (s.species.id === 'ringneck') {
         // A fast pheasant beat otherwise has only three held poses at the
         // 30 Hz simulation rate. Interpolate its visual clock at render
         // frequency; capture still samples the exact requested sim pose.
-        const wingMs = this.frozen ? s.airMs : THREE.MathUtils.lerp(s.previousAirMs ?? s.airMs, s.airMs, ctx.fixedAlpha ?? 1);
-        const beat = pheasantWingbeat(wingMs / 1000, shownWingHz(s.species.flight.flapRate ?? 14), s.species.flight.climb, s.wobblePh * .35);
-        s.wingL.rotation.set(0, 0, -beat.angle);
-        s.wingR.rotation.set(0, 0, beat.angle);
-        s.wingLMesh.morphTargetInfluences![0] = beat.recovery;
-        s.wingRMesh.morphTargetInfluences![0] = beat.recovery;
+        const hz = shownWingHz(s.species.flight.flapRate ?? 14);
+        const beat = pheasantWingbeat(seconds, hz, s.species.flight.climb, s.wobblePh * .35);
+        angle = beat.angle; recovery = beat.recovery; twist = wingTwist(pheasantWingPhase(seconds, hz, s.wobblePh * .35));
       } else {
         // Wings run on the render clock, at a beat a 30 fps screen can show
         // (birdIdentity.ts): a real 15-18 Hz beat strobes at three poses or
         // fewer. Interpolate the phase as well as the wing angle; flight and
         // hit centre stay on the fixed tick. Capture holds the exact tick pose.
         const hz = shownWingHz(s.species.flight.flapRate ?? 14);
-        const wingMs = !this.frozen
-          ? THREE.MathUtils.lerp(s.previousAirMs ?? s.airMs, s.airMs, ctx.fixedAlpha ?? 1) : s.airMs;
-        const cycles = wingMs / 1000 * hz;
-        const ph = Math.sin(cycles * Math.PI * 2 + s.wobblePh * 0.35);
-        const beatAmplitude = 0.58 + s.species.flight.climb * 0.28 + (s.species.timber ? 0.06 : 0);
-        const ang = .05 + ph * beatAmplitude;
-        s.wingL.rotation.set(0, 0, -ang);
-        s.wingR.rotation.set(0, 0, ang);
+        const pose = measureFieldBirdWingbeat(this.wingScratch, seconds, hz, s.species.flight.climb, s.wobblePh * 0.35, !!s.species.timber);
+        angle = pose.angle; recovery = pose.recovery; twist = pose.twist;
       }
+      // Twist the chord first, then flap around the body's lateral axis, so
+      // the leading edge feathers through the beat and both wings follow the
+      // bank as one pair. Inline the roll offset: one arithmetic add keeps
+      // the per-frame update allocation-free.
+      const roll = bank * BANK_ROLL_COUPLING;
+      s.wingL.rotation.set(twist, 0, -angle + roll, 'ZXY');
+      s.wingR.rotation.set(twist, 0, angle + roll, 'ZXY');
+      if (s.wingLMesh.morphTargetInfluences) s.wingLMesh.morphTargetInfluences[0] = recovery;
+      if (s.wingRMesh.morphTargetInfluences) s.wingRMesh.morphTargetInfluences[0] = recovery;
     }
 
+  }
+
+  /** A named morph is optional on mock slots and after species swaps. */
+  private setMorph(mesh: THREE.Mesh | undefined, name: string, weight: number): void {
+    const index = mesh?.morphTargetDictionary?.[name];
+    if (index === undefined || !mesh?.morphTargetInfluences) return;
+    mesh.morphTargetInfluences[index] = weight;
+  }
+
+  /**
+   * Sources for the boot-time first-use shader prewarm. Every species
+   * geometry with the shared bird material covers its morph/attribute
+   * variants; the hidden rise/hit meshes cover instanced and point sprites.
+   * Read-only: creates detached mesh descriptors, never adds or draws them.
+   */
+  firstUsePrewarmTargets(): THREE.Object3D[] {
+    const targets: THREE.Object3D[] = [];
+    if (this.mat) {
+      const seen = new Set<THREE.BufferGeometry>();
+      const add = (geometry: THREE.BufferGeometry | undefined) => {
+        if (!geometry || seen.has(geometry)) return;
+        seen.add(geometry);
+        const mesh = new THREE.Mesh(geometry, this.mat!);
+        mesh.castShadow = mesh.receiveShadow = false;
+        mesh.updateMorphTargets();
+        targets.push(mesh);
+      };
+      for (const set of this.speciesGeos.values()) {
+        add(set.body); add(set.wingL); add(set.wingR); add(set.tail);
+        add(set.legs); add(set.legL); add(set.legR);
+      }
+    }
+    for (const mesh of [this.launchCover?.mesh, this.eruption?.puffMesh, this.eruption?.chaffMesh, this.featherPoints, this.loose?.points]) {
+      if (mesh) targets.push(mesh);
+    }
+    return targets;
   }
 
   dispose(ctx: Ctx): void {

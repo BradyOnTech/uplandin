@@ -98,31 +98,39 @@ export function quailJunctionWearAt(area: AreaConfig, x: number, y: number): num
   return wear;
 }
 
-/** Track colours: the old field's tan, or the Red Plains' ruts of pale
- * pinkish sand ground out of the red loam, with cured grass in the median. */
+/** Track colours: compacted earth and pale silt ground out of the red soil,
+ * with broken dry stubble in the median rather than a painted pale band. */
 const TRACK_PALETTES = {
-  field: { dryWheel: 0xb1986d, compacted: 0x92794f, wheelHighlight: 0xb8a078, dampEarth: 0x766c4d, lowGrowth: 0x85835a, dryMedian: 0xa5986b, verge: 0x9c8c62 },
-  'red-plains': { dryWheel: 0xb59a80, compacted: 0x9a785e, wheelHighlight: 0xbea48a, dampEarth: 0x7e6452, lowGrowth: 0x8e7c5a, dryMedian: 0xa48a6c, verge: 0x9a7e64 },
+  field: { dryWheel: 0xb99a73, compacted: 0x97795a, wheelHighlight: 0xcdb08b, dampEarth: 0x75634c, lowGrowth: 0x87815f, dryMedian: 0xa28c68, verge: 0x947c5e, stubble: 0xc6b185 },
+  'red-plains': { dryWheel: 0xc19a72, compacted: 0xa27b5b, wheelHighlight: 0xd6b68d, dampEarth: 0x775742, lowGrowth: 0x8d7d61, dryMedian: 0xa88763, verge: 0x9a7357, stubble: 0xccb388 },
 } as const;
 
-/** One terrain-following mesh contains continuous ruts and their shared aprons.
- * Branch ribbons fade under a single worn surface instead of ending abruptly. */
-export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyof typeof TRACK_PALETTES = 'field'): THREE.BufferGeometry {
-  const positions: number[] = [], colors: number[] = [], indices: number[] = [];
+/** One terrain-following mesh contains continuous road shoulders and their
+ * shared aprons. The two rut strips, their ghost margins and median stubble
+ * are shaped from route coordinates in the material so both compression wear
+ * and broken edges stay crisp without extra geometry or draw calls. Branch
+ * surfaces keep a single worn center and block mixing from the ribbons. */
+export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyof typeof TRACK_PALETTES = 'field', clipTerrain = true): THREE.BufferGeometry {
+  const positions: number[] = [], colors: number[] = [], indices: number[] = [], routes: number[] = [];
   const world = { x: 0, z: 0 }, color = new THREE.Color(), paint = TRACK_PALETTES[palette];
   const dryWheel = new THREE.Color(paint.dryWheel), compacted = new THREE.Color(paint.compacted);
   const wheelHighlight = new THREE.Color(paint.wheelHighlight);
   const dampEarth = new THREE.Color(paint.dampEarth), lowGrowth = new THREE.Color(paint.lowGrowth);
   const dryMedian = new THREE.Color(paint.dryMedian), verge = new THREE.Color(paint.verge);
+  const stubble = new THREE.Color(paint.stubble);
   const network = quailTrackNetwork(landscape.area);
   const offsets = [-1.9, -1.3, -1.08, -.94, -.52, -.4, -.34, 0, .34, .4, .52, .94, 1.08, 1.3, 1.9];
-  const opacity = [0, .10, .60, 1, .95, .7, .8, 1, .8, .7, .95, 1, .60, .10, 0];
-  const vertex = (px: number, py: number, alpha: number) => {
+  // Geometry only carries the soft corridor envelope; vertex alpha falls off
+  // outside the wear pattern. The fragment builds the actual two rut strips.
+  const opacity = [0, .65, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, .65, 0];
+  const vertex = (px: number, py: number, alpha: number, lateral = 99, along = 0) => {
     landscape.propertyToWorld(px, py, world);
     positions.push(world.x, 0, world.z);
     colors.push(color.r, color.g, color.b, alpha);
+    routes.push(lateral, along);
   };
   for (const points of network.paths) {
+    let along = 0;
     for (let segment = 1; segment < points.length; segment++) {
       const a = points[segment - 1], b = points[segment];
       const dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
@@ -132,6 +140,7 @@ export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyo
       const ax = dx / length + (a.x - previous.x) / before, ay = dy / length + (a.y - previous.y) / before;
       const bx = dx / length + (next.x - b.x) / after, by = dy / length + (next.y - b.y) / after;
       const al = Math.hypot(ax, ay), bl = Math.hypot(bx, by);
+      const meterLength = length * PROPERTY_PX_TO_M;
       const steps = Math.ceil(length / 1.1), start = positions.length / 3;
       for (let n = 0; n <= steps; n++) {
         const t = n / steps, cx = a.x + dx * t, cy = a.y + dy * t;
@@ -143,35 +152,34 @@ export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyo
         const leftWear = smooth(.20, .78, trackWeather(mx - 19, mz + 37, 3.3));
         const rightWear = smooth(.20, .78, trackWeather(mx + 19, mz - 37, 3.3));
         for (let k = 0; k < offsets.length; k++) {
-          const offset = offsets[k] * (1 + Math.sin((cx + cy) * .65) * .035) / PROPERTY_PX_TO_M;
+          const sway = 1 + Math.sin((cx + cy) * .65) * .035;
+          const lateral = offsets[k] * sway;
+          const offset = lateral / PROPERTY_PX_TO_M;
           const px = cx - ty / tl * offset, py = cy + tx / tl * offset;
           const center = Math.abs(offsets[k]) <= .4;
           const wheel = Math.abs(offsets[k]) >= .52 && Math.abs(offsets[k]) <= 1.08;
-          // Two independent 2–6m wear runs keep the wheel gauge legible while
-          // revealing patches of soil/litter beneath each rut. The median is
-          // mostly the real ground, with a subdued broken low-growth tint.
+          // Route vertices mix compacted earth, dry silt and low-growth
+          // vegetation; the material turns those swatches into two broken
+          // wheel strips with ghost margins and median stubble.
           const worn = offsets[k] < 0 ? leftWear : rightWear;
-          let coverage: number;
           if (center) {
-            color.copy(dryMedian).lerp(lowGrowth, .30 + regrowth * .55 + draw * .15);
-            coverage = .18 + regrowth * .26;
+            color.copy(dryMedian).lerp(stubble, .34 + regrowth * .32).lerp(lowGrowth, .14 + draw * .18);
           } else if (wheel) {
-            color.copy(dryWheel).lerp(compacted, .20 + weather * .38 + (1 - worn) * .22);
-            color.lerp(dampEarth, draw * (.22 + weather * .20));
-            color.lerp(lowGrowth, (1 - worn) * regrowth * .28);
-            color.lerp(wheelHighlight, .5);
-            coverage = .46 + worn * .47;
+            color.copy(dryWheel).lerp(compacted, .24 + weather * .22 + (1 - worn) * .20 + draw * .10);
+            color.lerp(lowGrowth, (1 - worn) * regrowth * .12);
+            color.lerp(dampEarth, draw * .08);
+            color.lerp(wheelHighlight, worn * .22 + weather * .08);
           } else {
-            color.copy(verge).lerp(lowGrowth, regrowth * .40).lerp(dampEarth, draw * .20);
-            coverage = .35 + weather * .25;
+            color.copy(verge).lerp(dryWheel, weather * .12).lerp(lowGrowth, regrowth * .14).lerp(dampEarth, .12 + draw * .20);
           }
-          vertex(px, py, opacity[k] * coverage * (1 - quailJunctionWearAt(landscape.area, px, py)));
+          vertex(px, py, opacity[k] * (1 - quailJunctionWearAt(landscape.area, px, py)), lateral, along + meterLength * t);
           if (n < steps && k < offsets.length - 1) {
             const p = start + n * offsets.length + k;
             indices.push(p, p + 1, p + offsets.length, p + 1, p + offsets.length + 1, p + offsets.length);
           }
         }
       }
+      along += meterLength;
     }
   }
   // Appended after the faded ribbons so one material batch has deterministic
@@ -184,8 +192,9 @@ export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyo
       const py = branch.y - radius + 2 * radius * y / divisions;
       const wear = quailJunctionWearAt(landscape.area, px, py);
       const weather = trackWeather(px * PROPERTY_PX_TO_M + 19, py * PROPERTY_PX_TO_M - 37, 3.3);
-      color.copy(dryWheel).lerp(compacted, .34 + weather * .34)
-        .lerp(dampEarth, quailDrainageAt(px, py) * .32);
+      color.copy(compacted).lerp(dryWheel, .45 + weather * .25)
+        .lerp(stubble, .08 + weather * .08)
+        .lerp(dampEarth, quailDrainageAt(px, py) * .24);
       vertex(px, py, wear);
     }
     for (let y = 0; y < divisions; y++) for (let x = 0; x < divisions; x++) {
@@ -196,6 +205,8 @@ export function buildQuailTrackGeometry(landscape: LandscapeModel, palette: keyo
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+  geometry.setAttribute('quailRoute', new THREE.Float32BufferAttribute(routes, 2));
   geometry.setIndex(indices);
+  if (!clipTerrain) return geometry;
   const grounded = groundQuailTrackGeometry(landscape, geometry); geometry.dispose(); return grounded;
 }

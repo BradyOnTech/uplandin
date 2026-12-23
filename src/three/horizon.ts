@@ -17,7 +17,7 @@ import { PROPERTY_PX_TO_M } from '../game/worldUnits';
  *   Sharptail: the last swells, fading blue-grey.
  *   Quail: low caprock breaks, broken where the creeks run out.
  *   Cattail: flat section country to the edge of the world.
- *   Chukar: the farthest canyon rims, in flat-topped steps.
+ *   Chukar: the farthest canyon rims, broken and stepped, opening to the river.
  *
  * No plains band rises above a few degrees, and none carries a block that
  * could read as a mesa: there are no mountains on the plains.
@@ -138,12 +138,14 @@ const band = (radius: number, base: number, amp: number, segments: number): Hori
   ({ radius, base, amp, far: .85, fogMix: .3, hazeAmt: .9, segments });
 
 function mixedGrass(land: HorizonLand): Horizon {
-  const rng = mulberry32(land.seed * 7919 + 11), swell = rolling(rng, 2, 6);
+  const rng = mulberry32(land.seed * 7919 + 11), swell = rolling(rng, 3, 8, 1);
   const layers = [band(960, 12, 20, 384)];
   return {
     layers, ringHeight: ringHeights(land, layers),
     sample(_layer, theta) {
-      const ground = 14 + 9 * swell(azimuthOf(theta));
+      // Quiet rolling grassland: gentle swells and saddles that read as
+      // rolling horizon from the high ground while staying under 2.5°.
+      const ground = 20 + 16 * swell(azimuthOf(theta));
       return { ground, crown: 0, crest: ground };
     },
   };
@@ -179,17 +181,23 @@ function section(land: HorizonLand): Horizon {
 }
 
 function canyon(land: HorizonLand): Horizon {
-  const rng = mulberry32(land.seed * 7919 + 53), rim = rolling(rng, 2, 5, 1);
+  const rng = mulberry32(land.seed * 7919 + 53);
+  const rim = rolling(rng, 2, 7, 1.05), spires = rolling(rng, 4, 10, .9), benches = rolling(rng, 3, 6, 1);
   const river = land.lowAzimuths[0] ?? rng() * 360 - 180;
-  const sides = Array.from({ length: 4 }, () => ({ center: rng() * 360 - 180, width: 3 + rng() * 5, depth: .35 + rng() * .3 }));
+  const sides = Array.from({ length: 5 }, () => ({ center: rng() * 360 - 180, width: 3 + rng() * 6, depth: .34 + rng() * .32 }));
   const layers = [{ ...band(1480, 15, 210, 512), far: .72, fogMix: .22, hazeAmt: .94 }];
   return {
     layers, ringHeight: ringHeights(land, layers),
     sample(_layer, theta) {
       const az = azimuthOf(theta);
-      let h = 150 + 120 * terrace(rim(az), 3);
-      for (const side of sides) h -= 120 * side.depth * notch(az, side.center, side.width);
-      h -= .3 * 270 * notch(az, river, 22);
+      // Broken canyon rims: rolling masses, stepped shoulders and rocky
+      // crests rather than one flat-topped sheet; side canyons and the
+      // river's own opening cut notches through them.
+      const mass = rim(az), bench = terrace(benches(az) * .5 + .5, 4), crest = spires(az);
+      let h = 128 + 74 * mass + 44 * (bench - .5) + 28 * crest;
+      h += 16 * Math.max(0, crest) * (1 - Math.abs(mass));
+      for (const side of sides) h -= 92 * side.depth * notch(az, side.center, side.width);
+      h -= .34 * 250 * notch(az, river, 20);
       return { ground: h, crown: 0, crest: h };
     },
   };

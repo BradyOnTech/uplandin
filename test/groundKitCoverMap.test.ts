@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Cover, buildCoverMap, LandAnalysis, type CoverCell, type CoverClass } from '../src/three/groundKit/coverMap';
 import { coverMapFor, sharptailCoverRecipe, SHARPTAIL_COVER_HEIGHTS } from '../src/three/groundKit/coverRecipes';
 import { CoverColorField, PaletteColors, SHARPTAIL_PALETTE } from '../src/three/groundKit/coverPalette';
-import { groundKitLegacyReview, groundKitStyle } from '../src/three/groundKit/groundKit';
+import { groundKitLegacyReview, groundKitStyle, groundKitTallCoverOpen } from '../src/three/groundKit/groundKit';
 
 /** A swell falling south, cut by one draw that starts part-way down: the
  * draw head should sit where the channel begins, in the draw, upslope. */
@@ -112,14 +112,50 @@ describe('Sharptail cover from its own land and habitat', () => {
 });
 
 describe('ground kit selection', () => {
-  it('puts Sharptail on the kit, keeps the old stack on request, and previews only where a recipe exists', () => {
+  it('puts the three authored grassland/farm grounds on the kit, keeps legacy for review, and previews only where a recipe exists', () => {
     expect(groundKitStyle('sharptail-prairie', null)).toBe('masses');
     expect(groundKitStyle('sharptail-prairie', 'sparkles')).toBe('masses');
     expect(groundKitStyle('sharptail-prairie', 'legacy')).toBeNull();
-    expect(groundKitStyle('pheasant-coverts', null)).toBeNull();
+    expect(groundKitStyle('quail-fields', null)).toBe('masses');
+    expect(groundKitStyle('pheasant-coverts', null)).toBe('masses');
     expect(groundKitStyle('pheasant-coverts', 'masses')).toBe('masses');
+    expect(groundKitStyle('pheasant-coverts', 'legacy')).toBeNull();
     expect(groundKitStyle('chukar-ridge', 'masses')).toBeNull();
+    // Only Cattail's tall cover uses the open stand geometry.
+    expect(groundKitTallCoverOpen('pheasant-coverts')).toBe(true);
+    expect(groundKitTallCoverOpen('quail-fields')).toBe(false);
+    expect(groundKitTallCoverOpen('sharptail-prairie')).toBe(false);
     expect(groundKitLegacyReview('sharptail-prairie', 'legacy')).toBe(true);
+    expect(groundKitLegacyReview('pheasant-coverts', 'legacy')).toBe(true);
     expect(groundKitLegacyReview('chukar-ridge', 'legacy')).toBe(false);
+  });
+});
+
+describe('Cattail Coverts on the ground kit', () => {
+  const landscape = new LandscapeModel(getArea('pheasant-coverts')), map = coverMapFor(landscape)!;
+  it('darkens the CRP stand base below the pale fields without dimming the swale', async () => {
+    const { CATTAIL_PALETTE } = await import('../src/three/groundKit/coverPalette');
+    const luma = (hex: number) => .2126 * ((hex >> 16) & 255) + .7152 * ((hex >> 8) & 255) + .0722 * (hex & 255);
+    const stand = CATTAIL_PALETTE[Cover.stand][0], bare = CATTAIL_PALETTE[Cover.bare][0], swale = CATTAIL_PALETTE[Cover.swale][0];
+    expect(luma(stand.a)).toBeLessThan(luma(bare.a) * .82);
+    expect(luma(stand.b)).toBeLessThan(luma(bare.b) * .82);
+    expect(luma(stand.floor)).toBeLessThan(luma(bare.floor));
+    expect(luma(swale.a)).toBeGreaterThan(luma(stand.a));
+  });
+  it('keeps its CRP blocks and slough margins as distinct tall communities', () => {
+    const share = map.classShare();
+    expect(share[Cover.stand]).toBeGreaterThan(.08);
+    expect(share[Cover.swale]).toBeGreaterThan(.005);
+    expect(share[Cover.stand] + share[Cover.swale]).toBeLessThan(.25);
+    expect(share[Cover.bare]).toBeGreaterThan(.5);
+    const cell = { cls: Cover.short, density: 0, height: 0, tone: 0, variant: 0 } as CoverCell;
+    let stand = 0, swale = 0;
+    for (let i = 0; i < map.cls.length; i += 5) {
+      if (map.cls[i] === Cover.stand) { stand++; expect(map.height[i] * .02).toBeGreaterThanOrEqual(1.1 - 1e-6); expect(map.height[i] * .02).toBeLessThanOrEqual(1.45 + 1e-6); }
+      else if (map.cls[i] === Cover.swale) { swale++; expect(map.height[i] * .02).toBeGreaterThanOrEqual(1.5 - 1e-6); expect(map.height[i] * .02).toBeLessThanOrEqual(1.9 + 1e-6); }
+    }
+    expect(stand).toBeGreaterThan(1000); expect(swale).toBeGreaterThan(50);
+    // Tall cells stay on the same map the sim and radar use.
+    expect(map.sample(720, 671, cell).cls).toBe(Cover.swale);
   });
 });

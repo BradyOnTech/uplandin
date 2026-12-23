@@ -290,6 +290,7 @@ export class PheasantScenerySystem implements Subsystem {
     this.buildSeasonalGround(ctx, snowMaterial);
     this.buildFence(ctx, fenceMaterial, wireMaterial, castShadow);
     this.buildFarmFences(ctx, fenceMaterial, wireMaterial);
+    this.buildFieldGates(ctx);
     this.buildBales(ctx, castShadow);
     buildCattailFeatures(ctx, {
       landscape: this.landscape, castShadow, obstacles: this.obstacles, shotSolids: this.shotWood, waterMaterial,
@@ -311,45 +312,135 @@ export class PheasantScenerySystem implements Subsystem {
     const scale = new THREE.Vector3(1, 1, 1), xAxis = new THREE.Vector3(1, 0, 0), direction = new THREE.Vector3();
     const tilt = new THREE.Euler();
     const spacingYards = 4.6 / PROPERTY_PX_TO_M;
+    const ponds = pheasantPonds(this.landscape);
+    const gateways = area.landmarks
+      .filter(landmark => landmark.kind === 'fence' && landmark.gateHalfWidth !== undefined)
+      .map(landmark => ({ landmark, halfWidth: landmark.gateHalfWidth! }));
+    const dropGateway = new Map(area.dropPoints.map(drop => [drop.id, gateways.find(gate => gate.landmark.id === drop.landmarkId)] as const));
+    type FenceEvent =
+      | { kind: 'post'; along: number; x: number; y: number; seededAt: number; breakAfter: boolean }
+      | { kind: 'break'; along: number };
+    const addWire = (from: THREE.Vector3, to: THREE.Vector3, height: number) => {
+      const a = from.clone().setY(from.y + height), b = to.clone().setY(to.y + height);
+      direction.copy(b).sub(a);
+      // A slight sag between posts reads as wire, not a rail.
+      position.copy(a).add(b).multiplyScalar(.5).setY((a.y + b.y) / 2 - .035);
+      quaternion.setFromUnitVectors(xAxis, direction.clone().normalize());
+      wires.push(matrix.compose(position, quaternion, new THREE.Vector3(direction.length(), 1, 1)).clone());
+    };
     for (const line of pheasantFarmFenceLines(area.world)) for (let s = 1; s < line.length; s++) {
       const a = line[s - 1], b = line[s], length = Math.hypot(b.x - a.x, b.y - a.y);
+      if (length < .001) continue;
+      const dx = (b.x - a.x) / length, dy = (b.y - a.y) / length;
+      const lineGateways = gateways.flatMap(gateway => {
+        const gx = gateway.landmark.position.x - a.x, gy = gateway.landmark.position.y - a.y;
+        const along = gx * dx + gy * dy, perpendicular = Math.abs(gx * dy - gy * dx);
+        return perpendicular <= .5 && along >= 0 && along <= length ? [{ ...gateway, along }] : [];
+      });
+      const events: FenceEvent[] = [];
       const count = Math.max(2, Math.ceil(length / spacingYards) + 1);
-      let previous: THREE.Vector3 | undefined;
       for (let i = 0; i < count; i++) {
-        const t = i / (count - 1), x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t;
+        const along = length * i / (count - 1), x = a.x + dx * along, y = a.y + dy * along;
+        if (lineGateways.some(gate => Math.abs(along - gate.along) <= gate.halfWidth + spacingYards * .35)) continue;
         // Open where a route or truck entry passes, and inside pond margins.
         const open = pheasantTrackDistance(area, x, y, 8) < 7.5
-          || area.dropPoints.some(d => Math.hypot(x - d.position.x, y - d.position.y) < 22)
-          || pheasantPonds(this.landscape).some(p => Math.hypot((x - p.x) * PROPERTY_PX_TO_M / p.rx, (y - p.y) * PROPERTY_PX_TO_M / p.ry) < 1.35);
-        if (open) { previous = undefined; continue; }
-        this.landscape.propertyToWorld(x, y, this.world);
+          || area.dropPoints.some(drop => {
+            if (dropGateway.get(drop.id)) return false;
+            return Math.hypot(x - drop.position.x, y - drop.position.y) < 22;
+          })
+          || ponds.some(p => Math.hypot((x - p.x) * PROPERTY_PX_TO_M / p.rx, (y - p.y) * PROPERTY_PX_TO_M / p.ry) < 1.35);
+        events.push(open ? { kind: 'break', along } : { kind: 'post', along, x, y, seededAt: Math.round(x * 31 + y * 17), breakAfter: false });
+      }
+      // A gateway replaces the fence span between its gateposts. The two
+      // posts ride the same wire run as the section fence, with the span
+      // between them left open for the entry lane.
+      for (const gate of lineGateways) for (const side of [-1, 1] as const) {
+        const along = gate.along + side * gate.halfWidth;
+        const x = a.x + dx * along, y = a.y + dy * along;
+        events.push({ kind: 'post', along, x, y, seededAt: Math.round(x * 31 + y * 17), breakAfter: side < 0 });
+      }
+      events.sort((first, second) => first.along - second.along || (first.kind === 'break' ? -1 : 1));
+      let previous: THREE.Vector3 | undefined;
+      for (const event of events) {
+        if (event.kind === 'break') { previous = undefined; continue; }
+        this.landscape.propertyToWorld(event.x, event.y, this.world);
         const ground = this.landscape.heightAtWorld(this.world.x, this.world.z);
-        const rng = seeded(area.terrain.seed, Math.round(x * 31 + y * 17)) / 0x100000000;
+        const rng = seeded(area.terrain.seed, event.seededAt) / 0x100000000;
         tilt.set((rng - .5) * .08, rng * 6.28, (rng * 7 % 1 - .5) * .08);
         position.set(this.world.x, ground + .55, this.world.z);
         posts.push(matrix.compose(position, quaternion.setFromEuler(tilt), scale).clone());
         const top = new THREE.Vector3(this.world.x, ground, this.world.z);
-        if (previous) for (const height of [.42, .74, 1.04]) {
-          const from = previous.clone().setY(previous.y + height), to = top.clone().setY(top.y + height);
-          direction.copy(to).sub(from);
-          // A slight sag between posts reads as wire, not a rail.
-          position.copy(from).add(to).multiplyScalar(.5).setY((from.y + to.y) / 2 - .035);
-          quaternion.setFromUnitVectors(xAxis, direction.clone().normalize());
-          wires.push(matrix.compose(position, quaternion, new THREE.Vector3(direction.length(), 1, 1)).clone());
-        }
-        previous = top;
+        if (previous) for (const height of [.42, .74, 1.04]) addWire(previous, top, height);
+        previous = event.breakAfter ? undefined : top;
       }
     }
     const add = (geometry: THREE.BufferGeometry, material: THREE.Material, matrices: THREE.Matrix4[], name: string) => {
-      if (!matrices.length) return;
+      if (!matrices.length) return undefined;
       const mesh = new THREE.InstancedMesh(geometry, material, matrices.length);
       matrices.forEach((m, i) => mesh.setMatrixAt(i, m));
       mesh.name = name; mesh.receiveShadow = true; mesh.castShadow = false;
       mesh.computeBoundingSphere();
       ctx.scene.add(mesh); this.objects.push(mesh);
+      return mesh;
     };
-    add(postGeo, postMaterial, posts, 'Farm fence posts');
+    // Solid posts, including the two gateway posts, stop shot rays. Wires
+    // between them stay visually light and do not block a shot.
+    const postMesh = add(postGeo, postMaterial, posts, 'Farm fence posts');
+    if (postMesh) this.shotWood.push(postMesh);
     add(spanGeo, wireMaterial, wires, 'Farm fence wires');
+  }
+
+  /** Low-cost tube gates hung open into the north hayfield. The posts are
+   * part of the farm fence run, and the leaves are physical so players and
+   * dogs cannot walk through the metal. */
+  private buildFieldGates(ctx: Ctx): void {
+    const area = this.landscape.area;
+    const gates = area.landmarks.filter(landmark => landmark.kind === 'fence' && landmark.gateHalfWidth !== undefined);
+    if (!gates.length) return;
+    const material = new THREE.MeshStandardMaterial({ color: 0x6a6e62, roughness: .78, metalness: .22, flatShading: true });
+    const geometry = new THREE.BoxGeometry(1, 1, 1);
+    this.materials.push(material); this.geometries.push(geometry);
+    const bars: THREE.Matrix4[] = [];
+    const xAxis = new THREE.Vector3(1, 0, 0);
+    const addBar = (a: THREE.Vector3, b: THREE.Vector3, thickness: number) => {
+      const direction = b.clone().sub(a), length = direction.length();
+      if (length < .001) return;
+      const center = a.clone().add(b).multiplyScalar(.5);
+      const quaternion = new THREE.Quaternion().setFromUnitVectors(xAxis, direction.normalize());
+      bars.push(new THREE.Matrix4().compose(center, quaternion, new THREE.Vector3(length, thickness, thickness)));
+    };
+    const worldPoint = (x: number, y: number): THREE.Vector3 => {
+      const world = this.landscape.propertyToWorld(x, y, { x: 0, z: 0 });
+      return new THREE.Vector3(world.x, this.landscape.heightAtWorld(world.x, world.z), world.z);
+    };
+    for (const gate of gates) {
+      const half = gate.gateHalfWidth!;
+      for (const side of [-1, 1] as const) {
+        const postX = gate.position.x + side * half;
+        const hinge = worldPoint(postX, gate.position.y);
+        const end = worldPoint(postX, gate.position.y + half);
+        this.obstacles.push({ x: hinge.x, z: hinge.z, radius: .14 });
+        for (const height of [.34, .68, 1.02]) addBar(hinge.clone().setY(hinge.y + height), end.clone().setY(end.y + height), .055);
+        addBar(hinge.clone().setY(hinge.y + .22), end.clone().setY(end.y + .76), .038);
+        addBar(end.clone().setY(end.y + .18), end.clone().setY(end.y + 1.08), .058);
+        // The leaves are solid to walkers and dogs, not decoration: overlap
+        // circles tightly enough that neither can slip between the samples.
+        const leaf = end.clone().sub(hinge);
+        const samples = Math.max(4, Math.ceil(leaf.length() / .32));
+        for (let i = 1; i <= samples; i++) {
+          const t = i / samples;
+          this.obstacles.push({ x: hinge.x + leaf.x * t, z: hinge.z + leaf.z * t, radius: .1 });
+        }
+      }
+    }
+    if (!bars.length) return;
+    const mesh = new THREE.InstancedMesh(geometry, material, bars.length);
+    bars.forEach((matrix, index) => mesh.setMatrixAt(index, matrix));
+    mesh.name = 'North field gate leaves'; mesh.castShadow = false; mesh.receiveShadow = true;
+    mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere();
+    ctx.scene.add(mesh); this.objects.push(mesh);
+    // Metal tube leaves stop shot rays as well as footsteps.
+    this.shotWood.push(mesh);
   }
 
   /** Round bales left along the edge of the cut hay, and a short row by

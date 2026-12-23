@@ -98,7 +98,7 @@ export function sampleQuailGroundHeights(landscape: LandscapeModel, propertyX: n
     farY: triangleHeight(landscape, tile, divisions.far, x, z), tileCenterX: tile.centerX, tileCenterZ: tile.centerZ };
 }
 
-interface RoadVertex { x: number; z: number; rgba: number[]; source?: number }
+interface RoadVertex { x: number; z: number; rgba: number[]; route: number[]; source?: number }
 /** Split only terrain-seam crossings. Every resulting road triangle belongs
  * to one tile, including duplicated boundary vertices, so mixed terrain LODs
  * cannot interpolate the neighboring tile's lower height into that triangle.
@@ -107,22 +107,25 @@ interface RoadVertex { x: number; z: number; rgba: number[]; source?: number }
  * their existing step rather than introducing a separate terrain-stitching system. */
 export function groundQuailTrackGeometry(landscape: LandscapeModel, source: THREE.BufferGeometry, divisions: {near:number;far:number} = QUAIL_GROUND_DIVISIONS): THREE.BufferGeometry {
   const original = source.getAttribute('position'), tint = source.getAttribute('color'), originalIndices = source.index!;
+  const sourceRoute = source.getAttribute('quailRoute'), hasRoute = !!sourceRoute;
   const input: RoadVertex[] = Array.from({ length: original.count }, (_, i) => ({ x: original.getX(i), z: original.getZ(i),
-    rgba: [tint.getX(i), tint.getY(i), tint.getZ(i), tint.getW(i)], source: i }));
+    rgba: [tint.getX(i), tint.getY(i), tint.getZ(i), tint.getW(i)],
+    route: hasRoute ? [sourceRoute.getX(i), sourceRoute.getY(i)] : [99, 0], source: i }));
   const owners = quailGroundTiles(landscape).map((tile) => {
     const a = landscape.propertyToWorld(tile.x, tile.y, { x: 0, z: 0 });
     const b = landscape.propertyToWorld(tile.x + tile.width, tile.y + tile.depth, { x: 0, z: 0 });
     return { tile, minX: Math.fround(a.x), maxX: Math.fround(b.x), minZ: Math.fround(a.z), maxZ: Math.fround(b.z) };
   });
-  const positions: number[] = [], colors: number[] = [], far: number[] = [], indices: number[] = [];
+  const positions: number[] = [], colors: number[] = [], far: number[] = [], routes: number[] = [], indices: number[] = [];
   const seen = new Map<string, number>(); let splitTriangles = 0;
   const emit = (p: RoadVertex, tile: QuailGroundTile): number => {
     const x = Math.fround(p.x), z = Math.fround(p.z), rgba = p.rgba.map(Math.fround);
-    const key = `${tile.x},${tile.y}/${p.source === undefined ? `${x},${z}/${rgba.join(',')}` : p.source}`;
+    const key = `${tile.x},${tile.y}/${p.source === undefined ? `${x},${z}/${rgba.join(',')}/${p.route.join(',')}` : p.source}`;
     const saved = seen.get(key); if (saved !== undefined) return saved;
     const property = landscape.worldToProperty(x, z, { x: 0, y: 0 });
     const ground = sampleQuailGroundHeights(landscape, property.x, property.y, tile, divisions), index = positions.length / 3;
     positions.push(x, ground.nearY + .032, z); colors.push(...rgba); far.push(ground.farY + .032, ground.tileCenterX, ground.tileCenterZ);
+    if (hasRoute) routes.push(p.route[0], p.route[1]);
     seen.set(key, index); return index;
   };
   const clip = (polygon: RoadVertex[], axis: 'x' | 'z', boundary: number, minimum: boolean): RoadVertex[] => {
@@ -136,7 +139,8 @@ export function groundQuailTrackGeometry(landscape: LandscapeModel, source: THRE
         const t = (boundary - a[axis]) / (b[axis] - a[axis]);
         result.push({ x: axis === 'x' ? boundary : a.x + (b.x - a.x) * t,
           z: axis === 'z' ? boundary : a.z + (b.z - a.z) * t,
-          rgba: a.rgba.map((value, k) => value + (b.rgba[k] - value) * t) });
+          rgba: a.rgba.map((value, k) => value + (b.rgba[k] - value) * t),
+          route: a.route.map((value, k) => value + (b.route[k] - value) * t) });
       }
     }
     return result;
@@ -163,6 +167,7 @@ export function groundQuailTrackGeometry(landscape: LandscapeModel, source: THRE
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
   geometry.setAttribute('quailFarGround', new THREE.Float32BufferAttribute(far, 3));
+  if (hasRoute) geometry.setAttribute('quailRoute', new THREE.Float32BufferAttribute(routes, 2));
   geometry.setIndex(indices); geometry.computeVertexNormals(); geometry.computeBoundingSphere();
   const bounds = geometry.boundingSphere!;
   for (let i = 0; i < positions.length / 3; i++) bounds.radius = Math.max(bounds.radius,

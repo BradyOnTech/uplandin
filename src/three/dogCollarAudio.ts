@@ -60,3 +60,18 @@ export function dogCollarGain(kind: DogCollarCue, distanceM: number): number {
   const smooth = fade * fade * (3 - 2 * fade);
   return (kind === 'bell' ? .16 : 1) * smooth / (1 + distance / (kind === 'bell' ? 18 : 28)) ** 1.5;
 }
+
+/**
+ * The close handoff at the take: audible only at arm's reach, never a locator.
+ * Linear gain before the synthesis buffer; the tag/cuff cue sits below a near
+ * collar bell and fades out completely well before the beeper's range.
+ */
+export function dogHandoffGain(distanceM: number): number {
+  if (!Number.isFinite(distanceM)) return 0;
+  const distance = Math.max(0, distanceM);
+  const range = 28;
+  if (distance >= range) return 0;
+  const fade = Math.max(0, Math.min(1, (range - distance) / (range * .25)));
+  const smooth = fade * fade * (3 - 2 * fade);
+  return .24 * smooth / (1 + distance / 2.5) ** 1.6;
+}

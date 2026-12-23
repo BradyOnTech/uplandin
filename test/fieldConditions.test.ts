@@ -119,6 +119,36 @@ describe('the day on the ground', () => {
     expect([strong[12], strong[13]]).toEqual([0, 1]);
   });
 
+  it('takes an integrated wind travel phase so sheen does not jump when strength changes', () => {
+    const values = new Float32Array(FIELD.length);
+    writeFieldConditions(state({ seconds: 180, wind: { x: 0, z: 1, strength: 1 }, windPhase: 1234 }), values);
+    expect(values[14]).toBe(1234);
+    writeFieldConditions(state({ seconds: 180, wind: { x: 0, z: 1, strength: 1 }, windPhase: 0 }), values);
+    expect(values[14]).toBe(0);
+  });
+
+  it('integrates weather particle wind travel so a turning front changes velocity, not position', () => {
+    const p = createWeatherParticles('rain', 'lite');
+    try {
+      const mat = p.points.material as THREE.ShaderMaterial;
+      const travel = () => mat.uniforms.uWindTravel.value as THREE.Vector2;
+      const camera = new THREE.Vector3(), light = new THREE.Color(1, 1, 1);
+      p.update(camera, { x: 1, z: 0, strength: 1 }, 0, light);
+      expect(travel().toArray()).toEqual([0, 0]);
+      p.update(camera, { x: 1, z: 0, strength: 1 }, 10, light);
+      expect(travel().x).toBeCloseTo(110, 5); // (2 + 9 * 1) m/s for 10 s
+      const beforeTurn = travel().clone();
+      p.update(camera, { x: 0, z: 1, strength: 1 }, 10 + 1 / 60, light);
+      expect(travel().x).toBeCloseTo(beforeTurn.x, 5);
+      expect(travel().y).toBeCloseTo(11 / 60, 5);
+      const settled = travel().clone();
+      p.update(camera, { x: 0, z: 1, strength: 1 }, 10 + 1 / 60, light);
+      expect(travel().toArray()).toEqual(settled.toArray());
+      p.update(camera, { x: 0, z: 1, strength: 1 }, 0, light);
+      expect(travel().toArray()).toEqual([0, 0]);
+    } finally { p.dispose(); }
+  });
+
   it('caps the near weather to one small draw on either tier', () => {
     for (const quality of ['high', 'lite'] as const) for (const condition of CONDITIONS) {
       const p = createWeatherParticles(condition, quality);
@@ -129,6 +159,23 @@ describe('the day on the ground', () => {
         expect(p.kind).toBe(condition === 'rain' ? 'rain' : condition === 'snow' ? 'snow' : 'chaff');
       } finally { p.dispose(); }
     }
+  });
+
+  it('draws dry-day chaff as tapered tumbling flecks while preserving rain and snow sprites', () => {
+    const chaff = createWeatherParticles('mild', 'lite');
+    const rain = createWeatherParticles('rain', 'lite');
+    const snow = createWeatherParticles('snow', 'lite');
+    try {
+      const cf = (chaff.points.material as THREE.ShaderMaterial).fragmentShader;
+      const cv = (chaff.points.material as THREE.ShaderMaterial).vertexShader;
+      expect(cf).toContain('vSpin');
+      expect(cf).toContain('pow(taper, .72)');
+      expect(cf).not.toContain('abs(q.y + q.x');
+      expect(cv).toContain('uWindTravel');
+      expect(cv).toContain('flutter');
+      expect((rain.points.material as THREE.ShaderMaterial).fragmentShader).toContain('a fine streak');
+      expect((snow.points.material as THREE.ShaderMaterial).fragmentShader).toContain('a flake');
+    } finally { chaff.dispose(); rain.dispose(); snow.dispose(); }
   });
 
   it('keeps the birds\' own colours on any day', () => {

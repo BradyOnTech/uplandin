@@ -105,7 +105,9 @@ describe('authored Chukar geometry', () => {
     const a = new THREE.Vector3(), b = new THREE.Vector3();
     for (const mesh of [body, wingLMesh, wingRMesh]) {
       const p = mesh.geometry.getAttribute('position');
-      expect(mesh.morphTargetInfluences).toEqual([1]);
+      expect(mesh.morphTargetDictionary).toBeDefined();
+      expect(mesh.morphTargetInfluences![mesh.morphTargetDictionary!['carried-rest']]).toBe(1);
+      expect(mesh.morphTargetInfluences![0]).toBe(0);
       for (let i = 0; i < p.count; i++) {
         a.fromBufferAttribute(p, i); mesh.getVertexPosition(i, b);
         expect(b.toArray().every(Number.isFinite)).toBe(true);

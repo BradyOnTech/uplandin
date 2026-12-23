@@ -9,7 +9,7 @@ export const BLAZE_ORANGE = 0xff5a1c;
 const COLLAR_WIDTH_M = 0.024;
 const COLLAR_THICKNESS_M = 0.0045;
 /** Clearance over the coat so the band never sinks into the neck. */
-const COLLAR_GAP_M = 0.0025;
+const COLLAR_GAP_M = 0.001;
 const COLLAR_SEGMENTS = 20;
 
 /**

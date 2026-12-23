@@ -1,0 +1,139 @@
+/* Optional featured hunt card: entry, field menu lock, and field-journal stamp.
+   Scoped to .sh-* so ordinary menus, reports and the live HUD keep their styles. */
+
+/* Preparation rail entry: one quiet card, one native link. */
+#prep-featured-slot { min-width:0; }
+.sh-entry {
+  display: grid; gap: 6px; width: 100%; min-width: 0; padding: 13px 14px 12px;
+  color: var(--cream, #f3edda); text-decoration: none; border-radius: 14px;
+  background: linear-gradient(148deg, #304b3c 0%, #233b30 72%, #1d3229 100%);
+  box-shadow: 0 2px 4px #0002, 0 12px 30px #0002, inset 3px 0 #c8a76d, inset 0 0 0 1px #ffffff12;
+  transition: background-color .15s, box-shadow .15s, scale .15s;
+}
+.sh-entry:hover { box-shadow: 0 2px 5px #0003, 0 14px 34px #0003, inset 3px 0 #e0bf85, inset 0 0 0 1px #dfbf7e55; }
+.sh-entry:active { scale: .992; }
+.sh-entry:focus-visible { outline: 3px solid var(--gold, #dfbf7e); outline-offset: 3px; }
+.sh-entry-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.sh-entry-kicker { color: var(--menu-ochre, #dfbf7e); font-size: 10px; font-weight: 700; letter-spacing: .15em; line-height: 1.4; text-transform: uppercase; }
+.sh-entry-mark { flex: none; padding: 2px 6px; border: 1px solid #ffffff2b; border-radius: 99px; color: #d2dacb; font-size: 9.5px; font-weight: 650; letter-spacing: .06em; line-height: 1.35; white-space: nowrap; }
+.sh-entry-mark.is-clean { border-color: #dfbf7e; background: var(--menu-ochre, #dfbf7e); color: #26392c; font-weight: 750; }
+.sh-entry-title { color: #f7f1e1; font: 400 24px/1.08 var(--menu-serif, Georgia, serif); letter-spacing: -.025em; text-wrap: balance; }
+.sh-entry-where { color: #d8c59d; font-size: 11.5px; line-height: 1.35; }
+.sh-entry-objective { color: #cfd8c7; font-size: 12px; line-height: 1.42; text-wrap: pretty; }
+.sh-entry-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 2px 0 0; padding: 7px 0 0; border-top: 1px solid #ffffff17; }
+.sh-entry-facts > div { display: grid; gap: 1px; min-width: 0; }
+.sh-entry-facts dt { color: #b9c5b2; font-size: 9px; font-weight: 700; letter-spacing: .12em; line-height: 1.35; text-transform: uppercase; }
+.sh-entry-facts dd { margin: 0; color: #f0ecdf; font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.sh-entry-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 6px 10px; flex-wrap: wrap; }
+.sh-entry-stampcopy { color: #d9c69f; font: italic 400 11px/1.35 var(--menu-serif, Georgia, serif); }
+.sh-entry-go { margin-left: auto; color: #f4e8cf; font-size: 11.5px; font-weight: 650; line-height: 1.35; white-space: nowrap; }
+
+@media (max-width: 420px) {
+  .sh-entry { padding: 11px 12px; gap: 5px; }
+  .sh-entry-title { font-size: 22px; }
+  .sh-entry-objective { font-size: 11.5px; }
+  .sh-entry-where { font-size: 11px; }
+}
+/* Short wide rails: when the featured entry is present, give it back a
+   little room without hiding the step details. The entry's own compaction
+   lives beside the prep rail rules in preparation.css. */
+@media (min-width: 900px) and (max-height: 820px) {
+  .prep-rail:has(#prep-featured-slot:not([hidden])) .step-button { padding-block: 10px; }
+}
+/* Short/phone compaction of the entry lives in preparation.css beside the
+   prep rail rules (#prep-featured-slot) so it stays in step with that rail. */
+
+/* Field menu card strip (expanded arrival / pause) and fixed-setup notes. */
+.sh-field-card {
+  grid-column: 1 / -1; display: grid; gap: 7px; min-width: 0; margin-top: 12px; padding: 12px 14px;
+  border-radius: 10px; background: #e8e0cd; box-shadow: inset 3px 0 #a07c45, inset 0 0 0 1px #a1906c30;
+}
+.sh-field-kicker { margin: 0; color: #7b5d31; font-size: 10px; font-weight: 700; letter-spacing: .15em; line-height: 1.4; text-transform: uppercase; }
+.sh-field-objective { margin: 0; color: #35402f; font: 400 16px/1.38 var(--menu-serif, Georgia, serif); text-wrap: pretty; }
+.sh-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px 14px; margin: 0; }
+.sh-facts > div { display: grid; gap: 1px; min-width: 0; }
+.sh-facts dt { color: #7b623c; font-size: 9px; font-weight: 700; letter-spacing: .13em; line-height: 1.4; text-transform: uppercase; }
+.sh-facts dd { margin: 0; color: #3f4937; font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
+/* Featured entry facts sit on the dark gradient card, not the light paper
+   card. Keep their own two-column rhythm and bright type after the shared
+   paper-card .sh-facts rules above. */
+.sh-entry .sh-entry-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; margin: 2px 0 0; padding: 7px 0 0; border-top: 1px solid #ffffff17; }
+.sh-entry .sh-entry-facts > div { display: grid; gap: 1px; min-width: 0; }
+.sh-entry .sh-entry-facts dt { color: #c9d4c3; font-size: 9px; font-weight: 700; letter-spacing: .12em; line-height: 1.35; text-transform: uppercase; }
+.sh-entry .sh-entry-facts dd { margin: 0; color: #f5f1e6; font-size: 11.5px; line-height: 1.3; overflow-wrap: anywhere; }
+.sh-field-stamp { margin: 0; color: #6c6049; font: italic 400 11.5px/1.4 var(--menu-serif, Georgia, serif); }
+.sh-field-stamp.has-stamp { color: #79592d; }
+.sh-lock-note { margin: 6px 0 0; color: #6b5f48; font-size: 11.5px; line-height: 1.45; text-wrap: pretty; }
+.sh-locked-note { margin: 0; padding: 8px 10px; border-radius: 6px; background: #d7c9a866; color: #4e5541; font-size: 11.5px; line-height: 1.45; }
+.assists-panel.sh-locked .assist-segmented { opacity: .72; }
+.assists-panel.sh-locked .assist-chip:disabled, .assists-panel.sh-locked .assist-switch:disabled { cursor: default; }
+.assists-panel.sh-locked .assist-switch:disabled { opacity: .7; }
+
+/* Settlement/print inside the field report: paper card with a clean-limit seal. */
+.sh-result {
+  display: grid; gap: 12px; margin: 0 0 18px; padding: 16px 16px 14px;
+  border-radius: 6px; background: #e8dfcc;
+  box-shadow: inset 3px 0 #9d7b45, inset 0 0 0 1px #a58f652e;
+}
+.sh-result-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.sh-result-copy { min-width: 0; }
+.sh-result-kicker { margin: 0 0 5px; color: #7b5d31; font-size: 10px; font-weight: 700; letter-spacing: .15em; line-height: 1.4; text-transform: uppercase; }
+.sh-result-title { margin: 0; color: #33402c; font: 400 26px/1.12 var(--menu-serif, Georgia, serif); letter-spacing: -.025em; text-wrap: balance; }
+.sh-result-lede { margin: 7px 0 0; color: #515c45; font-size: 12.5px; line-height: 1.5; text-wrap: pretty; }
+.sh-result-counts { margin: 9px 0 0; color: #3d4934; font: 400 16px/1.3 var(--menu-serif, Georgia, serif); }
+.sh-result-breakdown { margin: 3px 0 0; color: #656f57; font-size: 11.5px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+.sh-blemishes { margin: 8px 0 0; padding: 0 0 0 18px; color: #7b5328; font-size: 12px; line-height: 1.5; }
+.sh-blemishes li::marker { color: #a6763d; }
+.sh-seal {
+  flex: none; display: grid; place-content: center; justify-items: center; width: 88px; height: 88px;
+  border: 2px solid #a17b45; border-radius: 50%; color: #775428; text-align: center;
+  box-shadow: inset 0 0 0 3px #e8dfcc, inset 0 0 0 4px #b9955e; transform: rotate(-4deg);
+  font-family: var(--menu-serif, Georgia, serif); line-height: 1;
+}
+.sh-seal .sh-seal-kicker { font-size: 8px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; }
+.sh-seal strong { display: block; margin-top: 2px; font-size: 20px; font-weight: 400; letter-spacing: -.01em; }
+.sh-seal small { margin-top: 5px; font-size: 7.5px; font-style: italic; line-height: 1.15; max-width: 66px; }
+.sh-result-stamp { padding-top: 11px; border-top: 1px solid #a6906338; }
+.sh-stamp-copy { display: grid; gap: 3px; min-width: 0; }
+.sh-stamp-title { margin: 0; color: #3b4632; font: 400 18px/1.2 var(--menu-serif, Georgia, serif); }
+.sh-stamp-line { margin: 0; color: #526047; font-size: 12.5px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.sh-stamp-note { margin: 0; color: #5c674f; font-size: 11.5px; line-height: 1.45; text-wrap: pretty; }
+.sh-stamp-note.is-warning { color: #82552a; }
+.sh-retry { justify-self: start; min-height: 44px; margin-top: 4px; padding: 8px 14px; border-radius: 5px; background: #3e4a35; color: #f3ebd6; font-size: 12px; }
+.sh-retry:hover { background: #4b5a40; }
+.sh-result-foot { display: flex; align-items: baseline; justify-content: space-between; gap: 5px 14px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid #a6906338; }
+.sh-result-existing { margin: 0; color: #6a5739; font: italic 400 12.5px/1.4 var(--menu-serif, Georgia, serif); }
+.sh-result-open { margin: 0; color: #69725c; font-size: 11.5px; line-height: 1.45; }
+
+@media (max-width: 600px) {
+  .sh-field-card { padding: 10px 12px; gap: 6px; }
+  .sh-field-objective { font-size: 15px; }
+  .sh-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; }
+  .sh-result { padding: 13px 13px 12px; gap: 10px; }
+  .sh-result-head { gap: 10px; }
+  .sh-result-title { font-size: 23px; }
+  .sh-seal { width: 76px; height: 76px; }
+  .sh-seal strong { font-size: 17px; }
+  .sh-seal small { max-width: 56px; font-size: 7px; }
+}
+@media (max-height: 550px) and (min-width: 601px) {
+  .sh-field-card { margin-top: 6px; padding: 8px 12px; gap: 5px; }
+  .sh-field-objective { font-size: 14px; line-height: 1.3; }
+  .sh-facts { gap: 4px 12px; }
+  .sh-field-stamp { font-size: 10.5px; }
+  .sh-result { gap: 8px; padding: 11px 13px 10px; margin-bottom: 12px; }
+  .sh-result-title { font-size: 22px; }
+  .sh-result-lede { font-size: 12px; margin-top: 4px; }
+  .sh-result-counts { font-size: 14px; margin-top: 6px; }
+  .sh-seal { width: 70px; height: 70px; }
+  .sh-seal strong { font-size: 16px; }
+  .sh-seal small { display: none; }
+  .sh-result-stamp { padding-top: 8px; }
+  .sh-stamp-title { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) .sh-entry,
+  :root:not([data-reduced-motion="full"]) .sh-entry:active { transition: none; scale: none; }
+}
+:root[data-reduced-motion="reduce"] .sh-entry,
+:root[data-reduced-motion="reduce"] .sh-entry:active { transition: none; scale: none; }

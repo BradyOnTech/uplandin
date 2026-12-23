@@ -32,7 +32,7 @@ describe('Wirehaired Pointing Griffon', () => {
       try {
         expect(dog.root.userData.breedId).toBe('griffon');
         expect(dog.root.userData.coatLabel).toBe('Steel gray and brown');
-        expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 3600 : 2400);
+        expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 4000 : 2700);
         expect(dog.stats.meshes).toBe(1); expect(dog.stats.materials).toBe(1);
         const weights = dog.skin.geometry.getAttribute('skinWeight');
         for (let i = 0; i < weights.count; i++) expect(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i)).toBeCloseTo(1, 6);

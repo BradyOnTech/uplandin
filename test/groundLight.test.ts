@@ -105,14 +105,43 @@ describe('the ground\'s own light', () => {
     const sky = new SkySystem(new LandscapeModel(getArea('sharptail-prairie')));
     try {
       sky.init(ctx);
-      sky.update(ctx);
+      sky.update(ctx, 0);
       const start = [GROUND[8], GROUND[9]];
-      ctx.time = 10; sky.update(ctx);
+      for (let i = 0; i < 600; i++) { ctx.time += 1 / 60; sky.update(ctx, 1 / 60); }
       // The wind blows toward +x (angle 0): the pattern moves that way, so
       // its offset runs the other way; a strong wind moves it 13 m/s.
       expect(GROUND[8] - start[0]).toBeCloseTo(-130, 3);
       expect(GROUND[9] - start[1]).toBeCloseTo(0, 6);
       expect(GROUND[11]).toBeGreaterThan(0);
+    } finally { sky.dispose(ctx); }
+  });
+
+  it('keeps cloud-shadow drift continuous when a front eases the wind angle or strength', () => {
+    const scene = new THREE.Scene();
+    let wind = 0;
+    let windStrength: 'calm' | 'breezy' | 'strong' = 'strong';
+    const hunt = { huntState: () => ({ wind, windStrength }) };
+    const ctx = { scene, camera: new THREE.PerspectiveCamera(), quality: 'lite', timeOfDay: 'noon', time: 0, events: new EventTarget(),
+      renderer: { toneMappingExposure: 1 }, get: (id: string) => { if (id === 'hunt3d') return hunt; throw new Error(id); } } as unknown as Ctx;
+    const sky = new SkySystem(new LandscapeModel(getArea('sharptail-prairie')));
+    try {
+      sky.init(ctx);
+      sky.update(ctx, 0);
+      for (let i = 0; i < 600; i++) { ctx.time += 1 / 60; sky.update(ctx, 1 / 60); }
+      const beforeTurn = [GROUND[8], GROUND[9]];
+      // One frame of a calm crosswind moves only by the new wind's own step,
+      // not by elapsed time multiplied by the new direction.
+      wind = Math.PI / 2; windStrength = 'calm';
+      const dt = 1 / 60, calmSpeed = 3 + 10 * .25;
+      ctx.time += dt; sky.update(ctx, dt);
+      expect(GROUND[8] - beforeTurn[0]).toBeCloseTo(-Math.cos(Math.PI / 2) * calmSpeed * dt, 6);
+      expect(GROUND[9] - beforeTurn[1]).toBeCloseTo(-Math.sin(Math.PI / 2) * calmSpeed * dt, 6);
+      // Paused frames and a time-of-day re-apply leave the drift exactly where it was.
+      const settled = [GROUND[8], GROUND[9]];
+      sky.update(ctx, 0);
+      expect([GROUND[8], GROUND[9]]).toEqual(settled);
+      ctx.events.dispatchEvent(new CustomEvent('tod', { detail: 'evening' }));
+      expect([GROUND[8], GROUND[9]]).toEqual(settled);
     } finally { sky.dispose(ctx); }
   });
 });

@@ -6,6 +6,9 @@ import { weightLabel } from '../game/gunFeel';
 import { SpentHulls } from './spentHulls';
 import { shotgunCycleCues, shotgunReloadCues } from './shotgunActionTiming';
 import './shotgunViewer.css';
+import { bindReducedMotionRoot } from './cameraComfort';
+
+bindReducedMotionRoot();
 
 const descriptions: Record<string, { action: string; copy: string }> = {
   'remington-870': { action: 'PUMP ACTION', copy: 'A ribbed walnut forend travels with the support hand to work the action. A single barrel sits above the magazine tube.' },

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTailFanMorph, addWingRecoveryMorph } from './birdMorphs';
 import { BirdMesh, birdPatcher, birdRings, birdSectionAt, facetAngle, type BirdPoint, type BirdSection } from './birdLoft';
 
 // Greater Prairie-Chicken reference: Cornell Lab,
@@ -90,6 +91,7 @@ export function buildPrairieChickenBody(): THREE.BufferGeometry {
   }
 
   // Short, rounded, dark tail: barely past the coverts, square at the end.
+  const tailStart = mesh.positions.length / 3;
   for (let feather = -3; feather <= 3; feather++) {
     const outer = Math.abs(feather), rootX = feather * .0058, tipX = feather * .0083;
     const tipZ = -.137 + outer * .0026, width = .0072;
@@ -98,7 +100,9 @@ export function buildPrairieChickenBody(): THREE.BufferGeometry {
     mesh.face(points, TAIL, [0, 1, 0]);
     mesh.face(points.map(([x, y, z]) => [x, y - .0015, z] as BirdPoint), outer >= 2 ? BUFF : TAIL, [0, -1, 0]);
   }
-  return mesh.build('prairie-chicken');
+  const geometry = mesh.build('prairie-chicken');
+  addTailFanMorph(geometry, { firstVertex: tailStart, rootZ: -.090, spread: .38 });
+  return geometry;
 }
 
 /** The sharptail's broad rounded wing and span (.186 at the shared pivot):
@@ -130,7 +134,9 @@ export function buildPrairieChickenWing(side: -1 | 1): THREE.BufferGeometry {
     mesh.face(points, feather % 2 ? PRIMARY : SPOT, [0, 1, 0]);
     mesh.face(points.map(([px, py, pz]) => [px, py - .0015, pz] as BirdPoint), UNDERWING, [0, -1, 0]);
   }
-  return mesh.build('prairie-chicken');
+  const wing = mesh.build('prairie-chicken');
+  addWingRecoveryMorph(wing, side, { hinge: .080, full: .165, fold: .92, lift: .14 });
+  return wing;
 }
 
 export function posePrairieChickenFoldedWings(left: THREE.Group, right: THREE.Group): void {

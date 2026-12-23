@@ -6,6 +6,7 @@ import { dateLabel } from '../game/season';
 import { seasonsHunted, type KennelDog } from '../game/career';
 import { dogReport, handlerNotes } from '../game/dogReport';
 import { bagLines, limitedOut, limitsApply } from '../game/bagLimits';
+import { buildFieldStory, fieldStoryText } from '../game/fieldStory';
 
 /** The day's bag against its limits: "2 of 3 roosters · 1 of 5 partridge". */
 function bagRow(hunt: HuntState): { label: string; value: string } | null {
@@ -18,14 +19,22 @@ function bagRow(hunt: HuntState): { label: string; value: string } | null {
 }
 
 /** Observed field outcomes only; hidden stocking is not a completion target. */
-export function fieldNotes(hunt: HuntState, dogCount: number, seconds: number) {
+export function fieldNotes(
+  hunt: HuntState,
+  dogCount: number,
+  seconds: number,
+  dogNames: readonly string[] = [],
+  career: CareerHuntResult | null = null,
+) {
   const retrieved = hunt.birds.filter(bird => bird.state === 'retrieved').length;
   const points = hunt.dogWork.slice(0, dogCount).reduce((sum, work) => sum + work.pointFlushes, 0);
   const minutes = Math.max(0, Math.floor(seconds / 60));
   const duration = minutes < 1 ? '<1 min' : `${minutes} min`;
   const over = hunt.overLimit ?? 0, bag = bagRow(hunt);
+  const story = buildFieldStory(hunt, { dogNames: dogNames.slice(0, dogCount), seconds, career });
   return {
     retrieved,
+    story,
     rows: [
       ...(bag ? [bag] : []),
       { label: 'Point flushes', value: String(points) },
@@ -160,7 +169,7 @@ export function renderDogReports(container: HTMLElement, hunt: HuntState, names:
 }
 
 export function renderFieldNotes(container: HTMLElement, hunt: HuntState, dogCount: number, seconds: number, property: string, entry: string, career: CareerHuntResult | null = null, dogNames: readonly string[] = []): void {
-  const notes = fieldNotes(hunt, dogCount, seconds);
+  const notes = fieldNotes(hunt, dogCount, seconds, dogNames, career);
   const location = document.createElement('p'); location.className = 'field-notes-location';
   location.textContent = `${property} · ${entry}`;
   const bag = document.createElement('div'); bag.className = 'field-notes-bag';
@@ -178,6 +187,11 @@ export function renderFieldNotes(container: HTMLElement, hunt: HuntState, dogCou
   container.replaceChildren(location, bag, rows);
   // How the dog worked comes before the closing line and career progress.
   if (dogNames.length) renderDogReports(container, hunt, dogNames.slice(0, dogCount));
+  const storyText = [fieldStoryText(notes.story), notes.story.next].filter(Boolean).join(' ');
+  if (storyText) {
+    const story = document.createElement('p'); story.className = 'field-notes-story'; story.textContent = storyText;
+    container.append(story);
+  }
   container.append(note);
   if (career) renderCareerFieldNotes(container, career);
 }

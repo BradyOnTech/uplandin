@@ -32,5 +32,10 @@
   .assist-row .assist-segmented { flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .assist-chip, .assist-switch-track, .assist-switch-track::after { transition:none; }
+  :root:not([data-reduced-motion="full"]) .assist-chip,
+  :root:not([data-reduced-motion="full"]) .assist-switch-track,
+  :root:not([data-reduced-motion="full"]) .assist-switch-track::after { transition:none; }
 }
+:root[data-reduced-motion="reduce"] .assist-chip,
+:root[data-reduced-motion="reduce"] .assist-switch-track,
+:root[data-reduced-motion="reduce"] .assist-switch-track::after { transition:none; }

@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import { afterEach, expect, it, vi } from 'vitest';
 import { FieldAudioSystem } from '../src/three/subsystems/fieldAudio';
-import { playBirdCall, playBirdFlock, playDogBreath, playDogCollar, playDogMovement, playHullDrop, prepareBirdSounds, prepareDogSounds,
+import { dogHandoffGain } from '../src/three/dogCollarAudio';
+import { playBirdCall, playBirdFlock, playDogBreath, playDogCollar, playDogMovement, playHandoff, playHullDrop, prepareBirdSounds, prepareDogSounds,
   startFieldAmbience } from '../src/audio';
-import { GROUND_BIRDS } from '../src/three/sound/fieldBirds';
+import { GROUND_BIRDS, groundBirdWait } from '../src/three/sound/fieldBirds';
 import { getArea } from '../src/game/areas';
+import { mulberry32 } from '../src/game/math';
 import type { Ctx } from '../src/three/engine';
 import { Hunt3DSystem } from '../src/three/subsystems/hunt3d';
 import { LandscapeModel } from '../src/game/landscape';
 import { parseDropPointId, resolveThreeHuntArea } from '../src/game/gameplayMode';
 vi.mock('../src/audio', () => ({ playDogCollar: vi.fn(), playDogMovement: vi.fn(), playWhistle: vi.fn(), startFieldAmbience: vi.fn(() => null),
   setFieldTension: vi.fn(), playHeartbeat: vi.fn(), playHullDrop: vi.fn(), playBirdCall: vi.fn(), playBirdFlock: vi.fn(), prepareBirdSounds: vi.fn(),
-  playDogBreath: vi.fn(), prepareDogSounds: vi.fn(), prepareStepSounds: vi.fn(), playFarSound: vi.fn(), prepareFarSounds: vi.fn() }));
+  playDogBreath: vi.fn(), prepareDogSounds: vi.fn(), prepareStepSounds: vi.fn(), playFarSound: vi.fn(), prepareFarSounds: vi.fn(), playHandoff: vi.fn() }));
 afterEach(() => { vi.unstubAllGlobals(); vi.resetAllMocks(); });
 it('locates nearby moving paws, with no stationary, distant, paused, or teleport cues', () => {
   vi.stubGlobal('location', { search: '' });
@@ -22,8 +24,8 @@ it('locates nearby moving paws, with no stationary, distant, paused, or teleport
   const ctx = { camera: new THREE.PerspectiveCamera(), events: new EventTarget(), time: 0, paused: false, get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
   const audio = new FieldAudioSystem(); audio.init(ctx); audio.update(ctx);
   dog.x += 1; audio.update(ctx);
-  expect(playDogMovement).toHaveBeenLastCalledWith(true, expect.any(Number), 1);
-  const volume = vi.mocked(playDogMovement).mock.calls[0][1];
+  expect(playDogMovement).toHaveBeenLastCalledWith('cover', 'trot', expect.any(Number), 1);
+  const volume = vi.mocked(playDogMovement).mock.calls[0][2];
   for (let n = 0; n < 20; n++) audio.update(ctx);
   expect(playDogMovement).toHaveBeenCalledTimes(1);
   dog.gait = 'still'; dog.x += 1; audio.update(ctx);
@@ -33,8 +35,54 @@ it('locates nearby moving paws, with no stationary, distant, paused, or teleport
   ctx.paused = false; dog.x = 25; audio.update(ctx); dog.x++; audio.update(ctx);
   expect(playDogMovement).toHaveBeenCalledTimes(1);
   dog.x = -7; audio.update(ctx); dog.x--; audio.update(ctx);
-  expect(playDogMovement).toHaveBeenLastCalledWith(true, expect.any(Number), -1);
-  expect(vi.mocked(playDogMovement).mock.calls[1][1]).toBeLessThan(volume);
+  expect(playDogMovement).toHaveBeenLastCalledWith('cover', 'trot', expect.any(Number), -1);
+  expect(vi.mocked(playDogMovement).mock.calls[1][2]).toBeLessThan(volume);
+  audio.dispose();
+});
+
+it('forwards the live hunt wind strength each frame so the existing ambience smooths a passing change', () => {
+  vi.stubGlobal('location', { search: '' });
+  const state = { windStrength: 'calm' as 'calm' | 'breezy' | 'strong', wind: 0 };
+  const bed = { setWind: vi.fn(), setConditions: vi.fn(), setHour: vi.fn(), setTension: vi.fn(), setPaused: vi.fn(), stop: vi.fn() };
+  vi.mocked(startFieldAmbience).mockReturnValue(bed);
+  const hunt = { huntState: () => ({ ...state, birds: [] }), dogPointRevision: () => 0, trackingGearTier: () => 0, dogCount: () => 0 };
+  const ctx = { camera: new THREE.PerspectiveCamera(), events: new EventTarget(), time: 0, timeOfDay: 'morning', paused: false,
+    get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
+  const audio = new FieldAudioSystem('quail-fields'); audio.init(ctx); audio.update(ctx, .016);
+  expect(bed.setWind).toHaveBeenLastCalledWith('calm');
+  state.windStrength = 'strong'; state.wind = 1.2; audio.update(ctx, .016);
+  expect(bed.setWind).toHaveBeenLastCalledWith('strong');
+  state.windStrength = 'breezy'; audio.update(ctx, .016);
+  expect(bed.setWind).toHaveBeenLastCalledWith('breezy');
+  audio.dispose();
+  expect(bed.stop).toHaveBeenCalledOnce();
+});
+
+it('reads the ground and gait under moving paws, with a stride per gait and no cue on still ground', () => {
+  vi.stubGlobal('location', { search: '' });
+  const dog = { x: 3, z: 0, gait: 'trot' as 'trot' | 'run' | 'track' | 'still' };
+  const ground = { rockiness: 0, vegetation: .7, moisture: 0 };
+  const hunt = { huntState: () => ({ birds: [] }), dogPointRevision: () => 0, trackingGearTier: () => 0, dogCount: () => 1, dog: () => dog,
+    dogWorld: (out: { x: number; z: number }) => Object.assign(out, { x: dog.x, z: dog.z }),
+    coverPatches: () => [], surfaceAtWorld: (_x: number, _z: number, out: typeof ground) => Object.assign(out, ground) };
+  const ctx = { camera: new THREE.PerspectiveCamera(), events: new EventTarget(), time: 0, paused: false, get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
+  const audio = new FieldAudioSystem('quail-fields'); audio.init(ctx); audio.update(ctx);
+  // Open grass: a trot emits at its .8 m stride, with the grass phrase.
+  dog.x += .81; audio.update(ctx);
+  expect(playDogMovement).toHaveBeenLastCalledWith('grass', 'trot', expect.any(Number), 1);
+  vi.mocked(playDogMovement).mockClear();
+  // Rock changes both surface and stride; .92 m is short of a run's 1.04 m pair.
+  Object.assign(ground, { rockiness: .8, vegetation: .1, moisture: 0 }); dog.gait = 'run'; dog.x += .91; audio.update(ctx);
+  expect(playDogMovement).not.toHaveBeenCalled();
+  dog.x += .15; audio.update(ctx);
+  expect(playDogMovement).toHaveBeenLastCalledWith('rock', 'run', expect.any(Number), 1);
+  vi.mocked(playDogMovement).mockClear();
+  // Wet ground and an eager creeping track: shorter .52 m stride and wet phrase.
+  Object.assign(ground, { rockiness: 0, vegetation: .4, moisture: .9 }); dog.gait = 'track'; dog.x += .53; audio.update(ctx);
+  expect(playDogMovement).toHaveBeenLastCalledWith('wet', 'track', expect.any(Number), 1);
+  vi.mocked(playDogMovement).mockClear();
+  dog.gait = 'still'; dog.x += 2; audio.update(ctx);
+  expect(playDogMovement).not.toHaveBeenCalled();
   audio.dispose();
 });
 
@@ -130,6 +178,37 @@ it("gives each ground its own birds for the hour, never the quarry, and suppress
     // First light is busy; midday is not.
     expect(heard('noon', area).length, area).toBeLessThan(dawn.length * .6);
   }
+});
+
+it('uses the real hunt month for the very first ground-bird wait, not an October default', () => {
+  vi.stubGlobal('location', { search: '' });
+  const area = 'sharptail-prairie', hour = 'dawn' as const;
+  // FieldAudioSystem seeds its ground-bird stream from the area id; CoveyCalls
+  // consumes one draw before init asks groundBirdWait for the opening interval.
+  let seed = 0x7f4a7c15;
+  for (const char of area) seed = Math.imul(seed ^ char.charCodeAt(0), 0x01000193) >>> 0;
+  const opening = (month: 'January' | 'October') => {
+    const random = mulberry32(seed); random();
+    return groundBirdWait(area, hour, random, month) * .5;
+  };
+  const january = opening('January'), october = opening('October');
+  expect(january).toBeGreaterThan(october * 1.4);
+  const hunt = { huntState: () => ({ birds: [] }), month: () => 'January' as const, condition: () => 'mild' as const,
+    dogPointRevision: () => 0, trackingGearTier: () => 0, dogCount: () => 0 };
+  const ctx = { camera: new THREE.PerspectiveCamera(), events: new EventTarget(), time: 0, timeOfDay: hour, paused: false,
+    get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
+  const field = new FieldAudioSystem(area); field.init(ctx);
+  expect((field as unknown as { nextBird: number }).nextBird).toBeCloseTo(january, 9);
+  vi.mocked(playBirdCall).mockClear(); vi.mocked(playBirdFlock).mockClear();
+  // Between the old October opening and the real January opening, nothing calls.
+  ctx.time = october + .5; field.update(ctx, .016);
+  expect(vi.mocked(playBirdCall).mock.calls.length + vi.mocked(playBirdFlock).mock.calls.length).toBe(0);
+  // At the real January opening exactly one ground bird is heard, and the next wait starts from there.
+  ctx.time = january + .01; field.update(ctx, .016);
+  expect(vi.mocked(playBirdCall).mock.calls.length + vi.mocked(playBirdFlock).mock.calls.length).toBe(1);
+  field.update(ctx, .016);
+  expect(vi.mocked(playBirdCall).mock.calls.length + vi.mocked(playBirdFlock).mock.calls.length).toBe(1);
+  field.dispose();
 });
 
 it('hears the quarry only from real birds: a scattered covey gathering, an unfound covey at first light', () => {
@@ -304,4 +383,133 @@ it.each([false, true])('hears a real simulation point and flush between renders 
   ctx.events.dispatchEvent(new CustomEvent('pause', { detail: true })); expect(stop).toHaveBeenCalledOnce();
   field.dispose();
   hunt.init(ctx); expect(hunt.dogPointRevision()).toBe(0);
+});
+
+function handoffStage(dogCount = 1) {
+  vi.stubGlobal('location', { search: '' });
+  const camera = new THREE.PerspectiveCamera(); camera.position.set(0, 1.6, 0); camera.updateMatrixWorld();
+  const birds: { id: number; state: string; pos: { x: number; y: number } }[] = Array.from({ length: dogCount }, (_, i) => ({ id: 11 + i, state: 'carried', pos: { x: i, y: 0 } }));
+  const dogs: { x: number; z: number; state: string; gait: string; carryingBirdId: number | null; scentStage: string }[] =
+    Array.from({ length: dogCount }, (_, i) => ({ x: 3 + i * 2, z: 2, state: 'retrieving', gait: 'still',
+      carryingBirdId: 11 + i, scentStage: 'none' }));
+  const hunt = {
+    huntState: () => ({ birds, windStrength: 'calm', hunterPos: { x: 0, y: 0 }, dogsPos: [] }),
+    dogPointRevision: () => 0, trackingGearTier: () => 0, dogCount: () => dogs.length,
+    dog: (slot: number) => dogs[slot],
+    dogWorld: (out: { x: number; z: number }, slot: number) => Object.assign(out, { x: dogs[slot].x, z: dogs[slot].z }),
+    coverPatches: () => [],
+  };
+  const ctx = { camera, events: new EventTarget(), time: 0, timeOfDay: 'morning', paused: false,
+    get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
+  return { birds, dogs, hunt, ctx };
+}
+
+it('plays one handoff cue at the take, never on first sight or a carry that ends without a retrieved bird', () => {
+  const { birds, dogs, ctx } = handoffStage();
+  const field = new FieldAudioSystem('quail-fields'); field.init(ctx);
+  field.update(ctx, .016); // first sight of an already-carrying dog: no cue
+  expect(playHandoff).not.toHaveBeenCalled();
+  dogs[0].carryingBirdId = null; dogs[0].state = 'quartering'; dogs[0].gait = 'trot'; birds[0].state = 'retrieved';
+  field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1);
+  expect(vi.mocked(playHandoff).mock.calls[0][0]).toBeCloseTo(dogHandoffGain(Math.hypot(3, 2, 1.6 - .55)), 5);
+  expect(vi.mocked(playHandoff).mock.calls[0][1]).toEqual({ x: 3, y: -1.05, z: 2 });
+  expect(vi.mocked(playHandoff).mock.calls[0][2]).toBe(0);
+  field.update(ctx, .016); field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1);
+  field.dispose();
+
+  // Loaded/replayed state (bird already retrieved on first sight) is silent.
+  vi.mocked(playHandoff).mockClear();
+  const reloaded = handoffStage(); reloaded.birds[0].state = 'retrieved'; reloaded.dogs[0].carryingBirdId = null; reloaded.dogs[0].state = 'quartering';
+  const again = new FieldAudioSystem('quail-fields'); again.init(reloaded.ctx);
+  again.update(reloaded.ctx, .016); again.update(reloaded.ctx, .016);
+  expect(playHandoff).not.toHaveBeenCalled();
+  again.dispose();
+
+  // A carry ending in an escape/phantom clear is not a take.
+  const lost = handoffStage(); const lostField = new FieldAudioSystem('quail-fields'); lostField.init(lost.ctx);
+  lostField.update(lost.ctx, .016);
+  lost.dogs[0].carryingBirdId = null; lost.dogs[0].state = 'quartering'; lost.birds[0].state = 'escaped';
+  lostField.update(lost.ctx, .016);
+  expect(playHandoff).not.toHaveBeenCalled();
+  lostField.dispose();
+});
+
+it('gives each dog of a brace its own single handoff at the take', () => {
+  const { birds, dogs, ctx } = handoffStage(2);
+  const field = new FieldAudioSystem('quail-fields'); field.init(ctx);
+  field.update(ctx, .016);
+  expect(playHandoff).not.toHaveBeenCalled();
+  for (let slot = 0; slot < 2; slot++) {
+    dogs[slot].carryingBirdId = null; dogs[slot].state = 'quartering'; dogs[slot].gait = 'trot'; birds[slot].state = 'retrieved';
+  }
+  field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(2);
+  expect(vi.mocked(playHandoff).mock.calls.map(call => call[2])).toEqual([0, 1]);
+  expect(vi.mocked(playHandoff).mock.calls[0][0]).not.toBeCloseTo(vi.mocked(playHandoff).mock.calls[1][0], 4);
+  expect(vi.mocked(playHandoff).mock.calls[0][1].x).not.toBeCloseTo(vi.mocked(playHandoff).mock.calls[1][1].x, 4);
+  for (let i = 0; i < 4; i++) field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(2);
+  field.dispose();
+});
+
+it('stops an in-flight handoff on pause and never back-fills a delivery after resume', () => {
+  const { birds, dogs, ctx } = handoffStage();
+  const stop = vi.fn(); vi.mocked(playHandoff).mockReturnValue({ active: true, stop });
+  const field = new FieldAudioSystem('quail-fields'); field.init(ctx);
+  field.update(ctx, .016);
+  dogs[0].carryingBirdId = null; dogs[0].state = 'quartering'; birds[0].state = 'retrieved';
+  field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1); expect(stop).not.toHaveBeenCalled();
+  ctx.events.dispatchEvent(new CustomEvent('pause', { detail: true }));
+  expect(stop).toHaveBeenCalledOnce();
+  // Next active frame sees a retrieved bird after the paused gap: that is resume state, not a new take.
+  dogs[0].state = 'quartering'; birds.push({ id: 12, state: 'retrieved', pos: { x: 0, y: 0 } });
+  ctx.paused = false; field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1);
+  field.dispose();
+});
+
+it('suspends an in-flight handoff when the tab hides and does not back-fill it on return', () => {
+  const doc = Object.assign(new EventTarget(), { hidden: false });
+  vi.stubGlobal('document', doc); vi.stubGlobal('window', new EventTarget());
+  const { birds, dogs, ctx } = handoffStage();
+  const stop = vi.fn(); vi.mocked(playHandoff).mockReturnValue({ active: true, stop });
+  const field = new FieldAudioSystem('quail-fields'); field.init(ctx);
+  field.update(ctx, .016);
+  dogs[0].carryingBirdId = null; dogs[0].state = 'quartering'; birds[0].state = 'retrieved';
+  field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1); expect(stop).not.toHaveBeenCalled();
+  doc.hidden = true; doc.dispatchEvent(new Event('visibilitychange'));
+  expect(stop).toHaveBeenCalledOnce();
+  field.update(ctx, .016); // hidden: no state is consumed
+  birds.push({ id: 12, state: 'retrieved', pos: { x: 0, y: 0 } });
+  doc.hidden = false; doc.dispatchEvent(new Event('visibilitychange'));
+  field.update(ctx, .016);
+  expect(playHandoff).toHaveBeenCalledTimes(1);
+  field.dispose();
+});
+
+it('muffles a working dog’s pant only while it is retrieving with a bird', () => {
+  vi.stubGlobal('location', { search: '' });
+  const dog = { x: 2, z: -3, gait: 'run', state: 'quartering', scentStage: 'none', carryingBirdId: null as number | null };
+  const hunt = { huntState: () => ({ birds: [], windStrength: 'calm' }), dogPointRevision: () => 0, trackingGearTier: () => 0, dogCount: () => 1, dog: () => dog,
+    dogWorld: (out: { x: number; z: number }) => Object.assign(out, { x: dog.x, z: dog.z }), coverPatches: () => [] };
+  const ctx = { camera: new THREE.PerspectiveCamera(), events: new EventTarget(), time: 0, timeOfDay: 'noon', paused: false,
+    get: (id: string) => id === 'terrain' ? { heightAt: () => 0 } : hunt } as unknown as Ctx;
+  ctx.camera.position.set(0, 1.6, 0); ctx.camera.updateMatrixWorld();
+  const field = new FieldAudioSystem('quail-fields'); field.init(ctx);
+  const run = (seconds: number) => { for (let i = 0; i < seconds * 60; i++) { ctx.time += 1 / 60; field.update(ctx, 1 / 60); } };
+  run(10); vi.mocked(playDogBreath).mockClear();
+  dog.state = 'retrieving'; dog.gait = 'trot'; dog.carryingBirdId = 5; run(3);
+  const carrying = vi.mocked(playDogBreath).mock.calls.filter(call => call[0] === 'pant');
+  expect(carrying.length).toBeGreaterThan(0);
+  expect(carrying.every(call => call[3] === true)).toBe(true);
+  vi.mocked(playDogBreath).mockClear();
+  dog.state = 'quartering'; dog.gait = 'trot'; dog.carryingBirdId = null; run(2);
+  const free = vi.mocked(playDogBreath).mock.calls.filter(call => call[0] === 'pant');
+  expect(free.length).toBeGreaterThan(0);
+  expect(free.every(call => call[3] === false)).toBe(true);
+  field.dispose();
 });

@@ -5,6 +5,7 @@ import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
 import { PROPERTY_PX_TO_M, type GroundSample, type LandscapeModel } from '../../game/landscape';
 import { mulberry32 } from '../../game/math';
 import type { Ctx, Subsystem } from '../engine';
+import { lightThroughLeaves } from '../foliageLight';
 import { chukarLandmarkClearance } from './chukarLandmarks';
 import { applyChukarRockWeathering } from './chukarRockMaterial';
 import { chukarPlantGroupAt, chukarTrackSectionAt } from './chukarSurface';
@@ -235,7 +236,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
     for (const geometry of [...stones, gravel, grass, sage, farGrass, farSage]) this.geometries.add(geometry);
     const rockMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x4a4c48, emissiveIntensity: .06 });
     applyChukarRockWeathering(rockMat);
-    const rimMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x4f5560, emissiveIntensity: .07 });
+    const rimMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x4a4c48, emissiveIntensity: .06 });
+    applyChukarRockWeathering(rimMat);
     this.plantDepth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide });
     this.plantDepth.onBeforeCompile = shader => this.plantVertexShader(shader);
     this.plantDepth.customProgramCacheKey = () => 'chukar-hunt-wind-ground-depth-v2';
@@ -249,8 +251,9 @@ export class ChukarEnvironmentSystem implements Subsystem {
         shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
             objectNormal=normalize(mix(objectNormal,vec3(0.,1.,0.),${tilt.toFixed(2)}));`);
         this.plantVertexShader(shader);
+        lightThroughLeaves(shader, .7);
       };
-      material.customProgramCacheKey = () => `chukar-hunt-wind-plant-ground-v5-${tilt}`;
+      material.customProgramCacheKey = () => `chukar-hunt-wind-plant-ground-v6-${tilt}`;
       this.materials.add(material); return material;
     };
     const leafMat = plantMaterial(.55), sageMat = plantMaterial(.5);
@@ -260,6 +263,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
     this.rimrock = new ChukarRimrock(this.landscape, ctx.quality, rimMat);
     this.root.add(this.rimrock.root);
     this.shotSolids.add(this.rimrock.far);
+    for (const mesh of this.rimrock.near) this.shotSolids.add(mesh);
     this.buildTrack(ctx);
     const cattle = chukarCattleTrails(this.landscape, CHUKAR_GROUND_DETAIL[ctx.quality], ctx.quality);
     if (cattle) { this.geometries.add(cattle.geometry); this.materials.add(cattle.material as THREE.Material); this.root.add(cattle); }

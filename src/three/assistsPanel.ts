@@ -1,5 +1,5 @@
 import { DOG_RANGES, type DogRange } from '../game/dogRange';
-import { ASSIST_PRESETS, TRACKING_ASSISTS, matchingPreset, presetAssists, type AssistPreset, type HuntAssists, type TrackingAssist } from '../game/huntAssists';
+import { ASSIST_PRESETS, TRACKING_ASSISTS, effectiveGearTier, matchingPreset, presetAssists, type AssistPreset, type HuntAssists, type TrackingAssist } from '../game/huntAssists';
 import { huntAssists, onHuntAssists, setHuntAssists } from './assistsRuntime';
 import './assists.css';
 
@@ -30,7 +30,7 @@ function segmented<T extends string>(label: string, options: { id: T; label: str
     button.type = 'button'; button.dataset.value = option.id; button.setAttribute('role', 'radio');
     if (option.title) button.title = option.title;
     button.disabled = !!option.disabled;
-    button.addEventListener('click', () => choose(option.id));
+    button.addEventListener('click', () => { if (!option.disabled) choose(option.id); });
     button.addEventListener('keydown', event => {
       const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
       if (!step) return;
@@ -106,19 +106,33 @@ export function createAssistsPanel(options: Options = {}): HTMLElement {
 
   const trackingIds = Object.keys(TRACKING_ASSISTS) as TrackingAssist[];
   const trackingHelp = el('small', 'assist-row-help');
+  // The selected tracking row always names what the hunter actually carries.
+  // A requested higher tier stays in huntAssists() for future unlocks, but it
+  // is never shown as if it were equipped.
+  const carriedTracking = (): TrackingAssist => {
+    const tier = effectiveGearTier(huntAssists(), earned);
+    let carried: TrackingAssist = trackingIds[0];
+    for (const id of trackingIds) if (TRACKING_ASSISTS[id].gearTier <= tier) carried = id;
+    return carried;
+  };
   const tracking = segmented<TrackingAssist>('Dog tracking', trackingIds.map(id => ({
     id, label: TRACKING_ASSISTS[id].label,
     disabled: earned !== null && TRACKING_ASSISTS[id].gearTier > earned,
     title: earned !== null && TRACKING_ASSISTS[id].gearTier > earned ? 'Earned with hunter levels' : TRACKING_ASSISTS[id].description,
-  })), () => huntAssists().tracking, id => change({ tracking: id }));
+  })), carriedTracking, id => {
+    // Clicking the option already carried is not a preference change: keep a
+    // saved higher-tier request intact for when it unlocks.
+    if (id === carriedTracking()) return;
+    change({ tracking: id });
+  });
   row('Dog tracking', tracking.root, trackingHelp);
 
   const map = toggle('Survey map', () => huntAssists().surveyMap, on => change({ surveyMap: on }));
-  row('Survey map', map.root, el('small', 'assist-row-help', 'The property atlas on M.'));
+  row('Survey map', map.root, el('small', 'assist-row-help', 'The property atlas from Survey (or M).'));
   const ring = toggle('Aiming ring', () => huntAssists().aimRing, on => change({ aimRing: on }));
   row('Aiming ring', ring.root, el('small', 'assist-row-help', 'Off: shoot off the bead on the rib.'));
   const hints = toggle('Control hints', () => huntAssists().hints, on => change({ hints: on }));
-  row('Control hints', hints.root, el('small', 'assist-row-help', 'Key reminders and first-hunt tips.'));
+  row('Control hints', hints.root, el('small', 'assist-row-help', 'On-screen reminders and first-hunt tips.'));
 
   const rangeIds = Object.keys(DOG_RANGES) as DogRange[];
   const rangeHelp = el('small', 'assist-row-help');
@@ -131,10 +145,13 @@ export function createAssistsPanel(options: Options = {}): HTMLElement {
     const assists = huntAssists(), preset = matchingPreset(assists);
     presets.sync(); tracking.sync(); map.sync(); ring.sync(); hints.sync(); range.sync();
     note.textContent = preset ? ASSIST_PRESETS[preset].description : 'Custom: your own mix of assists.';
-    const tier = TRACKING_ASSISTS[assists.tracking];
-    trackingHelp.textContent = earned !== null && tier.gearTier > earned
-      ? `${tier.description} Not yet earned: you carry ${TRACKING_ASSISTS[trackingIds.find(id => TRACKING_ASSISTS[id].gearTier === earned) ?? 'bell'].label}.`
-      : tier.description;
+    const requested = TRACKING_ASSISTS[assists.tracking];
+    const carried = TRACKING_ASSISTS[carriedTracking()];
+    const locked = earned !== null && requested.gearTier > earned;
+    if (preset && locked) note.textContent += ` You carry ${carried.label} until ${requested.label} is earned.`;
+    trackingHelp.textContent = locked
+      ? `${requested.description} Not yet earned: you carry ${carried.label}. Your ${requested.label} preference is kept for when you earn it.`
+      : requested.description;
     rangeHelp.textContent = DOG_RANGES[assists.dogRange].description;
   };
   sync();

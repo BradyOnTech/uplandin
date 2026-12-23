@@ -11,6 +11,22 @@ import type { ImpactSurface } from './coverEruption';
 
 /** The fold eases in over this long from the wings' pose at the shot. */
 export const COLLAPSE_MS = 140;
+/** The far wing starts folding this much after the near one: a closing pair, not a single snap. */
+export const WING_FOLD_LAG_MS = 26;
+
+/** How far one wing has folded `ms` after the shot (near wing leads). */
+export function wingFold(ms: number, side: 'left' | 'right'): number {
+  const start = side === 'right' ? WING_FOLD_LAG_MS : 0;
+  const t = Math.max(0, Math.min(1, (ms - start) / (COLLAPSE_MS - WING_FOLD_LAG_MS)));
+  return t * t * (3 - 2 * t);
+}
+
+/** Which way a falling bird rolls, from its bearing across the hunter's eye. */
+export function fallTumbleSide(bird: { x: number; z: number; vxW: number; vzW: number }, eye: { x: number; z: number }): number {
+  const rx = bird.x - eye.x, rz = bird.z - eye.z;
+  const cross = rx * bird.vzW - rz * bird.vxW;
+  return Math.abs(cross) < 1e-5 ? 1 : cross > 0 ? 1 : -1;
+}
 /** A dead bird striking hard ground faster than this bounces once... */
 export const BOUNCE_MIN_MPS = 2.5;
 /** ...keeping this share of its downward speed, at most this much. */
@@ -32,10 +48,10 @@ export function fallWeight(speciesId: string): number {
   return .15;
 }
 
-/** Feathers in a puff smaller than this many pixels vanish on a phone. */
-export const FEATHER_MIN_PX = 3;
+/** Feathers in a puff smaller than this many pixels vanish on a phone or at 720p. */
+export const FEATHER_MIN_PX = 6;
 /** A feather's world size up close, metres. */
-export const FEATHER_SIZE_M = .085;
+export const FEATHER_SIZE_M = .105;
 
 /**
  * The hit's feather puff for a bird `distanceM` off: each feather at least

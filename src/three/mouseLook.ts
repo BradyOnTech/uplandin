@@ -1,3 +1,9 @@
+/** Whether #controls currently shows the operational drag-look notice. */
+export function mouseLookFallbackActive(root: ParentNode | null | undefined): boolean {
+  const fallback = root?.querySelector?.<HTMLElement>('#mouse-look-fallback');
+  return !!fallback && !fallback.hidden;
+}
+
 /** Pointer capture is unavailable in some embedded browsers. Keep a real
  * mouse-input path there instead of silently disabling the player's view. */
 export function bindMouseLook(canvas: HTMLCanvasElement, options: {

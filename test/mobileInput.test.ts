@@ -89,6 +89,19 @@ describe('Two-thumb movement', () => {
   });
 });
 
+it('takes a finger on a touchscreen laptop while the mouse is captured',()=>{
+  const f=fixture();
+  try{
+    Object.assign(document,{pointerLockElement:f.canvas});
+    f.canvas.setPointerCapture.mockImplementation(()=>{throw new DOMException('locked','InvalidStateError');});
+    f.send('pointerdown',1,600,260);
+    expect(f.canvas.setPointerCapture).not.toHaveBeenCalled();
+    const yaw=f.ctx.camera.rotation.y;
+    f.send('pointermove',1,650,260);f.player.update(f.ctx,0);
+    expect(f.ctx.camera.rotation.y).not.toBe(yaw);
+  }finally{f.player.dispose();}
+});
+
 it('applies independent swing sensitivity immediately while the movement finger stays held',()=>{
   const values=new Map<string,string>();
   vi.stubGlobal('localStorage',{getItem:(key:string)=>values.get(key)??null});

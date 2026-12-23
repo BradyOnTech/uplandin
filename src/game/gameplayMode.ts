@@ -35,6 +35,15 @@ import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge, type HuntChall
 import { huntingDoctrine } from './huntDoctrine';
 import { getGun } from './guns';
 import { parseHuntTime } from './timeOfDay';
+import { rollWindFront } from './windFront';
+import {
+  buildSignatureHuntHunt,
+  getSignatureHunt,
+  parseSignatureHuntId,
+  signatureHuntQuery,
+  signatureHuntQuickConfig,
+  type SignatureHuntId,
+} from './signatureHunt';
 
 /** The renderer is a preference, never a separate player/profile. */
 export type GameplayMode = '2d' | '3d';
@@ -72,9 +81,13 @@ export function saveGameplayMode(
 
 export type HuntLaunch =
   | { kind: 'career'; areaId: string }
-  | { kind: 'quick'; method?: 'goshawk' };
+  | { kind: 'quick'; method?: 'goshawk'; card?: SignatureHuntId };
 
 export function build3DHuntHref(launch: HuntLaunch, dropPointId?: string): string {
+  if (launch.kind === 'quick' && launch.card) {
+    const query = signatureHuntQuery(launch.card);
+    if (query) return `./index3d.html?${query}`;
+  }
   const params = new URLSearchParams({ play: launch.kind });
   if (launch.kind === 'career') params.set('area', launch.areaId);
   if (launch.kind === 'quick' && launch.method) params.set('method', launch.method);
@@ -98,12 +111,18 @@ export function build3DPreparationHref(search: string, areaId: string, dropPoint
 }
 
 export function parseDropPointId(search: string): string | undefined {
-  return isFalconryPractice(search) ? FALCONRY_PRACTICE.drop : new URLSearchParams(search).get('drop') ?? undefined;
+  if (isFalconryPractice(search)) return FALCONRY_PRACTICE.drop;
+  const card = getSignatureHunt(parseSignatureHuntId(search));
+  return card ? card.dropPointId : new URLSearchParams(search).get('drop') ?? undefined;
 }
 
 export function parseHuntLaunch(search: string): HuntLaunch | null {
   const params = new URLSearchParams(search);
-  if (params.get('play') === 'quick') return params.get('method') === 'goshawk' ? { kind: 'quick', method: 'goshawk' } : { kind: 'quick' };
+  if (params.get('play') === 'quick') {
+    if (params.get('method') === 'goshawk') return { kind: 'quick', method: 'goshawk' };
+    const card = parseSignatureHuntId(search);
+    return card ? { kind: 'quick', card } : { kind: 'quick' };
+  }
   if (params.get('play') === 'career') {
     const areaId = params.get('area');
     if (areaId) return { kind: 'career', areaId };
@@ -146,8 +165,27 @@ export function resolveThreeHuntProfile(
       kennelDog: dog, quick: career ? null : normalizeQuickConfig({ ...loadQuickConfig(storage), breedId, level, areaId: 'quail-fields', huntingMethod: 'shotgun', breed2Id: mentor?.breedId ?? 'none' }),
       gearTier: 3, brace: mentor };
   }
+  const card = getSignatureHunt(parseSignatureHuntId(search));
+  if (card) {
+    const quick = signatureHuntQuickConfig(card);
+    return {
+      breedId: quick.breedId,
+      level: quick.level,
+      ageMultiplier: 1,
+      kennelDog: null,
+      quick,
+      gearTier: quick.gearTier,
+      brace: null,
+    };
+  }
   if (launch?.kind === 'quick') {
-    const quick = normalizeQuickConfig({ ...loadQuickConfig(storage), ...(launch.method ? { huntingMethod: launch.method } : {}) });
+    const params = new URLSearchParams(search);
+    // One-off shortcut links may name shotgun explicitly without changing the
+    // saved Quick method or property. Ordinary Quick launches keep using saves.
+    const oneOff = params.get('method') === 'shotgun';
+    const huntingMethod = launch.method ?? (oneOff ? 'shotgun' : undefined);
+    const explicitArea = oneOff ? params.get('area') : null;
+    const quick = normalizeQuickConfig({ ...loadQuickConfig(storage), ...(huntingMethod ? { huntingMethod } : {}), ...(explicitArea ? { areaId: explicitArea } : {}) });
     return {
       breedId: quick.breedId,
       level: quick.level,
@@ -232,6 +270,8 @@ export function parseMonthOverride(search: string): Month | null {
 
 export function resolveThreeHuntChallenge(search: string, storage: StorageLike | null = defaultStorage()): HuntChallenge {
   if (isFalconryPractice(search) || parseTraining(search)) return 'balanced';
+  const card = getSignatureHunt(parseSignatureHuntId(search));
+  if (card) return card.challenge;
   if (!huntingDoctrine(resolveThreeHuntArea(search, storage).id).spatialEncounter) return 'balanced';
   const params = new URLSearchParams(search);
   let challenge: HuntChallenge;
@@ -249,7 +289,14 @@ export function resolveThreeHuntArea(
 ): AreaConfig {
   const launch = parseHuntLaunch(search);
   if (parseTraining(search)) return getArea('quail-fields');
-  if (launch?.kind === 'quick') return getArea(launch.method === 'goshawk' ? 'pheasant-coverts' : loadQuickConfig(storage).areaId);
+  const card = getSignatureHunt(parseSignatureHuntId(search));
+  if (card) return getArea(card.areaId);
+  if (launch?.kind === 'quick') {
+    if (launch.method === 'goshawk') return getArea('pheasant-coverts');
+    const params = new URLSearchParams(search);
+    const explicitArea = params.get('method') === 'shotgun' ? params.get('area') : null;
+    return getArea(explicitArea ?? loadQuickConfig(storage).areaId);
+  }
   if (launch?.kind === 'career') return getArea(launch.areaId);
   return getArea(new URLSearchParams(search).get('area') ?? 'quail-fields');
 }
@@ -280,6 +327,7 @@ function createThreeHuntSetupUnchecked(
   storage: StorageLike | null,
 ): ThreeHuntSetup {
   const launch = parseHuntLaunch(search);
+  const capture = new URLSearchParams(search).has('capture');
   const profile = resolveThreeHuntProfile(search, storage);
   const dropPointId = parseDropPointId(search);
   const challenge = resolveThreeHuntChallenge(search, storage);
@@ -295,6 +343,11 @@ function createThreeHuntSetupUnchecked(
     hunt.wind = -Math.PI / 2 + Math.PI; hunt.windStrength = training.wind; hunt.preserve = true;
     if (profile.quick) hunt.quick = profile.quick;
     return { ...profile, launch, area: resolvedArea, hunt, challenge: 'balanced', seed: training.seed, breed: getBreed(profile.breedId), month: monthOverride ?? 'October' };
+  }
+  const card = getSignatureHunt(parseSignatureHuntId(search));
+  if (card) {
+    const hunt = buildSignatureHuntHunt(card);
+    return { ...profile, launch, area: resolvedArea, hunt, challenge: card.challenge, seed: card.seed, breed: getBreed(profile.breedId), month: card.month };
   }
   const isQuail = resolvedArea.id === 'quail-fields';
   const seed = parseHuntSeed(search) ?? Math.floor(rng() * 0x100000000);
@@ -325,6 +378,7 @@ function createThreeHuntSetupUnchecked(
   const placement = { timeOfDay, week, condition: day.condition };
   const challengeOptions = {
     timeOfDay,
+    daySeed: seed,
     stockingMult: tuning.stocking, encounterNerveMult: tuning.nerve, mixedCoveys: true,
     ...(!isQuail ? {
       // Quail keeps its seeded calibration below. Other 3D properties use
@@ -361,6 +415,11 @@ function createThreeHuntSetupUnchecked(
     hunt.quick = quick;
     hunt.huntingMethod = quick.huntingMethod === 'goshawk' ? 'goshawk' : 'shotgun';
     if (isFalconryPractice(search)) stageFalconryPractice(hunt, seed!);
+    else if (launch?.kind === 'quick' && !launch.method && !launch.card && !capture
+      && quick.huntingMethod !== 'goshawk' && quick.wind === 'random') {
+      const front = rollWindFront(seed, hunt.wind, hunt.windStrength);
+      if (front) hunt.windFront = front;
+    }
     return { ...profile, launch, area, hunt, challenge, seed, breed: getBreed(profile.breedId), month };
   }
 
@@ -376,6 +435,10 @@ function createThreeHuntSetupUnchecked(
       educatedMult: educatedNerveMult(career.date.week),
       dropPointId,
     });
+    if (launch?.kind === 'career' && !capture) {
+      const front = rollWindFront(seed, hunt.wind, hunt.windStrength);
+      if (front) hunt.windFront = front;
+    }
     return { ...profile, launch, area, hunt, challenge, seed, breed: getBreed(profile.breedId), month };
   }
 

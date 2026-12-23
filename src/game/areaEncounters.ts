@@ -60,6 +60,7 @@ function candidateFor(
   point: Vec2,
   area: AreaConfig,
   drop: ReturnType<typeof getDropPoint>,
+  trails: readonly AreaTrail[],
   rng: RNG,
   landscape: LandscapeModel,
   surface: GroundSample,
@@ -72,7 +73,7 @@ function candidateFor(
   const forwardY = Math.sin(drop.heading);
   return {
     point,
-    routeDistance: distanceToTrails(point, area.trails),
+    routeDistance: distanceToTrails(point, trails),
     distanceFromDrop: Math.hypot(dx, dy),
     ahead: dx * forwardX + dy * forwardY,
     lateral: Math.abs(dx * forwardY - dy * forwardX),
@@ -120,6 +121,9 @@ export function authoredEncounterAnchors(
   if (area.patches.length === 0 || area.trails.length === 0) return [];
 
   const drop = getDropPoint(area, dropId);
+  // Added walk-in lanes carry placementEntry so established entries keep
+  // the exact route bias and seeded cover order they were calibrated with.
+  const trails = area.trails.filter(trail => !trail.placementEntry || trail.placementEntry === drop.id);
   const landscape = new LandscapeModel(area);
   const surface: GroundSample = {
     height: 0, slope: 0, gradeX: 0, gradeZ: 0, rockiness: 0, vegetation: 0, moisture: 0,
@@ -133,7 +137,7 @@ export function authoredEncounterAnchors(
         x: patch.x + insetX + rng() * Math.max(0, patch.w - insetX * 2),
         y: patch.y + insetY + rng() * Math.max(0, patch.h - insetY * 2),
       };
-      const candidate = candidateFor(point, area, drop, rng, landscape, surface);
+      const candidate = candidateFor(point, area, drop, trails, rng, landscape, surface);
       if (candidate) candidates.push(candidate);
     }
   }
@@ -142,7 +146,7 @@ export function authoredEncounterAnchors(
   // a hand-authored or future mobile-sized property still gets encounters.
   for (const patch of area.patches) {
     const point = { x: patch.x + patch.w / 2, y: patch.y + patch.h / 2 };
-    const candidate = candidateFor(point, area, drop, rng, landscape, surface);
+    const candidate = candidateFor(point, area, drop, trails, rng, landscape, surface);
     if (candidate) candidates.push(candidate);
   }
   if (candidates.length === 0) return [];

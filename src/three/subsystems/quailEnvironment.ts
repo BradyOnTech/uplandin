@@ -378,7 +378,7 @@ export class QuailEnvironmentSystem implements Subsystem {
     const geometry = buildQuailTrackGeometry(this.landscape, this.options.kit ? 'red-plains' : 'field');
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
-    applyQuailSurfaceDetail(mat, this.landscape);
+    applyQuailSurfaceDetail(mat, this.landscape, false, undefined, undefined, true);
     applyQuailTrackGroundLod(mat, ctx.quality);
     const mesh = new THREE.Mesh(geometry, mat); mesh.name = 'Quail connected tracks and junctions'; mesh.receiveShadow = true;
     this.geometries.add(geometry); this.materials.add(mat); this.root.add(mesh);

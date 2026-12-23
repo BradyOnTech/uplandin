@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import type { Ctx, Subsystem } from '../engine';
 import { fieldTimeOfDay, type TimeOfDay } from '../palette';
-import { glareStrength, sunDirection, type Dir3 } from '../sunGlare';
+import { weatherLook } from '../fieldConditions';
+import type { Condition } from '../../game/conditions';
+import { glareStrength, sunDirection, weatherGlareScale, type Dir3 } from '../sunGlare';
 
 /**
  * The low sun's glare as a screen veil: a hot bloom around the sun's screen
@@ -14,6 +16,7 @@ export class SunGlareSystem implements Subsystem {
   private veil: HTMLDivElement | null = null;
   private sun: Dir3 = { x: 0, y: 1, z: 0 };
   private elevation = 90;
+  private weatherScale = 1;
   private current = 0;
   private readonly forward = new THREE.Vector3();
   private readonly screen = new THREE.Vector3();
@@ -29,8 +32,8 @@ export class SunGlareSystem implements Subsystem {
     veil.hidden = true;
     ctx.renderer.domElement.after(veil);
     this.veil = veil;
-    this.apply(ctx.timeOfDay);
-    ctx.events.addEventListener('tod', event => this.apply((event as CustomEvent<TimeOfDay>).detail), { signal: this.abort.signal });
+    this.apply(ctx, ctx.timeOfDay);
+    ctx.events.addEventListener('tod', event => this.apply(ctx, (event as CustomEvent<TimeOfDay>).detail), { signal: this.abort.signal });
   }
 
   /** Current glare, 0–1, for the view the player is looking along. */
@@ -41,7 +44,7 @@ export class SunGlareSystem implements Subsystem {
   update(ctx: Ctx): void {
     if (!this.veil) return;
     ctx.camera.getWorldDirection(this.forward);
-    const glare = glareStrength(this.forward, this.sun, this.elevation);
+    const glare = glareStrength(this.forward, this.sun, this.elevation) * this.weatherScale;
     this.current = glare;
     if (glare < 0.01) {
       this.veil.hidden = true;
@@ -61,8 +64,16 @@ export class SunGlareSystem implements Subsystem {
     this.veil = null;
   }
 
-  private apply(tod: TimeOfDay): void {
+  private apply(ctx: Ctx, tod: TimeOfDay): void {
     const spec = fieldTimeOfDay(this.areaId, tod);
+    // The dome hides the sun under the hunt's deck; the DOM veil and the
+    // gun's into-sun read follow the same day, not the raw palette hour.
+    let condition: Condition = 'mild';
+    try {
+      const hunt = ctx.get('hunt3d') as unknown as { condition?(): Condition };
+      if (typeof hunt?.condition === 'function') condition = hunt.condition();
+    } catch { /* standalone/tool context: clear day */ }
+    this.weatherScale = weatherGlareScale(weatherLook(condition).overcast);
     this.sun = sunDirection(spec.sunElevation, spec.sunAzimuth);
     this.elevation = spec.sunElevation;
     const glow = new THREE.Color(spec.sunGlow);

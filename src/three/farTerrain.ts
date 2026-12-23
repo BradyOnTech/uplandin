@@ -339,24 +339,39 @@ function section(p: Place): Region {
 function canyon(p: Place): Region {
   const seed = p.land.seed * 31 + 17;
   const river: Drain = { azimuth: p.land.lowAzimuths[0] ?? p.rng() * 360 - 180, width: 1, depth: 1, wander: 140, phase: p.rng() * 6.28 };
-  const bench = (v: number, n: number) => { const s = v * n, b = Math.floor(s); return (b + smooth(.8, .97, s - b)) / n; };
   return {
     relief(x, z, e) {
-      const az = Math.atan2(x - p.centre.x, z - p.centre.z);
-      // Rims climb away from the property in benches and short risers.
-      const climb = bench(Math.min(1, e / 3600) * (.85 + .3 * noise(az * 2.5, 0, seed)), 4) * 260;
+      const grow = smooth(150, 2800, e);
+      // Rim country as separate eroded massifs and buttes, not one continuous
+      // wall: ridged noise leaves low passes between the high broken rims.
+      const ridge = 1 - Math.abs(fbm(x / 1250 + 4, z / 1250 - 3, seed ^ 5) * 2 - 1);
+      const mass = Math.pow(ridge, 2.3) * 168;
+      const swell = (fbm(x / 2300, z / 2300, seed ^ 7) - .5) * 38;
+      const spurs = (fbm(x / 640, z / 640, seed ^ 11) - .5) * 30 * smooth(150, 1050, e);
+      const roughness = (noise(x / 260, z / 260, seed ^ 19) - .5) * 16 * grow;
+      const butte = Math.max(0, fbm(x / 870 + 11, z / 870 - 4, seed ^ 13) - .6) * 165 * smooth(500, 2000, e);
+      const upland = 24 + 28 * grow + (mass + swell) * grow + spurs + roughness + butte;
       const { lateral, along } = drainOffset(p, river, x, z);
-      // The gorge: the river's floor, walls stepping up away from it.
-      const gorge = along > 0 ? -70 + bench(Math.min(1, lateral / (500 + e * .35)), 3) * (climb + 90) : climb;
-      return Math.min(climb, gorge) + (fbm(x / 400, z / 400, seed) - .5) * 10;
+      // The gorge opens smoothly down-valley: a gravel floor, broken canyon
+      // walls, and the river's opening kept low through the rim country.
+      const reach = 470 + e * .36;
+      const floor = -74 + (fbm(x / 190, z / 190, seed ^ 7) - .5) * 6;
+      const wallT = Math.min(1, lateral / reach);
+      const rise = smooth(0.04, 1, wallT) ** .82;
+      const broken = (fbm(x / 270, z / 270, seed ^ 17) - .5) * 16 * (wallT * (1 - wallT) * 4);
+      const wall = floor + (upland - floor) * rise + broken;
+      const open = smooth(-170, 520, along);
+      return upland * (1 - open) + wall * open;
     },
     paint(x, z, h, slope, e, out) {
-      out.setHex(0xb2985f);                                    // cheat bleached gold
-      lerpHex(out, 0x837b6b, smooth(.18, .35, slope));         // talus
-      lerpHex(out, 0x564e46, smooth(.45, .8, slope));          // basalt rimrock faces
-      lerpHex(out, 0x7a7e66, fbm(x / 240, z / 240, seed ^ 3) * .35); // sage
-      lerpHex(out, 0x4d5446, smooth(-30, -65, h));             // the gorge floor
-      return out;
+      const broad = fbm(x / 600, z / 600, seed ^ 3), patch = noise(x / 190, z / 190, seed ^ 8);
+      out.setHex(0xb5a071);                                               // sunlit cheat
+      lerpHex(out, 0x94957f, smooth(.24, .74, broad) * .58);              // sage-bunch shelf
+      lerpHex(out, 0xa89a78, smooth(.3, .8, patch) * .2);                 // dusty bench openings
+      lerpHex(out, 0x766f66, smooth(.2, .42, slope) * .7);                // talus
+      lerpHex(out, 0x584f46, smooth(.46, .72, slope) * .85);              // basalt rim faces
+      lerpHex(out, 0x4c5446, smooth(-34, -64, h));                        // gorge floor
+      return out.multiplyScalar(.94 + broad * .1);
     },
     dress() { /* The rims are the landmark. */ },
   };

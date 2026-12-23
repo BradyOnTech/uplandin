@@ -8,6 +8,8 @@
 html,body { margin:0; width:100%; height:100%; overflow:hidden; background:#24372f; }
 [hidden] { display:none !important; }
 canvas { display:block; width:100%; height:100%; touch-action:none; }
+/* The game canvas takes pointer-lock focus during play; it is not a control. */
+#game3d:focus,#game3d:focus-visible { outline:none; }
 body { overscroll-behavior:none; }
 button,select,a,input { -webkit-tap-highlight-color:transparent; }
 button,select { color:inherit; font:inherit; }
@@ -55,7 +57,10 @@ body.touch-controls-active .field-mark { order:0; flex-basis:auto; }
 .field-compass-distance { min-width:4.5ch; text-align:right; color:#e5e6d2; font-weight:600; letter-spacing:.015em; }
 #field-guidance { margin-top:9px; max-width:100%; color:#d6ddc7b3; font-size:13px; line-height:1.4; text-wrap:pretty; }
 #field-guidance:empty { display:none; }
-@media (prefers-reduced-motion:reduce) { #dog-locator { transition:none; } }
+@media (prefers-reduced-motion:reduce) {
+  :root:not([data-reduced-motion="full"]) #dog-locator { transition:none; }
+}
+:root[data-reduced-motion="reduce"] #dog-locator { transition:none; }
 #pause-hunt { position:fixed; top:max(22px,env(safe-area-inset-top)); right:max(26px,env(safe-area-inset-right)); z-index:3; font-size:12px; }
 #pause-hunt kbd { margin-left:12px; }
 #field-map-toggle { position:fixed; top:max(78px,calc(env(safe-area-inset-top) + 56px)); right:max(26px,env(safe-area-inset-right)); z-index:3; font-size:12px; background:rgba(28,43,35,.78); }
@@ -82,7 +87,10 @@ select { border:0; border-radius:6px; padding:7px; background:#ffffff12; }
 #hit-marker i:nth-child(4) { transform:rotate(315deg) translateY(-11px); }
 #hit-marker.pop { animation:hit-marker-pop .28s ease-out both; }
 @keyframes hit-marker-pop { from { opacity:1; scale:.7; } 30% { opacity:1; scale:1.08; } to { opacity:0; scale:1; } }
-@media (prefers-reduced-motion: reduce) { #hit-marker.pop { animation:none; } }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) #hit-marker.pop { animation:none; }
+}
+:root[data-reduced-motion="reduce"] #hit-marker.pop { animation:none; }
 #field-overlay { overflow:hidden; position:fixed; z-index:10; inset:0; display:grid; align-items:center; justify-items:start; padding:5vw; background:linear-gradient(90deg,rgba(17,32,26,.91),rgba(17,32,26,.25)); }
 .field-card { width:min(440px,100%); padding:32px; border-radius:20px; background:rgba(26,42,32,.88); box-shadow:0 2px 4px #0001,0 24px 100px #0003,inset 0 1px #fff1; }
 .eyebrow { color:var(--gold); font-size:12px; letter-spacing:.20em; font-weight:650; }
@@ -225,7 +233,10 @@ body.touch-controls-active #field-map-toggle { top:max(64px,calc(env(safe-area-i
 @media (max-width:420px) { #hunt-hud { left:max(10px,env(safe-area-inset-left)); max-width:calc(100vw - 98px); padding:10px 11px; } #field-identity { gap:7px; } .field-property-name { font-size:15px; } .field-property-entry { font-size:10px; letter-spacing:.09em; } #field-heading { font-size:12px; } #hunt-tally { font-size:12px; } #hunt-phase { font-size:12px; letter-spacing:.04em; } #dog-locator { grid-template-columns:22px minmax(0,1fr) auto; gap:6px; padding:7px 6px; font-size:11px; } #dog-direction { width:22px; font-size:23px; } #dog-distance { font-size:12px; } #hunt-beacon { gap:6px; font-size:10px; letter-spacing:.025em; } .field-truck,.field-wind,.field-mark { gap:3px; } #field-guidance { font-size:12px; } }
 @media (max-height:550px) { #hunt-hud { top:max(10px,env(safe-area-inset-top)); padding-block:9px; } #field-identity { padding-bottom:7px; } .field-property-entry { display:none; } .field-property-name { font-size:15px; } #hunt-tally { margin-top:7px; font-size:12px; } #hunt-phase { margin-top:5px; font-size:12px; } #dog-locator { min-height:35px; margin-top:6px; padding-block:5px; } #hunt-beacon { margin-top:6px; } #field-guidance { display:none; } }
 @media (max-height:550px) { #field-overlay { padding:15px 25px; align-items:start; } .field-card { padding:18px 24px; width:440px; } h1 { font-size:32px; margin:10px 0; } .field-divider { margin:12px 0; } #field-description { display:none; } .field-tip { margin:10px 0; } #field-options { margin-bottom:10px; } #enter-field { margin:6px 0 12px; min-height:44px; } }
-@media (prefers-reduced-motion:reduce) { button { transition:none; } }
+@media (prefers-reduced-motion:reduce) {
+  :root:not([data-reduced-motion="full"]) button { transition:none; }
+}
+:root[data-reduced-motion="reduce"] button { transition:none; }
 
 #touch-controls .fire { width:72px; height:72px; touch-action:none; }
 #touch-controls .fire small { display:block; font-size:11px; margin-top:3px; }
@@ -440,3 +451,375 @@ body.falconry-hunt #touch-controls [data-action="whoa"],body.falconry-hunt #touc
 #dog-locator.beeper-only #dog-direction { visibility:hidden; }
 #dog-locator[hidden] { display:none !important; }
 #field-map-toggle.assist-off { display:none !important; }
+
+/* -------------------------------------------------------------------------
+   Live field kit: one quiet instrument, partner line and status strip.
+   Unlayered so it supersedes the old layered panel without touching pause,
+   map, menus, settings or post-hunt report rules.
+   ------------------------------------------------------------------------- */
+#hunt-hud {
+  --field-glass: linear-gradient(180deg, rgba(17, 29, 23, .86), rgba(14, 24, 19, .78));
+  --field-edge: rgba(244, 231, 202, .26);
+  --field-edge-strong: rgba(244, 231, 202, .42);
+  --field-paper: #f7f0e2;
+  --field-brass: #e7bd73;
+  --field-shadow: 0 5px 18px rgba(4, 10, 7, .26), inset 0 1px 0 rgba(255, 248, 231, .11);
+  --kit-left: max(18px, env(safe-area-inset-left));
+  --kit-top: max(16px, env(safe-area-inset-top));
+  --kit-bottom: max(16px, env(safe-area-inset-bottom));
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: block;
+  width: auto;
+  max-width: none;
+  height: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  color: var(--field-paper);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+  text-align: left;
+  text-shadow: none;
+  pointer-events: none;
+}
+#hunt-hud[data-area] { background: none; }
+#hunt-hud[hidden] { display: none !important; }
+.field-kit {
+  position: absolute;
+  top: var(--kit-top);
+  left: var(--kit-left);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+  width: min(320px, calc(100vw - 124px));
+  max-width: 100%;
+}
+.field-instrument,
+#dog-locator,
+.field-partner,
+#field-caption,
+.field-foot {
+  border: 1px solid var(--field-edge);
+  background: var(--field-glass);
+  box-shadow: var(--field-shadow);
+  -webkit-backdrop-filter: blur(10px) saturate(.86);
+  backdrop-filter: blur(10px) saturate(.86);
+  color: var(--field-paper);
+}
+.field-instrument {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 6px 10px 6px 8px;
+  border-radius: 11px;
+  white-space: nowrap;
+}
+.field-dial { flex: none; display: block; width: 26px; height: 26px; overflow: visible; }
+.field-dial-ring { fill: rgba(7, 14, 10, .3); stroke: rgba(245, 233, 208, .38); stroke-width: 1.1; }
+.field-dial-inner { fill: none; stroke: rgba(245, 233, 208, .16); stroke-width: .8; }
+.field-dial-ticks { fill: none; stroke: rgba(245, 233, 208, .66); stroke-width: 1.35; stroke-linecap: round; }
+.field-dial-needle { fill: var(--field-brass); }
+.field-dial-tail { fill: rgba(245, 233, 208, .38); }
+.field-dial-pin { fill: #fbf5e8; stroke: rgba(14, 24, 19, .8); stroke-width: .9; }
+#field-dial-needle { transform-origin: 24px 24px; transition: transform .25s linear; }
+#field-heading {
+  flex: none;
+  display: inline-flex;
+  align-items: baseline;
+  gap: .24em;
+  color: var(--field-paper);
+  font: 400 15px/1 Georgia, "Times New Roman", serif;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+}
+.field-cardinal { color: var(--field-brass); font: 700 10.5px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .09em; }
+.field-degrees { font-variant-numeric: tabular-nums; }
+.field-instrument-rule { flex: none; width: 1px; height: 20px; background: var(--field-edge); }
+.field-wind { display: inline-flex; align-items: center; gap: 5px; min-width: 0; }
+.field-wind-arrow {
+  flex: none; display: block; width: 14px; height: 14px; overflow: visible;
+  fill: none; stroke: var(--field-paper); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round;
+  transform-origin: 50% 50%;
+  transition: transform .2s linear;
+}
+.field-wind-copy {
+  display: inline-flex; align-items: baseline; gap: .45em;
+  font: 700 10px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .1em; text-transform: uppercase; white-space: nowrap;
+}
+.field-wind-label { color: var(--field-brass); }
+#field-wind-strength { color: var(--field-paper); }
+
+#dog-locator {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  min-height: 34px;
+  margin: 0;
+  padding: 6px 10px 6px 8px;
+  border-radius: 10px;
+  color: var(--field-paper);
+  font: 400 13px/1.2 Georgia, "Times New Roman", serif;
+  letter-spacing: .055em;
+  text-transform: none;
+  transition: border-color .2s, box-shadow .2s;
+}
+#dog-locator[hidden] { display: none !important; }
+#dog-direction {
+  display: block; width: 20px; margin: 0;
+  font: 400 20px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-align: center; color: #f3e8cd; transform-origin: 50% 50%;
+}
+#dog-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; letter-spacing: .065em; }
+#dog-distance {
+  min-width: 0; margin: 0; text-align: right;
+  font: 700 10.5px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .08em; color: var(--field-brass); white-space: nowrap;
+}
+#dog-distance:empty { display: none; }
+#dog-locator.on-point {
+  border-color: rgba(231, 189, 115, .5);
+  box-shadow: var(--field-shadow), inset 2px 0 0 var(--field-brass);
+}
+#dog-locator.on-point #dog-status { color: #fbe8bd; }
+#dog-locator.beeper-only { grid-template-columns: minmax(0, 1fr); padding-left: 10px; }
+#dog-locator.beeper-only #dog-direction { display: none; }
+
+.field-partner {
+  display: grid;
+  gap: 0;
+  max-width: 100%;
+  padding: 8px 12px 8px 13px;
+  border-left: 2px solid rgba(231, 189, 115, .78);
+  border-radius: 3px 11px 11px 3px;
+  color: #f8f1e3;
+  font: italic 400 14px/1.4 Georgia, "Times New Roman", serif;
+  letter-spacing: .003em;
+}
+.field-partner:not(:has(#first-hunt-guide:not([hidden]))):not(:has(#field-guidance:not(:empty))) { display: none; }
+#first-hunt-guide, #field-guidance { max-width: 100%; margin: 0; text-wrap: pretty; }
+/* Restore the contextual line on touch, where the retired legend hid it. */
+#field-guidance { display: block; }
+#first-hunt-guide[hidden] { display: none !important; }
+#field-guidance:empty { display: none; }
+#hunt-hud:has(#first-hunt-guide:not([hidden])) #field-guidance { display: none !important; }
+
+#field-caption {
+  max-width: 100%;
+  margin: 0;
+  padding: 6px 10px 7px;
+  border-radius: 9px;
+  font: 600 11.5px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .015em;
+  color: #f8f1e3;
+  text-wrap: pretty;
+}
+#field-caption[hidden] { display: none !important; }
+
+.field-foot {
+  position: fixed;
+  left: var(--kit-left);
+  bottom: var(--kit-bottom);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 124px));
+  padding: 7px 11px 8px;
+  border-radius: 11px;
+}
+#hunt-beacon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  margin: 0;
+  color: #d7dccf;
+  font: 700 9.5px/1.25 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .11em;
+  text-transform: uppercase;
+}
+#hunt-beacon[hidden] { display: none !important; }
+.field-truck, .field-mark { display: inline-flex; align-items: center; gap: 5px; min-width: 0; white-space: nowrap; }
+.field-beacon-label { color: #d7dccf; }
+.field-mark { order: -1; color: var(--field-brass); }
+.field-mark[hidden] { display: none !important; }
+.field-mark .field-beacon-label { color: var(--field-brass); }
+.field-mark .field-compass-arrow, .field-mark .field-compass-distance { color: var(--field-paper); }
+.field-compass-arrow {
+  display: inline-block; flex: none; width: 13px; text-align: center;
+  font: 400 15px/1 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: #e3e6d4; transform-origin: 50% 50%;
+}
+.field-compass-distance { color: var(--field-paper); font-variant-numeric: tabular-nums; }
+.field-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+#hunt-phase {
+  display: block;
+  min-height: 0; margin: 0;
+  color: var(--field-paper);
+  font: 400 13px/1.3 Georgia, "Times New Roman", serif;
+  letter-spacing: .025em;
+}
+#hunt-phase:empty { display: none; }
+#hunt-hud[data-alert="rise"] #hunt-phase { white-space: nowrap; }
+#hunt-tally {
+  margin: 0;
+  color: #e3e2d1;
+  font: 700 9.5px/1.3 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .085em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+#hunt-tally:empty { display: none; }
+
+/* Quiet during a rise, a raised gun or the handoff: keep only the one line
+   that matters, clear of the sight picture and the dog. */
+#hunt-hud[data-alert="rise"] :is(.field-instrument, #dog-locator, .field-partner, #hunt-beacon, #hunt-tally),
+#hunt-hud[data-alert="aim"] :is(.field-instrument, #dog-locator, .field-partner, #hunt-beacon) { display: none !important; }
+#hunt-hud[data-alert="aim"] #hunt-phase { display: none !important; }
+/* Handoff: the dog bringing a bird, then the brief take/admire beat. Clear
+   coaching and the second row, and keep the one status line (or a muted
+   delivery caption) at the top-left, never over the lower-left bird and hand. */
+#hunt-hud:is([data-handoff="true"], [data-delivered="true"]) :is(.field-instrument, #dog-locator, .field-partner, #hunt-beacon, #hunt-tally) { display: none !important; }
+#hunt-hud[data-alert=""]:is([data-handoff="true"], [data-delivered="true"]) .field-foot {
+  position: fixed;
+  top: var(--kit-top);
+  left: var(--kit-left);
+  bottom: auto;
+  width: max-content;
+  max-width: min(360px, calc(100vw - 124px));
+  padding: 7px 11px 8px;
+  gap: 0;
+}
+#hunt-hud[data-alert="aim"]:is([data-handoff="true"], [data-delivered="true"]) .field-foot { display: none !important; }
+#hunt-hud[data-handoff="true"] #field-caption { display: none !important; }
+#hunt-hud[data-delivered="true"]:has(#field-caption:not([hidden])) :is(#hunt-phase, .field-foot) { display: none !important; }
+
+/* Phone layout: the kit flows down the top-left, away from the thumb
+   controls and the lower-left movement guide. */
+body.touch-controls-active #hunt-hud {
+  --kit-left: max(10px, env(safe-area-inset-left));
+  --kit-top: max(10px, env(safe-area-inset-top));
+  --kit-bottom: max(10px, env(safe-area-inset-bottom));
+}
+body.touch-controls-active .field-kit { width: min(300px, calc(100vw - 108px)); gap: 6px; }
+body.touch-controls-active .field-foot {
+  position: static; left: auto; bottom: auto;
+  width: auto; max-width: 100%; padding: 6px 9px 7px;
+}
+body.touch-controls-active .field-instrument { padding: 5px 9px 5px 7px; gap: 7px; }
+body.touch-controls-active #dog-locator { min-height: 30px; padding: 5px 8px 5px 7px; font-size: 12px; }
+body.touch-controls-active .field-partner { padding: 7px 10px 7px 11px; font-size: 13px; }
+body.touch-controls-active #hunt-phase { font-size: 12px; }
+body.touch-controls-active.touch-gun-raised .field-instrument,
+body.touch-controls-active.touch-gun-raised #dog-locator,
+body.touch-controls-active.touch-gun-raised .field-partner,
+body.touch-controls-active.touch-gun-raised #hunt-beacon { display: none !important; }
+
+@media (max-width: 620px) {
+  #hunt-hud {
+    --kit-left: max(10px, env(safe-area-inset-left));
+    --kit-top: max(10px, env(safe-area-inset-top));
+  }
+  .field-kit { width: min(310px, calc(100vw - 112px)); gap: 6px; }
+  .field-instrument { gap: 6px; padding: 5px 8px 5px 7px; }
+  #field-heading { font-size: 14px; }
+  .field-wind-label { display: none; }
+  #dog-locator { gap: 6px; font-size: 12px; }
+  .field-partner { padding: 7px 10px 7px 11px; font-size: 13px; }
+  .field-foot { max-width: calc(100vw - 124px); padding: 6px 9px 7px; }
+  #hunt-tally { font-size: 9px; letter-spacing: .06em; }
+}
+@media (max-width: 380px) {
+  #dog-locator { gap: 5px; padding-right: 7px; }
+  #dog-status { letter-spacing: .035em; }
+}
+
+/* The old constant legend is retired to Pause. #controls now only carries
+   the drag-look fallback hint when pointer lock is unavailable. */
+#controls {
+  display: none;
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left));
+  bottom: calc(max(16px, env(safe-area-inset-bottom)) + 98px);
+  z-index: 2;
+  max-width: min(360px, calc(100vw - 36px));
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #f4ecd9;
+  font-size: 0;
+  line-height: 0;
+  opacity: 1;
+  pointer-events: none;
+  text-shadow: none;
+}
+#controls:has(#mouse-look-fallback:not([hidden])) {
+  display: block;
+  padding: 6px 10px 7px;
+  border: 1px solid var(--field-edge, rgba(244, 231, 202, .26));
+  border-radius: 9px;
+  background: rgba(14, 24, 19, .8);
+  box-shadow: 0 5px 18px rgba(4, 10, 7, .26);
+}
+#controls > :not(#mouse-look-fallback) { display: none !important; }
+#mouse-look-fallback { font: 600 11.5px/1.4 ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .015em; color: #f4ecd9; }
+body.touch-controls-active #controls,
+body.capture #controls { display: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) #field-dial-needle,
+  :root:not([data-reduced-motion="full"]) .field-wind-arrow,
+  :root:not([data-reduced-motion="full"]) #dog-locator,
+  :root:not([data-reduced-motion="full"]) .field-mark { transition: none !important; }
+}
+:root[data-reduced-motion="reduce"] #field-dial-needle,
+:root[data-reduced-motion="reduce"] .field-wind-arrow,
+:root[data-reduced-motion="reduce"] #dog-locator,
+:root[data-reduced-motion="reduce"] .field-mark { transition: none !important; }
+
+/* Touch HUD/control usability pass: keep the kit clear of the playfield on
+   short landscapes, let optional wind-instrument tokens wrap, and lay the
+   dog-command tray in one row above the thumb controls. */
+body.touch-controls-active .field-instrument {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+@media (orientation: landscape) and (max-width: 700px) and (max-height: 400px) {
+  body.touch-controls-active .field-kit {
+    width: clamp(212px, calc(100vw - 300px), 288px);
+  }
+}
+@media (orientation: landscape) and (max-height: 340px) {
+  body.touch-controls-active .field-kit {
+    width: clamp(206px, calc(100vw - 300px), 268px);
+  }
+}
+body.touch-controls-active #touch-controls #dog-commands {
+  left: 0;
+  right: 0;
+  width: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+body.touch-controls-active #touch-controls #dog-commands button {
+  width: 100%;
+  min-width: 0;
+  min-height: 48px;
+  padding: 8px 5px;
+  font-size: 12.5px;
+  line-height: 1.15;
+  white-space: normal;
+}

@@ -11,4 +11,7 @@
 .fit-dot { width:8px; height:8px; min-width:0; min-height:0; padding:0; border:0; border-radius:4px; background:var(--fit-dot,#ffffff33); cursor:pointer; transition:width .18s, background-color .18s; }
 .fit-dot[aria-selected=true] { width:22px; background:var(--fit-accent,#dfbf7e); }
 .fit-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-@media (prefers-reduced-motion:reduce) { .fit-dot { transition:none; } }
+@media (prefers-reduced-motion:reduce) {
+  :root:not([data-reduced-motion="full"]) .fit-dot { transition:none; }
+}
+:root[data-reduced-motion="reduce"] .fit-dot { transition:none; }

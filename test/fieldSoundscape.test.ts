@@ -80,8 +80,8 @@ it('bounds regional audio nodes, pauses without new loops and cleans each source
   expect(nodes.filter(n => n.kind === 'source')).toHaveLength(0);
   await vi.runAllTimersAsync();
   const sources = nodes.filter(n => n.kind === 'source');
-  // Two looping layers with their filters and gains, then the master, world bus and limiter.
-  expect(sources).toHaveLength(2); expect(nodes).toHaveLength(9);
+  // Two looping layers with their filters and gains, then the master, world bus, field trim and limiter.
+  expect(sources).toHaveLength(2); expect(nodes).toHaveLength(10);
   expect(sources.every(source => source.loop)).toBe(true);
   const layerGain = nodes.find(n => n.kind === 'gain');
   bed.setWind!('calm'); expect(layerGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.019 * .45, 0, 1.2);
@@ -91,9 +91,9 @@ it('bounds regional audio nodes, pauses without new loops and cleans each source
   expect(layerGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(0, 0, .08);
   bed.setPaused(false); expect(layerGain.gain.setTargetAtTime).toHaveBeenLastCalledWith(.019, 0, .5);
   for (let i = 0; i < 5; i++) { bed.setPaused(true); bed.setPaused(false); }
-  expect(nodes).toHaveLength(9);
+  expect(nodes).toHaveLength(10);
   audio.setAudioEnabled(false); expect(audio.startFieldAmbience('quail-fields')).toBeNull();
-  expect(nodes).toHaveLength(9);
+  expect(nodes).toHaveLength(10);
   audio.setAudioEnabled(true); bed.stop(); bed.stop(); bed.setPaused(false);
   for (const source of sources) { expect(source.stop).toHaveBeenCalledOnce(); expect(source.disconnect).toHaveBeenCalledOnce(); }
   for (const filter of nodes.filter(n => n.kind === 'filter')) expect(filter.disconnect).toHaveBeenCalledOnce();

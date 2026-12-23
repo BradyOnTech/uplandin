@@ -95,8 +95,10 @@ export class LandmarksSystem implements Subsystem {
     }
     const entrances = deriveQuailEntrances(hunt.areaConfig());
     for (const landmark of hunt.areaConfig().landmarks) {
-      // Chukar Ridge's named places are built by its own environment.
-      if(hunt.areaConfig().id==='chukar-ridge'&&landmark.kind!=='gate')continue;
+      // Chukar Ridge's named places and trailheads are built by its own
+      // environment. Its entries stand on the drop itself, so a gate there
+      // would hang its top rail across the hunter's eyes.
+      if (hunt.areaConfig().id === 'chukar-ridge') continue;
       // Bespoke scenery systems own these compositions. Do not stack the
       // generic landmark primitives on top of their authored wetland, fence,
       // or alder-bottom structures.

@@ -1,0 +1,119 @@
+.career-save-notice[hidden] { display: none !important; }
+.career-save-notice {
+  position: fixed;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 120;
+  box-sizing: border-box;
+  width: min(660px, calc(100vw - 20px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid #c6944e;
+  border-radius: 10px;
+  background: #241c14;
+  color: #f6edd9;
+  box-shadow: 0 8px 28px #0009;
+  font: 600 13px/1.35 system-ui, sans-serif;
+  text-align: left;
+}
+.career-save-notice[data-placement="top"] { top: max(12px, env(safe-area-inset-top)); bottom: auto; }
+.career-save-notice[data-placement="bottom-left"] { left: max(12px, env(safe-area-inset-left)); transform: none; }
+.career-save-notice[data-placement="bottom-right"] { left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; }
+.career-save-notice[data-placement="top-left"] { top: max(12px, env(safe-area-inset-top)); bottom: auto; left: max(12px, env(safe-area-inset-left)); transform: none; }
+.career-save-notice[data-placement="top-right"] { top: max(12px, env(safe-area-inset-top)); bottom: auto; left: auto; right: max(12px, env(safe-area-inset-right)); transform: none; }
+.career-save-notice[data-state="saved"] {
+  border-color: #7fa36b;
+  background: #1b2819;
+}
+.career-save-copy { min-width: 0; flex: 1; }
+.career-save-message, .career-save-detail, .career-save-status { margin: 0; }
+.career-save-message { font-size: 14px; color: #fff6e2; }
+.career-save-detail { margin-top: 2px; font-weight: 500; color: #d9cdb5; }
+.career-save-status:not(:empty) { margin-top: 3px; font-weight: 500; color: #e8c17b; }
+.career-save-notice[data-state="saved"] .career-save-message { color: #e6f5d9; }
+.career-save-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; flex: 0 0 auto; }
+.career-save-actions button {
+  min-height: 38px;
+  padding: 7px 11px;
+  border: 1px solid #8d7858;
+  border-radius: 8px;
+  background: #33281d;
+  color: #f6edd9;
+  font: 650 12px/1.15 system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.career-save-actions button.primary { background: #d5a760; border-color: #e5bd7e; color: #21170e; }
+.career-save-actions button:hover { filter: brightness(1.08); }
+.career-save-actions button:focus-visible { outline: 2px solid #ffe0a8; outline-offset: 2px; }
+.career-save-actions button:disabled { opacity: .55; cursor: default; }
+.career-save-actions button[hidden] { display: none !important; }
+@media (max-width: 620px), (max-height: 440px) {
+  .career-save-notice { flex-direction: column; align-items: stretch; gap: 7px; padding: 8px 10px; font-size: 12px; }
+  .career-save-message { font-size: 13px; }
+  .career-save-actions { justify-content: flex-start; }
+  .career-save-actions button { min-height: 40px; }
+}
+
+/* Inline damaged-data controls inside Hunt preparation's save transfer section. */
+.save-recovery[hidden] { display: none !important; }
+.save-recovery { display: grid; gap: 8px; font-size: 13px; line-height: 1.45; }
+.save-recovery-now {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 10px 12px;
+  border: 1px solid #e3c38a66;
+  border-radius: 10px;
+  background: #3a2e1726;
+}
+.save-recovery-note { margin: 0; color: var(--cream, #f3ead5); font-size: 13px; }
+.save-recovery-now .save-recovery-note { color: var(--muted, #c7d1c0); }
+.save-recovery-details { border-top: 1px solid #ffffff1f; padding-top: 6px; }
+.save-recovery-details summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 36px;
+  color: var(--gold, #d5a760);
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  list-style: none;
+}
+.save-recovery-details summary::-webkit-details-marker { display: none; }
+.save-recovery-details summary::before { content: '▸'; display: inline-block; width: 1em; text-align: center; }
+.save-recovery-details[open] summary::before { content: '▾'; }
+.save-recovery-details > .save-recovery-note { margin: 4px 0 8px; color: var(--muted, #c7d1c0); font-size: 12px; }
+.save-recovery-list { display: grid; gap: 6px; }
+.save-recovery-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--cream, #f3ead5);
+  font-size: 12px;
+}
+.save-recovery-item button { min-height: 38px; padding: 8px 12px; font-size: 12px; }
+@media (max-height: 440px) {
+  .save-transfer { gap: 6px; }
+  .save-transfer > .help { display: none; }
+  .save-transfer .save-actions { gap: 6px; }
+  .save-transfer button { min-height: 36px; padding: 7px 10px; font-size: 12px; }
+  .save-transfer .save-status { font-size: 11.5px; line-height: 1.35; }
+  .save-transfer .save-confirm { gap: 6px; padding: 8px 10px; }
+  .save-transfer .save-confirm p { font-size: 12px; line-height: 1.35; }
+  .save-recovery { gap: 5px; }
+  .save-recovery-now { padding: 6px 9px; gap: 6px; }
+  .save-recovery-note { font-size: 11.5px; line-height: 1.35; }
+  .save-recovery-details > .save-recovery-note { margin: 2px 0 5px; font-size: 11.5px; }
+  .save-recovery-details summary { min-height: 32px; font-size: 12px; }
+  .save-recovery-item { font-size: 11.5px; gap: 5px; }
+  .save-recovery-item button { min-height: 34px; }
+}

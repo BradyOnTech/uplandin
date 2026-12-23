@@ -6,7 +6,7 @@ import type { Hunt3DSystem } from './hunt3d';
 import type { TerrainSystem } from './terrain';
 import { GeneratedFieldMotion, type GeneratedRetrievePose } from '../dogs/generatedFieldMotion';
 import { dogTorsoHeading } from '../dogs/riggedMotion';
-import { GeneratedAttention } from '../dogs/generatedAttention';
+import { GeneratedAttention, type GeneratedAttentionLimits } from '../dogs/generatedAttention';
 import type { BirdsSystem } from './birds';
 import type { TrainingGroundSystem } from './trainingGround';
 import type { GeneratedFieldIntent } from '../dogs/generatedScentMotion';
@@ -14,6 +14,7 @@ import { generatedBreedForCoat, type GeneratedCoatId, type GeneratedLook } from 
 import { dogRendererId } from '../dogs/rendererId';
 import type { HuntArrivalFrame } from '../huntArrival';
 import { installDogReview } from '../dogs/dogReview';
+import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
 
 type AuditScope = { __generatedDogAudit?: unknown; __generatedDogAudits?: Record<string, unknown> };
 
@@ -23,6 +24,8 @@ const MARK_FREE_YAW = .5;
 const MARK_TURN_RATE = 2.6;
 /** A retrieving dog looks at the fall until it is this close (m). */
 const MARK_RELEASE_M = 2.5;
+/** Restrained check-in glance, kept inside a comfortable neck cone. */
+const CHECK_IN_FOCUS: GeneratedAttentionLimits = { maxYaw: .42, minPitch: -.14, maxPitch: .20, rate: 4.5 };
 
 /** Shared GSP presentation for either brace member; the hunt retains
  * authority over breed behavior, movement and bird ownership. */
@@ -30,6 +33,7 @@ export class GeneratedDogSystem implements Subsystem {
   readonly id:string;
   constructor(private readonly coatId:GeneratedCoatId='liver-white',private readonly slot=0,private readonly look:GeneratedLook='smooth'){this.id=dogRendererId(slot);}
   private motion?:GeneratedFieldMotion;
+  private stopComfort?:()=>void;
   private hunt!:Hunt3DSystem;
   private position={x:0,z:0};
   private previous={x:0,z:0};
@@ -76,7 +80,10 @@ export class GeneratedDogSystem implements Subsystem {
     const water=new ShallowWater(new LandscapeModel(this.hunt.areaConfig(),this.hunt.dropPoint().id));
     // Paws plant on the terrain as it is drawn; the trunk reads the smooth heightfield.
     const drawn=terrain.surfaceHeightAt?(x:number,z:number)=>terrain.surfaceHeightAt!(x,z):undefined;
-    this.motion=new GeneratedFieldMotion(ctx.quality,(x,z)=>terrain.heightAt(x,z),(x,z)=>water.depthAtWorld(x,z),this.coatId,this.look,drawn);ctx.scene.add(this.motion.asset.root);
+    const reduced=reducedMotionActive();
+    this.motion=new GeneratedFieldMotion(ctx.quality,(x,z)=>terrain.heightAt(x,z),(x,z)=>water.depthAtWorld(x,z),this.coatId,this.look,drawn,reduced);ctx.scene.add(this.motion.asset.root);
+    this.stopComfort?.();
+    this.stopComfort=onCameraComfortChange(()=>this.motion?.setReducedMotion(reducedMotionActive()));
     const scope=window as unknown as AuditScope;
     (scope.__generatedDogAudits??={})[this.id]=this.audit;
     if(this.slot===0)scope.__generatedDogAudit=this.audit;
@@ -151,7 +158,25 @@ export class GeneratedDogSystem implements Subsystem {
     if(!focus&&dog.state==='retrieving'&&dog.carryingBirdId===null&&retrieveId!=null&&dog.gait!=='still'
       &&(ctx.get<BirdsSystem>('birds').groundedTarget?.(retrieveId,this.markTarget)||practice?.target(retrieveId,this.markTarget))
       &&Math.hypot(this.markTarget.x-this.position.x,this.markTarget.z-this.position.z)>MARK_RELEASE_M)focus=this.markTarget;
-    this.attention.update(this.motion.asset,focus,dt);
+    // Presenting the bird, the dog checks the handler's face; after the take
+    // it may cast away with one quiet glance back over its shoulder. Both are
+    // head/neck presentation only, skipped once a new scent owns the tracking
+    // dog or the brief settle is reduced-motion-disabled.
+    const handler=ctx.camera?.position;
+    const handlerFocus=handler&&(retrievePose?.stage==='deliver'
+      ||(retrievePose===undefined&&dog.state==='quartering'&&this.motion.settlingAfterGive));
+    let focusLimits: GeneratedAttentionLimits | undefined;
+    if(!focus&&handlerFocus) {
+      this.attentionTarget.copy(handler); this.attentionTarget.y-=.16; focus=this.attentionTarget;
+    } else if(!focus&&handler&&!this.motion.reducedMotionEnabled&&dog.checkingIn) {
+      // Quiet terrain check-ins are moving quartering visits, never a point,
+      // objective or command. Glance at the actual handler within a
+      // restrained forward-biased cone so a handler behind neither twists the
+      // neck nor flips the head across the rear bearing. Presentation only.
+      this.attentionTarget.copy(handler); this.attentionTarget.y-=.16; focus=this.attentionTarget;
+      focusLimits=CHECK_IN_FOCUS;
+    }
+    this.attention.update(this.motion.asset,focus,dt,focusLimits);
     this.previous.x=this.position.x;this.previous.z=this.position.z;this.placed=true;
   }
   private updateArrival(): void {
@@ -213,6 +238,7 @@ export class GeneratedDogSystem implements Subsystem {
   }
   mouthWorld(out:THREE.Vector3){if(!this.motion)return false;out.copy(this.motion.mouthMotion.grip);this.motion.asset.joints.head.localToWorld(out);return true;}
   dispose(){
+    this.stopComfort?.();this.stopComfort=undefined;
     this.uninstallReview?.();this.uninstallReview=undefined;
     const scope=window as unknown as AuditScope;
     if(scope.__generatedDogAudit===this.audit)delete scope.__generatedDogAudit;

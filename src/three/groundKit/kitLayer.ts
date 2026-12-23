@@ -2,8 +2,10 @@ import * as THREE from 'three';
 import type { LandscapeModel } from '../../game/landscape';
 import type { Ctx } from '../engine';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
+import { lightThroughLeaves } from '../foliageLight';
 import { VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL, type VegetationWind } from '../subsystems/vegetationWind';
-import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_SHEEN_GLSL } from './kitShader';
+import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
+import { UPLAND_WOODY } from '../atmosphere';
 
 /** Instance data a layer's fill writes for one chunk. */
 export class InstanceSink {
@@ -40,11 +42,12 @@ export class MergedSink {
     for (const part of this.parts) vertices += part.geometry.getAttribute('position').count;
     if (!vertices) return null;
     const position = new Float32Array(vertices * 3), normal = new Float32Array(vertices * 3), color = new Float32Array(vertices * 3);
-    const root = new Float32Array(vertices * 3), bend = new Float32Array(vertices);
+    const root = new Float32Array(vertices * 3), bend = new Float32Array(vertices), leaf = new Float32Array(vertices);
     const v = new THREE.Vector3(), n = new THREE.Vector3(), o = new THREE.Vector3(), normalMatrix = new THREE.Matrix3();
     let k = 0;
     for (const part of this.parts) {
-      const p = part.geometry.getAttribute('position'), q = part.geometry.getAttribute('normal'), c = part.geometry.getAttribute('color');
+      const p = part.geometry.getAttribute('position'), q = part.geometry.getAttribute('normal'), c = part.geometry.getAttribute('color'),
+        l = part.geometry.getAttribute('kitLeaf');
       normalMatrix.getNormalMatrix(part.matrix);
       o.setFromMatrixPosition(part.matrix);
       for (let i = 0; i < p.count; i++, k++) {
@@ -58,6 +61,7 @@ export class MergedSink {
         root[k * 3] = o.x; root[k * 3 + 1] = o.y; root[k * 3 + 2] = o.z;
         // Tips sway in metres: a tall crown moves more than a low patch.
         bend[k] = Math.max(0, y) * Math.max(0, y) * part.height;
+        leaf[k] = l ? l.getX(i) : 0;
       }
     }
     const geometry = new THREE.BufferGeometry();
@@ -66,6 +70,7 @@ export class MergedSink {
     geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
     geometry.setAttribute('kitRoot', new THREE.BufferAttribute(root, 3));
     geometry.setAttribute('kitBend', new THREE.BufferAttribute(bend, 1));
+    geometry.setAttribute('kitLeaf', new THREE.BufferAttribute(leaf, 1));
     geometry.computeBoundingSphere();
     return geometry;
   }
@@ -92,9 +97,15 @@ export interface KitMaterialOptions {
   occlusion?: number;
   /** Geometry merged per chunk (MergedSink) instead of instanced. */
   merged?: boolean;
+  /** Mark merged woody layers with the woody weather class and cache key. */
+  woody?: boolean;
   /** Dither in at the near edge too: for a level-of-detail handover,
    * where growing out of the ground would read as plants popping up. */
   nearDither?: boolean;
+  /** Outgoing side of a paired level-of-detail handover: keep the threshold
+   * complement of the incoming tier instead of the same side, so aligned
+   * pairs cover every pixel through the handover without see-through holes. */
+  handoverOut?: boolean;
   /** Near-edge jitter for a handover: the near detail's far-edge jitter. */
   handoverJitter?: number;
 }
@@ -110,6 +121,16 @@ export function kitVegetationMaterial(options: KitMaterialOptions): THREE.MeshLa
   // boots ([0, 0]) still gets a sliver of a fade.
   const band = new THREE.Vector4(options.band.in[0], Math.max(options.band.in[1], options.band.in[0] + .01),
     options.band.out[0], Math.max(options.band.out[1], options.band.out[0] + .01));
+  const handover = !!(options.nearDither || options.handoverOut);
+  let discardGlsl = KIT_DITHER_DISCARD_GLSL;
+  if (handover) {
+    const lines = ['float kitDitherT = kitPixelThreshold(gl_FragCoord.xy);'];
+    if (options.nearDither) lines.push('if (vKitNear < .999 && kitDitherT >= vKitNear) discard;');
+    lines.push(options.handoverOut
+      ? 'if (vKitFar < .999 && kitDitherT < 1.0 - vKitFar) discard;'
+      : 'if (vKitFar < .999 && kitDitherT >= vKitFar) discard;');
+    discardGlsl = lines.join('\n');
+  }
   material.onBeforeCompile = shader => {
     shader.uniforms.uKitBand = { value: band };
     shader.uniforms.uKitTime = options.clock;
@@ -129,8 +150,9 @@ uniform float uKitSway;
 uniform float uKitJitter;
 uniform float uKitHandover;
 varying float vKitFade;
-varying float vKitSheen;
+${handover ? 'varying float vKitNear;\nvarying float vKitFar;\n' : ''}varying float vKitSheen;
 ${options.merged ? 'attribute vec3 kitRoot;\nattribute float kitBend;' : ''}
+${options.woody ? 'attribute float kitLeaf;\nvarying float vKitLeaf;\nvarying vec3 vKitLeafAt;' : ''}
 ${VEGETATION_GUST_GLSL}
 ${VEGETATION_INSTANCE_WIND_GLSL}
 ${KIT_FADE_GLSL}
@@ -140,6 +162,7 @@ ${options.merged ? 'vec3 kitRootWorld = kitRoot;' : 'vec3 kitRootWorld = (modelM
 // Full 3D distance: from a lifted overview the bands close in as they
 // would at eye height, instead of showing plant tops from above.
 float kitDistance = distance(kitRootWorld, cameraPosition);
+${options.woody ? '// Before the wind moves it, so leaves ride their branch.\nvKitLeaf = kitLeaf; vKitLeafAt = position - kitRoot;' : ''}
 // Each instance crosses its band edges at its own distance: the far edge
 // by up to the jitter, the near edge within its own (narrow) fade.
 float kitRand = kitHash(kitRootWorld.xz) - .5;
@@ -153,7 +176,7 @@ float kitGrow = 1.0;` : `// Only the far edge dithers. Near the hunter a broad m
 // dither as a screen; there it grows out of the garnish instead.
 vKitFade = kitFar * step(.001, kitNear);
 float kitGrow = kitNear;`}
-// Past the far edge an instance also settles toward the ground, so the
+${handover ? 'vKitNear = kitNear;\nvKitFar = kitFar;\n' : ''}// Past the far edge an instance also settles toward the ground, so the
 // dither never leaves a dotted silhouette standing on a crest.
 vec3 kitScale = vec3(mix(.55, 1.0, kitGrow), mix(.35, 1.0, kitFar) * mix(.2, 1.0, kitGrow), mix(.55, 1.0, kitGrow));
 ${options.merged ? `transformed = kitRootWorld + (transformed - kitRootWorld) * kitScale;
@@ -172,19 +195,23 @@ vKitSheen = kitSheen(kitRootWorld.xz, uKitWind, uKitWindStrength, uKitTime) * ki
       .replace('#include <common>', `#include <common>
 uniform float uKitSheen;
 varying float vKitFade;
-varying float vKitSheen;
-${KIT_BAYER_GLSL}`)
+${handover ? 'varying float vKitNear;\nvarying float vKitFar;\n' : ''}varying float vKitSheen;
+${handover ? KIT_PIXEL_THRESHOLD_GLSL : KIT_BAYER_GLSL}
+${options.woody ? KIT_LEAF_GLSL : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
-${KIT_DITHER_DISCARD_GLSL}`)
+${discardGlsl}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-diffuseColor.rgb *= 1.0 + vKitSheen * uKitSheen;`);
+diffuseColor.rgb *= 1.0 + vKitSheen * uKitSheen;
+${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
     if (options.upNormals) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
         '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     }
     writeOcclusionWeight(shader, options.occlusion ?? OCCLUSION_WEIGHT.grass);
+    lightThroughLeaves(shader);
   };
-  material.customProgramCacheKey = () => `ground-kit-vegetation-v2-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'dither' : 'grow'}`;
+  if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '' };
+  material.customProgramCacheKey = () => `ground-kit-vegetation-v4-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody' : ''}`;
   return material;
 }
 

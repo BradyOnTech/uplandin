@@ -93,7 +93,14 @@ function createGeneratedHead(detail: 'high' | 'lite', choice: HeadBreed, faceted
   if (choice.breed === 'gsp') {
     const appearance = germanShorthairedPointerAppearance(choice.coatId);
     const liver = new THREE.Color(choice.coatId === 'liver-white' ? 0x51382e : appearance.primary);
-    coatAt = () => liver;
+    const blazeMarker = new THREE.Color(GENERATED_COAT_MARKER);
+    coatAt = ([x, y, z, owner]) => {
+      // The liver-and-white pointer's mask carries a clean centre blaze over
+      // the forehead and top of the muzzle; liver keeps the ears and eye mask.
+      if (appearance.headBlaze && owner !== 1 && y > -.004 && z > .015
+        && Math.abs(x) < .0115 + .022 * THREE.MathUtils.smoothstep(z, .035, .13)) return blazeMarker;
+      return liver;
+    };
     nose = new THREE.Color(appearance.nose); eye = new THREE.Color(appearance.eye);
   } else if (choice.breed === 'griffon') {
     const a = griffonAppearance(choice.coatId);
@@ -156,6 +163,52 @@ function createGeneratedHead(detail: 'high' | 'lite', choice: HeadBreed, faceted
     for (const i of list) sums[i].copy(normal);
   }
   sums.forEach(normal => normal.normalize());
+  // Centre of each eye from the authored iris faces, in the transformed
+  // head frame. Used only to shade a restrained dark eyelid rim around them.
+  const eyeCenters = [{ x: 0, y: 0, z: 0, n: 0 }, { x: 0, y: 0, z: 0, n: 0 }];
+  for (const face of table.faces) if (face[3] === 1) for (let k = 0; k < 3; k++) {
+    const v = table.vertices[face[k]], e = eyeCenters[v[0] < 0 ? 0 : 1];
+    e.x += v[0]; e.y += v[1]; e.z += v[2]; e.n++;
+  }
+  for (const e of eyeCenters) if (e.n > 0) { e.x /= e.n; e.y /= e.n; e.z /= e.n; }
+  // A single upper-front iris face on each eye carries a warm glint so the
+  // amber eye reads inside the dark socket without changing geometry.
+  const glint = new THREE.Color(0xffeec2);
+  const glintFaces = new Set<number>();
+  {
+    const forward = new THREE.Vector3(0, 0, 1);
+    for (const side of [-1, 1]) {
+      const eyeFaces: number[] = [];
+      const center = new THREE.Vector3(), avgNormal = new THREE.Vector3();
+      for (let fi = 0; fi < table.faces.length; fi++) {
+        const face = table.faces[fi];
+        if (face[3] !== 1) continue;
+        const c = new THREE.Vector3();
+        for (let k = 0; k < 3; k++) c.add(vertices[face[k]]);
+        c.multiplyScalar(1 / 3);
+        if (c.x * side <= 0) continue;
+        eyeFaces.push(fi); center.add(c); avgNormal.add(normals[fi]);
+      }
+      if (!eyeFaces.length) continue;
+      center.multiplyScalar(1 / eyeFaces.length);
+      avgNormal.normalize();
+      const u = forward.clone().addScaledVector(avgNormal, -forward.dot(avgNormal));
+      if (u.lengthSq() < 1e-6) u.crossVectors(new THREE.Vector3(0, 1, 0), avgNormal);
+      u.normalize();
+      const v = new THREE.Vector3().crossVectors(u, avgNormal).normalize();
+      if (v.y < 0) v.negate();
+      const target = center.clone().addScaledVector(u, .0018).addScaledVector(v, .0024);
+      let best = eyeFaces[0], bestDist = Infinity;
+      for (const fi of eyeFaces) {
+        const c = new THREE.Vector3();
+        for (let k = 0; k < 3; k++) c.add(vertices[table.faces[fi][k]]);
+        c.multiplyScalar(1 / 3);
+        const d = c.distanceToSquared(target);
+        if (d < bestDist) { bestDist = d; best = fi; }
+      }
+      glintFaces.add(best);
+    }
+  }
   const positions: number[] = [], normalsOut: number[] = [], colors: number[] = [];
   const owners: number[] = [], blends: number[] = [];
   for (const [faceIndex, face] of table.faces.entries()) {
@@ -166,11 +219,21 @@ function createGeneratedHead(detail: 'high' | 'lite', choice: HeadBreed, faceted
       sum[3] = Math.max(sum[3], v[3]); return sum;
     }, [0, 0, 0, 0, 0, 0]);
     const faceCoat = coatAt(centroid);
+    // A narrow darker lid/socket rim frames the amber iris without a glossy
+    // eyeball: only faces touching the socket around an iris are toned down.
+    let rim = false;
+    if (face[3] === 0) for (const e of eyeCenters) {
+      const dx = (centroid[0] - e.x) / .026, dy = (centroid[1] - e.y) / .020, dz = (centroid[2] - e.z) / .028;
+      if (dx * dx + dy * dy + dz * dz < 1) { rim = true; break; }
+    }
+    const rimMix = choice.breed === 'griffon' ? .74 : choice.breed === 'english-setter' ? .72 : .64;
+    const coatColor = rim ? faceCoat.clone().lerp(nose, rimMix) : faceCoat;
     for (const i of face.slice(0, 3)) {
       const vertex = table.vertices[i];
       positions.push(...vertices[i].toArray());
       normalsOut.push(...normals[faceIndex].clone().lerp(sums[i], soften).normalize().toArray());
-      const color = face[3] === 1 ? eye : face[3] === 2 ? pupil : faceCoat.clone().lerp(nose, vertex[5]);
+      const nasal = THREE.MathUtils.smoothstep(vertex[5], .05, .65);
+      const color = face[3] === 1 ? (glintFaces.has(faceIndex) ? glint : eye) : face[3] === 2 ? pupil : coatColor.clone().lerp(nose, nasal);
       colors.push(color.r, color.g, color.b); owners.push(vertex[3]); blends.push(vertex[4]);
     }
   }
@@ -195,18 +258,18 @@ type BeardSection = readonly [z: number, half: number, top: number, bottom: numb
  * hangs below the lips and the chin, and ends square under the nose.
  */
 export const GRIFFON_BEARD: readonly BeardSection[] = [
-  [.086, .018, -.012, -.046],
-  [.104, .0285, -.002, -.066],
-  [.125, .0292, -.002, -.073],
-  [.145, .0285, -.004, -.075],
-  [.162, .026, -.01, -.07],
-  [.174, .02, -.017, -.058],
+  [.086, .018, -.012, -.048],
+  [.104, .0285, -.002, -.070],
+  [.125, .0292, -.002, -.078],
+  [.145, .0285, -.004, -.080],
+  [.162, .026, -.01, -.074],
+  [.174, .02, -.017, -.060],
 ];
 
 /** One section as a closed loop: down one side, across under the chin and up the other, closing inside the muzzle. */
 function beardLoop([z, half, top, bottom]: BeardSection, index: number): THREE.Vector3[] {
   // Alternate sections hang a little longer: a ragged, not a trimmed, edge.
-  const rag = index % 2 ? .007 : -.003, side = half + .008;
+  const rag = index % 2 ? .008 : -.004, side = half + .010;
   return ([
     [-(half + .003), top], [-side, top - .02], [-(side - .002), bottom + .014], [-half * .55, bottom + rag * .6],
     [0, bottom - .006 + rag], [half * .55, bottom + rag * .4], [side - .002, bottom + .014], [side, top - .02], [half + .003, top],
@@ -240,9 +303,13 @@ function appendGriffonBeard(out: { positions: number[]; normals: number[]; color
   const faceNormal = (t: THREE.Vector3[]) => t[1].clone().sub(t[0]).cross(t[2].clone().sub(t[0])).normalize();
   const shared = new Map<string, THREE.Vector3>();
   for (const t of triangles) { const n = faceNormal(t); for (const p of t) shared.set(key(p), (shared.get(key(p)) ?? new THREE.Vector3()).add(n)); }
+  const beardTones = [0x968b7a, 0x837867, 0x71675a];
   for (const t of triangles) {
     const n = faceNormal(t), center = t.reduce((sum, p) => sum.add(p), new THREE.Vector3()).multiplyScalar(1 / 3);
-    const lock = new THREE.Color(griffonMarkerTone(GENERATED_COAT_MARKER, griffonHash(center.x, center.y, center.z)));
+    // Literal warm-grizzle tones below the coat marker threshold: the beard
+    // stays lighter and rough-haired against the brown cheeks, and catches
+    // morning light without a second material or draw.
+    const lock = new THREE.Color(beardTones[Math.min(beardTones.length - 1, Math.floor(griffonHash(center.x, center.y, center.z) * beardTones.length))]);
     for (const p of t) {
       out.positions.push(p.x, p.y, p.z);
       out.normals.push(...n.clone().lerp(shared.get(key(p))!.clone().normalize(), soften).normalize().toArray());

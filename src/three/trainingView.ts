@@ -3,6 +3,7 @@ import { getBreed } from '../game/breeds';
 import type { KennelDog } from '../game/career';
 import { recordTraining, trainingRecordId, TRAINING_DRILLS } from '../game/training';
 import type { Hunt3DSystem } from './subsystems/hunt3d';
+import { renderTrainingResultStory } from './trainingResultNotes';
 
 export function renderDogDevelopment(dog: KennelDog): HTMLElement {
   const panel = document.createElement('section'); panel.className = 'dog-development';
@@ -46,6 +47,7 @@ export function renderTrainingResults(container: HTMLElement, hunt: Hunt3DSystem
     const best = document.createElement('p'); best.textContent = `${record.improved ? 'Personal best! ' : ''}Best on this course and dog preset: ${record.best.score}/100 · ${record.best.seconds}s · ${record.best.attempts} ${record.best.attempts === 1 ? 'attempt' : 'attempts'}`;
     overview.append(best);
   }
+  renderTrainingResultStory(overview, result, hunt.dogName(), session.roundCount);
   // Each repetition is a separate pager section, so every note fits on a phone.
   for (const [index, round] of result.rounds.entries()) {
     const row = document.createElement('section'), name = document.createElement('strong'), note = document.createElement('p'); row.className = 'training-result-round';

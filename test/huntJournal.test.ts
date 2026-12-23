@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getArea } from '../src/game/areas';
 import { addDogToKennel, CAREER_KEY, emptyCareer, loadCareer, saveCareer, setHomeRegion, type Career, type StorageLike } from '../src/game/career';
-import { formatHuntJournalEntry, HUNT_JOURNAL_LIMIT, readHuntJournal, type CareerJournalEntry } from '../src/game/huntJournal';
+import { attachHuntPhoto, formatHuntJournalEntry, HUNT_JOURNAL_LIMIT, readHuntJournal, type CareerJournalEntry } from '../src/game/huntJournal';
+import { journalOverviewLabel, journalSummaryText } from '../src/three/huntJournalView';
 import { settleCareerHunt } from '../src/game/huntResults';
 import { mulberry32 } from '../src/game/math';
 import { createHunt, endFieldSession } from '../src/game/state';
@@ -23,6 +24,21 @@ function storage(raw: unknown): StorageLike & { writes: string[] } {
   return { writes, getItem: () => saved, setItem: (key, value) => { expect(key).toBe(CAREER_KEY); writes.push(value); saved = value; } };
 }
 
+describe('journal count copy', () => {
+  it('uses natural singular and plural wording in the journal summary for zero, one and many hunts', () => {
+    expect(journalSummaryText(0, 0)).toBe('0 career hunts · 0 recent entries');
+    expect(journalSummaryText(1, 1)).toBe('1 career hunt · 1 recent entry');
+    expect(journalSummaryText(2, 5)).toBe('2 career hunts · 5 recent entries');
+  });
+
+  it('does not say "these 1 recorded hunt" and keeps plural and zero helper states natural', () => {
+    expect(journalOverviewLabel(1)).toBe('From this recorded hunt');
+    expect(journalOverviewLabel(1)).not.toMatch(/these 1|hunts/);
+    expect(journalOverviewLabel(2)).toBe('Across these 2 recorded hunts');
+    expect(journalOverviewLabel(0)).toBe('No recorded hunts yet');
+  });
+});
+
 describe('career hunt journal settlement', () => {
   it('records recovered birds separately from downed birds and snapshots the hunt date and actual active dogs', () => {
     const lead = addDogToKennel(setHomeRegion(emptyCareer(), 'southern-plains'), 'Millie', 'gsp');
@@ -41,10 +57,11 @@ describe('career hunt journal settlement', () => {
     expect(result.career.recentHunts).toEqual([{
       huntNumber: 1, areaId: 'quail-fields', date: { season: 2, week: 21 },
       retrieved: 1, downed: 2, escaped: 1, pointFlushes: 3, doubles: 1, henDowns: 0, hunterXp: 5,
-      // Each dog carries the first line of its after-hunt report, and two
-      // new dogs that both point have their first points on the same day.
-      dogs: [{ name: 'Millie', breedId: 'gsp', note: 'Handled its points cleanly.', milestone: 'first-point' },
-        { name: 'Boone', breedId: 'english-setter', note: 'A steady day\u2019s work.', milestone: 'first-point' }],
+      // Each dog carries its stable kennel id and the first line of its
+      // after-hunt report; two new dogs can both have a first point that day.
+      dogs: [{ name: 'Millie', breedId: 'gsp', dogId: lead.dog.id, note: 'Handled its points cleanly.', milestone: 'first-point' },
+        { name: 'Boone', breedId: 'english-setter', dogId: brace.dog.id, note: 'A steady day\u2019s work.', milestone: 'first-point' }],
+      story: 'At South Gate, Millie and Boone each had a first point; one bird brought to hand.',
     }]);
     expect(result.career.date).toEqual({ season: 2, week: 22 });
     expect(result.seasonEnded).toBe(true);
@@ -81,6 +98,24 @@ describe('career hunt journal settlement', () => {
     expect(career.recentHunts!.map((row) => row.huntNumber)).toEqual(Array.from({ length: 30 }, (_, i) => 134 - i));
   });
 
+  it('writes the observed story and return reason into the settled entry and keeps them through load', () => {
+    const added = addDogToKennel(emptyCareer(), 'Mabel', 'gsp');
+    const hunt = createHunt(getArea('quail-fields'), mulberry32(7), { wind: 'breezy', condition: 'frost', timeOfDay: 'morning', dropPointId: 'south-gate' });
+    hunt.fieldObservations = {
+      rises: [{ speciesId: 'bobwhite', birdsUp: 3, pointed: true, pos: { ...getArea('quail-fields').dropPoints[0].position } }],
+      shotsFired: 0,
+    };
+    hunt.escaped = 3; hunt.dogWork[0] = { ...hunt.dogWork[0], points: 1, pointFlushes: 1 };
+    const result = settleCareerHunt(added.career, hunt, [added.dog]);
+    expect(result.career.recentHunts![0].story).toBe("Mabel's first point came at South Gate on a frosty, breezy morning: three bobwhite went up, no shot was fired.");
+    expect(result.career.recentHunts![0].next).toContain('mount when the next covey rises');
+    const store = storage(added.career);
+    saveCareer(result.career, store);
+    expect(loadCareer(store).recentHunts![0]).toMatchObject({
+      story: result.career.recentHunts![0].story, next: result.career.recentHunts![0].next,
+    });
+  });
+
   it('saves the journal in the same existing write as career totals, XP and calendar', () => {
     const added = addDogToKennel(emptyCareer(), 'Millie', 'gsp');
     const hunt = createHunt(getArea('quail-fields'), mulberry32(7));
@@ -110,6 +145,24 @@ describe('optional journal persistence and display', () => {
       expect(career).toEqual({ ...base, recentHunts: [] });
     },
   );
+
+  it('keeps optional story and next across save, photo attachment and display, dropping only malformed notes', () => {
+    const base = { ...addDogToKennel(emptyCareer(), 'Millie', 'gsp').career, hunts: 4, downed: 2, homeRegionId: 'southern-plains' };
+    const withStory: CareerJournalEntry = {
+      ...entry(4),
+      story: 'At South Gate, Millie held three bobwhite; no shot was fired.',
+      next: 'Take the next point and mount as the covey rises.',
+    };
+    const malformed = { ...entry(3), story: 'x'.repeat(601), next: 'line\nbreak' };
+    const career = loadCareer(storage({ ...base, recentHunts: [withStory, malformed, entry(2)] }));
+    expect(career.recentHunts).toEqual([withStory, entry(3), entry(2)]);
+    expect(formatHuntJournalEntry(career.recentHunts![0])).toMatchObject({ story: withStory.story, next: withStory.next });
+    expect(formatHuntJournalEntry(career.recentHunts![1])).toMatchObject({ story: '', next: '' });
+    const print = 'data:image/webp;base64,AAAA';
+    const attached = attachHuntPhoto(career, 4, print);
+    expect(attached.recentHunts![0]).toMatchObject({ story: withStory.story, next: withStory.next, photo: print });
+    expect(formatHuntJournalEntry({ ...entry(), story: 42 as unknown as string }).story).toBe('');
+  });
 
   it('keeps valid rows, bounds/reorders history, and returns detached nested snapshots', () => {
     const history: unknown[] = Array.from({ length: 35 }, (_, i) => entry(i + 1));
@@ -151,6 +204,7 @@ describe('3D journal settlement boundary', () => {
     if (mode === 'career') {
       expect(writes).toEqual([CAREER_KEY]);
       expect(loadCareer().recentHunts!.map((row) => row.huntNumber)).toEqual([2, 1]);
+      expect(loadCareer().recentHunts![0].dogs[0].dogId).toBe('dog-1');
     } else {
       expect(result).toBeNull();
       expect(writes).toEqual([]);

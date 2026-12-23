@@ -41,6 +41,23 @@ function pointedSimulation(hunterDistance: number, continuousEncounter = false, 
 }
 
 describe('HuntSimulation shared orchestration', () => {
+  it('records each actual rise for the field note without changing the rise rules', () => {
+    const f = pointedSimulation(30, true, 'quail-fields', 'bobwhite');
+    const event = f.simulation.flushBird(f.bird.id, 'proximity', 0)!;
+    expect(event.pointCredit).toBe(true);
+    expect(f.hunt.fieldObservations?.rises).toEqual([
+      { speciesId: 'bobwhite', birdsUp: event.birdIds.length, pointed: true, pointingSlot: 0, pos: { ...f.bird.pos }, cause: 'proximity' },
+    ]);
+    // A second rise appends; it does not overwrite the first.
+    const other = { ...f.bird, id: 9002, coveyId: 78, pos: { x: 360, y: 330 }, state: 'hidden' as const };
+    f.hunt.birds.push(other);
+    f.simulation.flushBird(other.id, 'scent', null);
+    expect(f.hunt.fieldObservations?.rises).toHaveLength(2);
+    expect(f.hunt.fieldObservations?.rises?.[1]).toMatchObject({ pointed: false, pointingSlot: null, cause: 'scent', speciesId: 'bobwhite' });
+    // Shot counts are unknown unless a renderer that records every shot opts in.
+    expect(f.hunt.fieldObservations?.shotsFired).toBeUndefined();
+  });
+
   it('retains authoritative slope per active rise and clears only the settled covey', () => {
     const f = pointedSimulation(30, true, 'chukar-ridge', 'chukar');
     // Both birds on the canyon's cheat slopes, wherever the land puts them.
@@ -85,6 +102,24 @@ describe('HuntSimulation shared orchestration', () => {
     expect(f.bird.state).toBe('retrieved');
     expect(delivered.filter(e=>e.type==='bird-retrieved')).toHaveLength(1);
     expect(f.dog.carryingBirdId).toBeNull();
+  });
+  it('pauses the dog at the delivery spot through the post-give hold before casting off', () => {
+    const f = pointedSimulation(20, true, 'pheasant-coverts', 'ringneck');
+    f.bird.state = 'downed'; f.bird.pos = { ...f.dog.pos };
+    f.dog.state = 'quartering'; f.dog.pointedBirdId = null;
+    for (let i = 0; i < 100 && f.dog.carryingBirdId === null; i++)
+      f.simulation.update(50, { hunterPos: { ...f.hunt.hunterPos } });
+    const handler = { ...f.dog.pos };
+    f.simulation.update(0, { hunterPos: handler, deliveryPauseMs: 1850 });
+    f.simulation.update(850, { hunterPos: handler, deliveryPauseMs: 1850 });
+    f.simulation.update(50, { hunterPos: handler, deliveryPauseMs: 1850 });
+    expect(f.bird.state).toBe('retrieved');
+    const rest = { ...f.dog.pos };
+    for (let i = 0; i < 12; i++) f.simulation.update(50, { hunterPos: handler, deliveryPauseMs: 1850 });
+    expect(f.dog.gait).toBe('still');
+    expect(f.dog.pos).toEqual(rest);
+    for (let i = 0; i < 30; i++) f.simulation.update(50, { hunterPos: handler, deliveryPauseMs: 1850 });
+    expect(Math.hypot(f.dog.pos.x - rest.x, f.dog.pos.y - rest.y)).toBeGreaterThan(0);
   });
   it('recalls a continuous dog to the handler and casts it hunting on the next whistle', () => {
     const f = pointedSimulation(30, true, 'pheasant-coverts', 'ringneck');

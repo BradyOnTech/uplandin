@@ -6,6 +6,7 @@ import { sampleVertexColorsInside } from './centroidColors';
 import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { installGroundLight } from './groundLight';
+import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
 
 export type Quality = 'high' | 'lite';
@@ -84,6 +85,7 @@ export class Engine {
     installGrade(renderer);
     installAtmosphere();
     installGroundLight();
+    installFoliageLight(THREE.ShaderChunk as unknown as Record<string, string>);
     installFieldConditions();
     renderer.shadowMap.enabled = true;
     // Filter both tiers: an unfiltered 1024 map turns a close dog's shadow

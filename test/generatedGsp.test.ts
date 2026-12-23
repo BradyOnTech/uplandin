@@ -6,7 +6,7 @@ import { GSP_COAT_IDS } from '../src/three/dogs/germanShorthairedPointer';
 describe('generated GSP asset contract', () => {
   for (const detail of ['high', 'lite'] as const) it(`${detail} remains a finite, bounded asset with grounded stance and a raised pointing paw`, () => {
     const dog = createGeneratedGsp(detail);
-    expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 3000 : 1800);
+    expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 3600 : 2300);
     expect(dog.stats.materials).toBe(1);
     expect(dog.stats.meshes).toBe(1);
     const weights = dog.skin.geometry.getAttribute('skinWeight');

@@ -1,4 +1,5 @@
 import { skillLevel, type DogDevelopment, type DogSkill } from './dogDevelopment';
+import { searchCharacter, searchFatigue, SEARCH_FATIGUE, type DogSearchCharacter } from './dogSearch';
 import { DogObstacleMotion, type DogObstacle } from './dogObstacles';
 import { RUNNER_MAX_ENERGY, type Bird } from './birds';
 import {
@@ -373,6 +374,8 @@ export interface DogEnv {
   pickupRange?: number;
   deliveryRange?: number;
   deliveryHoldMs?: number;
+  /** Optional post-give pause (ms) before casting off, while the bird is taken. */
+  deliveryPauseMs?: number;
   /**
    * Where a carrying dog presents the bird: just in front of the handler,
    * where he can bend and take it. The dog comes round him to get there and
@@ -506,6 +509,7 @@ export class Dog {
   carryingBirdId: number | null = null;
   private retrieveHoldMs = 0;
   private deliveryWaypoint: Vec2 = { x: 0, y: 0 };
+  private deliveryPauseMsLeft = 0;
   private creepPlanned = false;
   private creepStepsLeft = 0;
   private creepTimerMs = 0;
@@ -533,8 +537,14 @@ export class Dog {
   private searchHunterCheckpoint: Vec2 | null = null;
   private stationarySearchMs = 0;
   private emptySearchMs = 0;
+  /** Quiet search time since the last scent contact or handler direction. */
+  private quietSearchMs = 0;
+  /** Time left in a brief swing back toward the handler; not a point beat. */
+  private checkInMsLeft = 0;
   /** A finite, scent-free local check has finished; this is not a point. */
   get searchAreaChecked(): boolean { return this.checkedSearchPosition !== null; }
+  /** Brief handler check-in during quiet field search; never a point cue. */
+  get checkingIn(): boolean { return this.state === 'quartering' && this.checkInMsLeft > 0; }
   /** The hidden bird whose scent the dog is working, while it works it. */
   get workingBirdId(): number | null { return this.state === 'tracking' ? this.scentTargetId : null; }
   /** ms left of the first-scent freeze. */
@@ -586,6 +596,8 @@ export class Dog {
   /** Where the hunter was when the dog first looked past its range: the truck. */
   private huntOrigin: Vec2 | null = null;
 
+  private readonly searchStyle: DogSearchCharacter;
+
   constructor(
     public pos: Vec2,
     public profile: DogProfile,
@@ -596,9 +608,27 @@ export class Dog {
     this.rng = rng;
     this.maxStaminaMs = breedStaminaMs(profile.breed, this.skill('conditioning')) * (profile.ageMult ?? 1);
     this.staminaMs = this.maxStaminaMs;
+    this.searchStyle = searchCharacter(profile, 1);
   }
 
   private skill(skill: DogSkill): number { return skillLevel(this.profile.development, skill, this.profile.level); }
+
+  private get searchSpent(): number { return searchFatigue(this.staminaMs / this.maxStaminaMs); }
+  private get searchCastWidth(): number {
+    return this.searchStyle.castWidth - this.searchSpent * SEARCH_FATIGUE.castWidth;
+  }
+  private get searchCastAhead(): number {
+    return this.searchStyle.castAhead - this.searchSpent * SEARCH_FATIGUE.castAhead;
+  }
+  private get searchCastTurn(): number {
+    return this.searchStyle.castTurn - this.searchSpent * SEARCH_FATIGUE.castTurn;
+  }
+  private get searchWindLean(): number {
+    return this.searchStyle.windLean * (1 - this.searchSpent * SEARCH_FATIGUE.windLean);
+  }
+  private get searchCheckInAfterMs(): number {
+    return this.searchStyle.checkInAfterMs * (1 - this.searchSpent * SEARCH_FATIGUE.checkInSooner);
+  }
 
   get scentLevel(): number { return this.skill('scent'); }
 
@@ -702,6 +732,9 @@ export class Dog {
       this.travelDir = null;
       this.travelPace = SEARCH_BRAKE_FLOOR + .1;
       this.localCastGap = Infinity; this.localCastStallMs = 0;
+      this.quietSearchMs = 0;
+      this.checkInMsLeft = 0;
+      this.deliveryPauseMsLeft = 0;
     }
     this.trackHandler(env.hunterPos);
     this.waitingForHandler = false;
@@ -766,6 +799,8 @@ export class Dog {
       this.state = 'recalled';
       this.clearDirection();
       this.resetScentApproach();
+      this.checkInMsLeft = 0;
+      this.quietSearchMs = 0;
     }
 
     if (this.state === 'recalled') {
@@ -964,6 +999,7 @@ export class Dog {
           this.retrieveTargetId = null;
           this.carryingBirdId = null;
           this.retrieveHoldMs = 0;
+          this.deliveryPauseMsLeft = env.deliveryPauseMs ?? 0;
         }
       } else {
         this.gait = 'trot';
@@ -987,6 +1023,8 @@ export class Dog {
       this.state = 'retrieving';
       this.seekTarget = null;
       this.resetScentApproach();
+      this.checkInMsLeft = 0;
+      this.quietSearchMs = 0;
       this.retrieveTargetId = downed.id;
       this.carryingBirdId = null;
       this.retrieveHoldMs = 0;
@@ -1042,6 +1080,13 @@ export class Dog {
       }
     }
 
+    // After the give the dog stays at the delivery spot while the hunter
+    // takes and admires the bird, rather than bolting through his feet.
+    if (this.deliveryPauseMsLeft > 0) {
+      this.deliveryPauseMsLeft = Math.max(0, this.deliveryPauseMsLeft - Math.max(0, dtMs));
+      this.gait = 'still';
+      return;
+    }
     const fieldScent = env.rangeRadius !== undefined && (env.movementScale ?? 1) < 1;
     const smelledBird = this.nearestHiddenBird(birds, env);
     // Legacy approaches retain their forgiving scent margin. In the field,
@@ -1057,6 +1102,8 @@ export class Dog {
     if (fieldScent && !bird && rememberedBird && this.scentSample && this.state === 'tracking'
       && this.checkLostFieldScent(dtMs, movementDt, env, wasWaitingForHandler)) return;
     if (bird) {
+      this.quietSearchMs = 0;
+      this.checkInMsLeft = 0;
       if (this.state !== 'tracking' || this.scentTargetId !== bird.id || this.scentStage === 'none') {
         if (fieldScent && this.slamsInto(bird, env, wasWaitingForHandler)) this.beginSlam(bird);
         else this.beginScentApproach(bird, 'checking');
@@ -1219,6 +1266,8 @@ export class Dog {
     this.tickCoverMemory(dtMs);
     if (this.castTarget) {
       this.castMsLeft -= dtMs;
+      this.quietSearchMs = 0;
+      this.checkInMsLeft = 0;
       if (this.castMsLeft <= 0) this.castTarget = null;
     }
     if (this.castTarget && !this.castArrived) {
@@ -1239,9 +1288,26 @@ export class Dog {
     }
     // Once there, the cast ground is the dog's working centre until it expires.
     if (this.castTarget) env = { ...env, workAnchor: this.castTarget };
+    const continuousSearch = !!(this.localPheasantSearch(env) || this.localPrairieSearch(env) || this.localUplandSearch(env));
+    // Quiet field search: the dog counts time without game or handler
+    // direction. A cast the handler gave suppresses the check-in.
+    if (!this.castTarget) this.quietSearchMs += dtMs;
+    if (this.checkInMsLeft > 0) {
+      this.advanceCheckIn(dtMs, movementDt, env, continuousSearch);
+      return;
+    }
+    if (!this.castTarget && this.isFieldScent(env) && env.hunterPos
+      && this.localCoverBeat === null && this.coverIdx === null
+      && this.quietSearchMs >= this.searchCheckInAfterMs
+      && dist(this.pos, env.hunterPos) > this.effectiveRangeRadius(env) * .55) {
+      this.beginCheckIn();
+      if (this.checkInMsLeft > 0) {
+        this.advanceCheckIn(dtMs, movementDt, env, continuousSearch);
+        return;
+      }
+    }
     const patch = this.chooseCover(env);
     const localBeat = this.localCoverBeat !== null;
-    const continuousSearch = !!(this.localPheasantSearch(env) || this.localPrairieSearch(env) || this.localUplandSearch(env));
     const workDt = localBeat ? dt : movementDt;
     const grace = localBeat ? 1.5 : COVER_GRACE;
     this.emptySearchMs = patch ? 0 : this.emptySearchMs + dtMs;
@@ -1380,10 +1446,26 @@ export class Dog {
       }
       const lateral = fx * (this.pos.y - quarterAnchor.y) - fy * (this.pos.x - quarterAnchor.x);
       // Leaning to an objective, the casts run further out and narrower.
-      const ahead = objective ? .7 : .5, wide = objective ? .6 : .8;
-      if (lateral * this.castSide > range * (objective ? .47 : .62)) this.castSide = -this.castSide;
-      const tx = quarterAnchor.x + fx * range * ahead - fy * this.castSide * range * wide;
-      const ty = quarterAnchor.y + fy * range * ahead + fx * this.castSide * range * wide;
+      // In the open field the breed/progress search character sets the arc;
+      // a close youngster turns back sooner, a wide veteran reaches further.
+      const fieldSearch = this.isFieldScent(env);
+      const ahead = objective ? .7 : fieldSearch ? this.searchCastAhead : .5;
+      const wide = objective ? .6 : fieldSearch ? this.searchCastWidth : .8;
+      const turnAt = objective ? .47 : fieldSearch ? this.searchCastTurn : .62;
+      if (lateral * this.castSide > range * turnAt) this.castSide = -this.castSide;
+      let tx = quarterAnchor.x + fx * range * ahead - fy * this.castSide * range * wide;
+      let ty = quarterAnchor.y + fy * range * ahead + fx * this.castSide * range * wide;
+      // A wind-craft dog leans the cast toward the upwind side of the gun's
+      // line, where its nose carries farther, but never gives up ground
+      // behind the hunter to do it.
+      const windLean = fieldSearch ? this.searchWindLean : 0;
+      if (windLean > 0 && env.windAngle !== undefined) {
+        const uwx = -Math.cos(env.windAngle), uwy = -Math.sin(env.windAngle);
+        const upFwd = Math.max(0, uwx * fx + uwy * fy);
+        const upLat = uwx * -fy + uwy * fx;
+        tx += (fx * upFwd - fy * upLat) * range * windLean;
+        ty += (fy * upFwd + fx * upLat) * range * windLean;
+      }
       this.heading = turnToward(this.heading, Math.atan2(ty - this.pos.y, tx - this.pos.x), 2.4 * dt);
       this.steerOffEdges(dt);
       this.steerToAnchor(dt, quarterAnchor, range);
@@ -1428,9 +1510,13 @@ export class Dog {
         this.markingBirdIds = [];
         this.clearDirection();
         this.resetScentApproach();
+        this.checkInMsLeft = 0;
+        this.quietSearchMs = 0;
         this.gait = 'still';
         return 'stopped';
       case 'release': {
+        this.checkInMsLeft = 0;
+        this.quietSearchMs = 0;
         if (s === 'whoa' || s === 'marking') { this.state = 'quartering'; this.markingBirdIds = []; return 'released'; }
         if (s === 'heel') { this.castOff(); return 'released'; }
         if (s === 'pointing') {
@@ -1457,6 +1543,8 @@ export class Dog {
         this.castArrived = false;
         this.localCoverBeat = null; this.coverIdx = null;
         this.checkedSearchPosition = null;
+        this.checkInMsLeft = 0;
+        this.quietSearchMs = 0;
         return 'cast';
       case 'dead':
         if (!cmd.target || !['quartering', 'tracking', 'heel', 'whoa', 'marking', 'recalled', 'seeking'].includes(s)) return 'busy';
@@ -1468,6 +1556,8 @@ export class Dog {
         this.seekArrived = false;
         this.seekElapsedMs = 0;
         this.checkedSearchPosition = null;
+        this.checkInMsLeft = 0;
+        this.quietSearchMs = 0;
         return 'hunting-dead';
     }
   }
@@ -2047,6 +2137,8 @@ export class Dog {
    * break chase (and won't have marked anything). Returns true if it broke.
    */
   onFlush(rng: RNG, toward: Vec2, watchBirdIds?: readonly number[]): boolean {
+    this.checkInMsLeft = 0;
+    this.quietSearchMs = 0;
     if (watchBirdIds && this.state === 'breaking') return true;
     if (watchBirdIds && ['retrieving', 'recalled', 'heel', 'seeking'].includes(this.state) && !this.searchAreaChecked) return false;
     if (this.searchAreaChecked && (this.state === 'recalled' || this.state === 'heel')) this.state = 'quartering';
@@ -2086,7 +2178,53 @@ export class Dog {
     if (this.state === 'heel') {
       this.state = 'quartering'; this.checkedSearchPosition = null;
       this.emptySearchMs = this.stationarySearchMs = 0;
+      this.quietSearchMs = 0;
+      this.checkInMsLeft = 0;
     }
+  }
+
+  /** Start a brief quiet-terrain swing back toward the handler. */
+  private beginCheckIn(): void {
+    this.checkInMsLeft = this.searchStyle.checkInMaxMs;
+  }
+
+  /** Swing in toward the gun's front, then recast on the other side. Never a
+   * point pose or a stopped-bell cue: the dog stays in quartering, running. */
+  private advanceCheckIn(dtMs: number, movementDt: number, env: DogEnv, continuousSearch: boolean): void {
+    const hunter = env.hunterPos;
+    if (!hunter) { this.endCheckIn(); return; }
+    this.checkInMsLeft -= dtMs;
+    const dt = dtMs / 1000;
+    const range = this.effectiveRangeRadius(env);
+    const near = range * this.searchStyle.checkInNear;
+    if (this.checkInMsLeft <= 0 || dist(this.pos, hunter) <= near) {
+      this.endCheckIn();
+      return;
+    }
+    // Cut back toward the gun's front on the side the dog is already on,
+    // keeping most of its forward ground so the check-in reads clearly without
+    // abandoning the cast. A stationary handler simply draws it in briefly.
+    let tx = hunter.x, ty = hunter.y;
+    if (this.handlerHeading !== null) {
+      const fx = Math.cos(this.handlerHeading), fy = Math.sin(this.handlerHeading);
+      const dx = this.pos.x - hunter.x, dy = this.pos.y - hunter.y;
+      const forward = Math.max(0, dx * fx + dy * fy);
+      const side = Math.sign(fx * dy - fy * dx) || this.castSide;
+      const ahead = Math.max(range * .45, forward * .75);
+      tx = hunter.x + fx * ahead - fy * side * range * .08;
+      ty = hunter.y + fy * ahead + fx * side * range * .08;
+    }
+    this.heading = turnToward(this.heading, Math.atan2(ty - this.pos.y, tx - this.pos.x), 2.8 * dt);
+    this.steerOffEdges(dt);
+    this.gait = 'run';
+    this.advanceSearch(0, this.workingSpeed(env, this.speed) * .95 * movementDt, dt, continuousSearch);
+    if (dist(this.pos, hunter) <= near) this.endCheckIn();
+  }
+
+  private endCheckIn(): void {
+    this.checkInMsLeft = 0;
+    this.quietSearchMs = 0;
+    this.castSide = -this.castSide;
   }
 
   /** A young dog on point may creep forward — and bump the bird. */

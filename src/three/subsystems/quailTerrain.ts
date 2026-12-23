@@ -144,8 +144,8 @@ export function buildQuailTerrainGeometry(
  * map's floor near the hunter and its canopy colour with distance, with this
  * soil detail laid over it; the old field's thatch mat and tints stand down. */
 export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, landscape: LandscapeModel, fieldGround = false,
-  painted?: { texture: {value:THREE.Texture|null}; strength:{value:number} }, kit?: GroundKitSurface): void {
-    material.customProgramCacheKey=()=>`field-surface-v4-${fieldGround?'field':'track'}-${painted?'painted':'procedural'}-kit${kit ? kit.fragment.length : 0}`;
+  painted?: { texture: {value:THREE.Texture|null}; strength:{value:number} }, kit?: GroundKitSurface, trackRoute = false): void {
+    material.customProgramCacheKey=()=>`field-surface-v4-${fieldGround?'field':'track'}-${painted?'painted':'procedural'}-kit${kit ? kit.fragment.length : 0}${trackRoute ? '-route-v3' : ''}`;
     const origin = landscape.worldToProperty(0, 0, { x: 0, y: 0 });
     const floorOrigin = landscape.propertyToWorld(0, 0, { x: 0, z: 0 });
     material.onBeforeCompile = (shader) => {
@@ -158,14 +158,17 @@ export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, lan
       }
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>
         varying vec2 vQuailGround;
+        ${trackRoute ? 'attribute vec2 quailRoute; varying vec2 vQuailRoute;' : ''}
         ${kit ? 'varying vec3 vPropertyWorld;' : ''}
         ${fieldGround ? 'attribute float quailThatch; varying float vQuailThatch;' : ''}`)
         .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
         vQuailGround = (modelMatrix * vec4(transformed, 1.0)).xz;
+        ${trackRoute ? 'vQuailRoute = quailRoute;' : ''}
         ${kit ? 'vPropertyWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;' : ''}
         ${fieldGround ? 'vQuailThatch = quailThatch;' : ''}`);
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
         varying vec2 vQuailGround;
+        ${trackRoute ? 'varying vec2 vQuailRoute;' : ''}
         ${kit ? `varying vec3 vPropertyWorld;\nuniform vec2 uPropertyFloorOrigin;\n${kit.declarations}` : ''}
         ${fieldGround ? 'varying float vQuailThatch;' : ''}
         uniform vec2 uPropertyOrigin;
@@ -275,7 +278,101 @@ export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, lan
         float paintedRange = 1.0 - smoothstep(22.0, 85.0, length(vQuailGround - cameraPosition.xz));
         diffuseColor.rgb *= mix(vec3(1.0), paintedVariation, paintedRange * uPaintedSoilK);
         ` : ''}
+        ${trackRoute ? `
+        // Two compressed wheel strips from route coordinates, with broken
+        // wear, pale dry patches, ghost margins and median stubble. Branch
+        // aprons (route x = 99) keep their vertex coverage untouched.
+        if (abs(vQuailRoute.x) < 3.0) {
+          float along = vQuailRoute.y;
+          float lateral = vQuailRoute.x;
+          float across = abs(lateral);
+          float side = lateral < 0.0 ? -1.0 : 1.0;
+          float vertexAlpha = diffuseColor.a;
+          float routeAA = max(fwidth(lateral), fwidth(along) * 0.35);
+          float detailFade = 1.0 - smoothstep(0.10, 0.70, max(fwidth(lateral), fwidth(along)));
+          float gauge = 0.75 + 0.026 * sin(along * 0.17 + side * 1.3) + 0.012 * sin(along * 0.43 - side * 2.1);
+          gauge += (drift - 0.5) * 0.045 * detailFade;
+          float halfWidth = 0.30 + 0.032 * sin(along * 0.27 + side * 0.7) + (soil - 0.5) * 0.075 * detailFade
+            + (drift - 0.5) * 0.035 * detailFade;
+          float wheelDist = abs(across - gauge);
+          float edgeSoft = 0.045 + min(routeAA * 1.15, 0.15);
+          float wheel = 1.0 - smoothstep(halfWidth - edgeSoft, halfWidth + edgeSoft, wheelDist);
+          float routeWear = quailNoise(vec2(along * 0.37 + side * 15.0, across * 1.25 + 3.0));
+          // Stubble lies across the whole median: read from the signed side, or
+          // the two halves mirror each other into ink blots down the track.
+          float routeStubble = quailNoise(vec2(along * 5.3 + lateral * 1.7, lateral * 11.0 + 47.0)) * 0.55
+            + quailNoise(vec2(along * 14.0 - lateral * 3.1, lateral * 27.0 + 91.0)) * 0.45;
+          float wear = smoothstep(0.27, 0.68, routeWear * 0.70 + soil * 0.18 + drift * 0.12);
+          wear = mix(0.52, wear, detailFade);
+          float wheelAlpha = wheel * (0.20 + 0.72 * wear);
+          float dryDirt = wheel * smoothstep(0.46, 0.72, soil * 0.38 + drift * 0.22 + routeWear * 0.26 + grit * 0.14) * detailFade;
+          float margin = smoothstep(halfWidth + 0.015, halfWidth + 0.085, wheelDist)
+            * (1.0 - smoothstep(halfWidth + 0.095, halfWidth + 0.22 + routeAA, wheelDist));
+          margin *= mix(0.55, smoothstep(0.20, 0.66, routeWear * 0.52 + soil * 0.34 + grit * 0.14), detailFade);
+          float marginAlpha = margin * 0.24;
+          float medianHalf = max(0.12, gauge - halfWidth - 0.055);
+          float median = 1.0 - smoothstep(medianHalf - 0.045, medianHalf + 0.045 + routeAA, across);
+          float stubble = smoothstep(0.56, 0.78, routeStubble * 0.62 + soil * 0.22 + drift * 0.16);
+          float medianAlpha = median * stubble * 0.30 * detailFade;
+          float patternAlpha = clamp(wheelAlpha + marginAlpha + medianAlpha, 0.0, 1.0);
+          if (patternAlpha > 0.001) {
+            vec3 trackColor = diffuseColor.rgb;
+            trackColor *= 1.0 + (grit - 0.5) * 0.22 * detailFade;
+            trackColor = mix(trackColor, trackColor * vec3(1.38, 1.26, 1.08), dryDirt);
+            float marginMix = clamp(marginAlpha / max(patternAlpha, 0.001), 0.0, 1.0);
+            trackColor = mix(trackColor, trackColor * vec3(0.60, 0.55, 0.50), marginMix);
+            float medianMix = clamp(medianAlpha / max(patternAlpha, 0.001), 0.0, 1.0);
+            trackColor = mix(trackColor, trackColor * vec3(1.28, 1.20, 0.94), medianMix);
+            diffuseColor.rgb = trackColor;
+            diffuseColor.a *= patternAlpha;
+          } else {
+            diffuseColor.a = 0.0;
+          }
+          // Fresh snow buries the autumn palette. Leave a subtler, interrupted
+          // pair of compressed tire beds on the same wheel path instead of
+          // exposing dry dirt or carrying over the full autumn wear pattern.
+          float snowCover = clamp(uplandField[1].w, 0.0, 1.0);
+          float snowBlend = smoothstep(0.25, 0.75, snowCover);
+          if (snowBlend > 0.001) {
+            float snowWear = smoothstep(0.24, 0.68, routeWear * 0.68 + soil * 0.20 + drift * 0.12);
+            snowWear = mix(0.52, snowWear, detailFade);
+            float snowPattern = wheel * (0.28 + 0.46 * snowWear);
+            diffuseColor.a = mix(diffuseColor.a, vertexAlpha * snowPattern, snowBlend);
+          }
+        }
+        ` : ''}
       `);
+      if (trackRoute) {
+        // Runs after the shared field-conditions snow mix so the compressed
+        // tire impressions tint the settled snow itself, not hidden soil. The
+        // existing wheel coordinates, noise helpers and shared field uniform
+        // are read-only inputs: no new sampler, uniform, attribute or draw.
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+        if (abs(vQuailRoute.x) < 3.0) {
+          float snowCover = clamp(uplandField[1].w, 0.0, 1.0);
+          float snowBlend = smoothstep(0.25, 0.75, snowCover);
+          if (snowBlend > 0.001) {
+            float along = vQuailRoute.y;
+            float lateral = vQuailRoute.x;
+            float across = abs(lateral);
+            float side = lateral < 0.0 ? -1.0 : 1.0;
+            float routeAA = max(fwidth(lateral), fwidth(along) * 0.35);
+            float detailFade = 1.0 - smoothstep(0.10, 0.70, max(fwidth(lateral), fwidth(along)));
+            float gauge = 0.75 + 0.026 * sin(along * 0.17 + side * 1.3) + 0.012 * sin(along * 0.43 - side * 2.1);
+            gauge += (drift - 0.5) * 0.045 * detailFade;
+            float halfWidth = 0.30 + 0.032 * sin(along * 0.27 + side * 0.7) + (soil - 0.5) * 0.075 * detailFade
+              + (drift - 0.5) * 0.035 * detailFade;
+            float wheelDist = abs(across - gauge);
+            float edgeSoft = 0.045 + min(routeAA * 1.15, 0.15);
+            float wheel = 1.0 - smoothstep(halfWidth - edgeSoft, halfWidth + edgeSoft, wheelDist);
+            float routeWear = quailNoise(vec2(along * 0.37 + side * 15.0, across * 1.25 + 3.0));
+            float snowWear = smoothstep(0.24, 0.68, routeWear * 0.68 + soil * 0.20 + drift * 0.12);
+            snowWear = mix(0.52, snowWear, detailFade);
+            float packedSnow = wheel * (0.55 + 0.45 * snowWear);
+            diffuseColor.rgb *= mix(vec3(1.0), vec3(0.86, 0.89, 0.94), packedSnow * snowBlend);
+          }
+        }`);
+      }
     };
 }
 

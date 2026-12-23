@@ -203,7 +203,8 @@ const screenMaterial = (fragmentShader: string, uniforms: Record<string, THREE.I
 export class PostEffects {
   private width = 1;
   private height = 1;
-  private readonly sceneTarget: THREE.WebGLRenderTarget;
+  /** Scene HDR target; shared so first-use prewarm can match its program keys. */
+  readonly sceneTarget: THREE.WebGLRenderTarget;
   private readonly aoTarget: THREE.WebGLRenderTarget;
   private readonly aoBlurTarget: THREE.WebGLRenderTarget;
   private readonly hdrTarget: THREE.WebGLRenderTarget;

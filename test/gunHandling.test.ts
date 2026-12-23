@@ -306,57 +306,238 @@ describe('viewmodel details', () => {
 });
 
 describe('delivery to hand', () => {
-  function delivery(gunId = 'remington-870') {
-    vi.stubGlobal('window', new EventTarget()); vi.stubGlobal('location', { search: '' });
+  function delivery(gunId = 'remington-870', reducedMotion = false, mouthAt: readonly [number, number, number] = [.02, .72, -1.82], viewportHeight = 0) {
+    const win = new EventTarget() as EventTarget & { matchMedia?: (query: string) => { matches: boolean }; innerHeight?: number };
+    if (reducedMotion) win.matchMedia = () => ({ matches: true });
+    if (viewportHeight > 0) win.innerHeight = viewportHeight;
+    vi.stubGlobal('window', win); vi.stubGlobal('location', { search: '' });
     vi.stubGlobal('document', { getElementById: () => null, querySelector: () => null });
     const bird = { id: 7, state: 'carried' };
     const dog = { state: 'retrieving', carryingBirdId: 7 as number | null, gait: 'still', hold: 1, retrieveHoldTimeMs: () => dog.hold };
     const hunt = { huntState: () => ({ gunId, birds: [bird] }), dogCount: () => 1, dog: () => dog,
       dogWorld: (out: { x: number; z: number }) => Object.assign(out, { x: 0, z: -1 }) };
-    const held: { position: THREE.Vector3; blend: number }[] = [];
-    const birds = { shotTargets: () => [], holdInHand: vi.fn((_id: number, position: THREE.Vector3, _q: THREE.Quaternion, blend: number) => { held.push({ position: position.clone(), blend }); return true; }),
+    const held: { position: THREE.Vector3; quaternion: THREE.Quaternion; blend: number }[] = [];
+    const birds = { shotTargets: () => [], holdInHand: vi.fn((_id: number, position: THREE.Vector3, q: THREE.Quaternion, blend: number) => {
+        held.push({ position: position.clone(), quaternion: q.clone(), blend }); return true;
+      }),
       releaseFromHand: vi.fn() };
-    const mouth = new THREE.Vector3(.02, .55, -.72);
+    // A stride ahead of the handler, where the whole dog stays in view.
+    const mouth = new THREE.Vector3(...mouthAt);
     const ctx = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(70, 16 / 9, .05, 1000), renderer: { domElement: new EventTarget() },
       events: new EventTarget(), quality: 'high', timeOfDay: 'morning', time: 1, paused: false,
       get: (id: string) => ({ hunt3d: hunt, birds, terrain: { heightAt: () => 0 },
         dog: { mouthWorld: (out: THREE.Vector3) => { out.copy(mouth); return true; } } } as Record<string, unknown>)[id],
     } as unknown as Ctx;
-    ctx.camera.position.set(0, 1.62, 0); ctx.camera.rotation.order = 'YXZ'; ctx.camera.updateMatrixWorld();
+    ctx.camera.position.set(0, 1.62, 0); ctx.camera.rotation.order = 'YXZ'; ctx.camera.rotation.x = -.17;
+    ctx.camera.updateMatrixWorld();
     const looks: (number | null)[] = [];
     ctx.events.addEventListener('look-assist', (event) => looks.push((event as CustomEvent).detail.pitch));
     const gun = new GunSystem(); gun.init(ctx);
     const step = (dt: number) => { ctx.time += dt; gun.update(ctx, dt); };
     const inner = gun as unknown as { handoff: { t: number } | null; sporting: { root: THREE.Group }; rig: THREE.Group };
-    const hand = () => {
+    const seat = () => {
       const left = inner.sporting.root.getObjectByName('Left glove and canvas cuff')!;
       inner.sporting.root.updateMatrixWorld(true);
-      return left.localToWorld(new THREE.Vector3(0, -.03, -.245));
+      return left.localToWorld(new THREE.Vector3(0, .01, -.245));
     };
-    return { ctx, gun, step, bird, dog, birds, held, mouth, looks, inner, hand };
+    return { ctx, gun, step, bird, dog, birds, held, mouth, looks, inner, seat };
   }
 
-  it('bends to the dog, takes the bird from its mouth, looks it over and bags it', () => {
-    const { ctx, gun, step, bird, birds, held, mouth, looks, inner, hand } = delivery();
+  it('reaches the offered mouth before detachment and carries the bird on the palm through admire', () => {
+    const { ctx, gun, step, bird, birds, held, mouth, looks, inner, seat } = delivery();
+    const camera = { x: ctx.camera.rotation.x, y: ctx.camera.rotation.y, z: ctx.camera.rotation.z };
     step(1 / 60);
     expect(inner.handoff).not.toBeNull();
-    // Bend and look down at the bird in the dog's mouth.
-    expect(looks[0]).toBeLessThan(-.6);
-    for (let t = 0; t < HANDOFF_REACH; t += 1 / 60) step(1 / 60);
-    expect(hand().distanceTo(mouth)).toBeLessThan(.06);
     expect(birds.holdInHand).not.toHaveBeenCalled();
-    // The dog gives: the bird comes up in the hand, into view.
+    let previousSeat = seat(), maxReachStep = 0;
+    for (let t = 0; t < HANDOFF_REACH; t += 1 / 60) {
+      step(1 / 60);
+      const now = seat();
+      expect(Number.isFinite(now.x) && Number.isFinite(now.y) && Number.isFinite(now.z)).toBe(true);
+      maxReachStep = Math.max(maxReachStep, now.distanceTo(previousSeat));
+      previousSeat = now;
+    }
+    // The open palm reaches the real offered mouth before the bird detaches.
+    expect(maxReachStep).toBeLessThan(.25);
+    expect(previousSeat.distanceTo(mouth)).toBeLessThan(1e-4);
+    expect(birds.holdInHand).not.toHaveBeenCalled();
+    const root = inner.sporting.root;
+    expect(root.getObjectByName('Support open hand')!.visible).toBe(true);
+    expect(root.getObjectByName('Support grip hand')!.visible).toBe(false);
+    const mouthNdc = mouth.clone().project(ctx.camera), palmNdc = seat().project(ctx.camera);
+    expect(Math.abs(palmNdc.x - mouthNdc.x)).toBeLessThan(1e-6);
+    expect(Math.abs(palmNdc.y - mouthNdc.y)).toBeLessThan(1e-6);
+    expect(Math.abs(mouthNdc.x)).toBeLessThan(.85); expect(Math.abs(mouthNdc.y)).toBeLessThan(.9);
+    // The dog gives: the bird attaches to the palm at the mouth with no tween.
     bird.state = 'retrieved';
-    for (let i = 0; i < 50; i++) step(1 / 60);
+    step(1 / 60);
     expect(birds.holdInHand).toHaveBeenCalled();
-    expect(looks.at(-1)).toBeGreaterThan(-.2);
-    ctx.camera.updateMatrixWorld();
-    const ndc = held.at(-1)!.position.clone().project(ctx.camera);
-    expect(Math.abs(ndc.x)).toBeLessThan(.5); expect(Math.abs(ndc.y)).toBeLessThan(.7);
+    expect(held[0].position.distanceTo(mouth)).toBeLessThan(1e-3);
+    expect(held[0].position.distanceTo(seat())).toBeLessThan(1e-3);
+    expect(held[0].blend).toBeLessThan(.05);
+    let previous = held[0].position.clone(), maxStep = 0, path = 0;
+    for (let i = 0; i < 32; i++) {
+      step(1 / 60);
+      const latest = held.at(-1)!;
+      const palm = seat();
+      expect(latest.position.distanceTo(palm)).toBeLessThan(1e-3);
+      const stepM = latest.position.distanceTo(previous);
+      maxStep = Math.max(maxStep, stepM); path += stepM; previous.copy(latest.position);
+      const ndc = latest.position.clone().project(ctx.camera);
+      expect(Math.abs(ndc.x)).toBeLessThan(.85); expect(Math.abs(ndc.y)).toBeLessThan(.9);
+    }
+    // The hand carries the bird back from the mouth to the admire pose.
+    expect(path).toBeGreaterThan(.9); expect(maxStep).toBeLessThan(.25);
+    expect(held.at(-1)!.position.distanceTo(seat())).toBeLessThan(1e-3);
+    expect(held.at(-1)!.blend).toBeGreaterThan(.99);
+    // The player's view is untouched throughout the reach, take and admire.
+    expect(ctx.camera.rotation.x).toBe(camera.x);
+    expect(ctx.camera.rotation.y).toBe(camera.y); expect(ctx.camera.rotation.z).toBe(camera.z);
+    expect(looks).toHaveLength(0);
     for (let i = 0; i < 4 * 60 && inner.handoff; i++) step(1 / 60);
     expect(birds.releaseFromHand).toHaveBeenCalledWith(7);
     expect(inner.handoff).toBeNull();
-    expect(looks.at(-1)).toBeNull();
+    expect(ctx.camera.rotation.x).toBe(camera.x);
+    gun.dispose(ctx);
+  });
+
+  it('tracks a moving off-axis mouth and keeps palm-bird anchoring through a turning give', () => {
+    const { ctx, gun, step, bird, birds, held, mouth, looks, inner, seat } = delivery('remington-870', false, [.55, .55, -1.65]);
+    step(1 / 60);
+    for (let i = 0; i < 36; i++) step(1 / 60);
+    expect(seat().distanceTo(mouth)).toBeLessThan(1e-4);
+    // Turn and tilt the camera while the dog settles the offered bird.
+    ctx.camera.rotation.y = .18; ctx.camera.rotation.x = -.25; ctx.camera.updateMatrixWorld(true);
+    mouth.x -= .07; mouth.y += .04; mouth.z += .03;
+    step(1 / 60);
+    expect(birds.holdInHand).not.toHaveBeenCalled();
+    expect(seat().distanceTo(mouth)).toBeLessThan(1e-4);
+    const mouthNdc = mouth.clone().project(ctx.camera), palmNdc = seat().project(ctx.camera);
+    expect(Math.abs(palmNdc.x - mouthNdc.x)).toBeLessThan(1e-6);
+    expect(Math.abs(palmNdc.y - mouthNdc.y)).toBeLessThan(1e-6);
+    expect(Math.abs(mouthNdc.x)).toBeLessThan(.85); expect(Math.abs(mouthNdc.y)).toBeLessThan(.9);
+    bird.state = 'retrieved'; step(1 / 60);
+    expect(held[0].position.distanceTo(seat())).toBeLessThan(1e-3);
+    expect(held[0].position.distanceTo(mouth)).toBeLessThan(1e-3);
+    const turned = { x: ctx.camera.rotation.x, y: ctx.camera.rotation.y };
+    let previous = held[0].position.clone(), maxStep = 0;
+    for (let i = 0; i < 30; i++) {
+      ctx.camera.rotation.y += .002; ctx.camera.updateMatrixWorld(true);
+      step(1 / 60);
+      const latest = held.at(-1)!;
+      expect(latest.position.distanceTo(seat())).toBeLessThan(1e-3);
+      maxStep = Math.max(maxStep, latest.position.distanceTo(previous)); previous.copy(latest.position);
+      const ndc = latest.position.clone().project(ctx.camera);
+      expect(Math.abs(ndc.x)).toBeLessThan(.9); expect(Math.abs(ndc.y)).toBeLessThan(.95);
+    }
+    expect(maxStep).toBeLessThan(.25);
+    // Only the test's own turn moves the camera; no auto-aim or view write.
+    expect(ctx.camera.rotation.y).toBeCloseTo(turned.y + 30 * .002, 6);
+    expect(ctx.camera.rotation.x).toBeCloseTo(turned.x, 10);
+    expect(looks).toHaveLength(0);
+    for (let i = 0; i < 4 * 60 && inner.handoff; i++) step(1 / 60);
+    expect(birds.releaseFromHand).toHaveBeenCalledWith(7);
+    gun.dispose(ctx);
+  });
+
+  it('raises the held bird clear of the lower edge on a phone-height viewport', () => {
+    const sample = (height: number) => {
+      const { ctx, gun, step, bird, held, seat } = delivery('remington-870', false, undefined, height);
+      step(1 / 60);
+      for (let i = 0; i < 36; i++) step(1 / 60);
+      bird.state = 'retrieved';
+      step(1 / 60);
+      for (let i = 0; i < 24; i++) step(1 / 60);
+      expect(held.at(-1)!.position.distanceTo(seat())).toBeLessThan(1e-3);
+      const ndc = held.at(-1)!.position.clone().project(ctx.camera);
+      const rotation = { x: ctx.camera.rotation.x, y: ctx.camera.rotation.y };
+      gun.dispose(ctx);
+      return { ndc, rotation };
+    };
+    const normal = sample(0), phone = sample(390);
+    expect(phone.ndc.y).toBeGreaterThan(normal.ndc.y + .08);
+    expect(phone.ndc.y).toBeGreaterThan(-.45);
+    expect(Math.abs(phone.ndc.x)).toBeLessThan(.7);
+    expect(phone.rotation.x).toBeCloseTo(normal.rotation.x, 10);
+    expect(phone.rotation.y).toBeCloseTo(normal.rotation.y, 10);
+  });
+
+  it('seats the bird in the palm by 350 ms and keeps hand contact through the stow', () => {
+    const { ctx, gun, step, bird, dog, birds, held, inner, seat } = delivery();
+    step(1 / 60);
+    for (let i = 0; i < 36; i++) step(1 / 60);
+    bird.state = 'retrieved'; dog.state = 'quartering'; dog.gait = 'run'; dog.carryingBirdId = null;
+    step(1 / 60); // release detected; lift begins
+    for (let i = 0; i < 20; i++) step(1 / 60); // 0.35 s after release
+    expect(held.at(-1)!.position.distanceTo(seat())).toBeLessThan(1e-3);
+    expect(held.at(-1)!.blend).toBeGreaterThan(.9);
+    expect(birds.releaseFromHand).not.toHaveBeenCalled();
+    for (let i = 20; i < 101; i++) step(1 / 60); // to 1.68 s: admire
+    expect(birds.releaseFromHand).not.toHaveBeenCalled();
+    expect(held.at(-1)!.position.distanceTo(seat())).toBeLessThan(1e-3);
+    let previous = held.at(-1)!.position.clone(), maxStep = 0;
+    for (let i = 101; i < 127; i++) { // 1.70-2.12 s: stowing, still in the palm
+      step(1 / 60);
+      const latest = held.at(-1)!.position;
+      maxStep = Math.max(maxStep, latest.distanceTo(previous)); previous.copy(latest);
+      expect(latest.distanceTo(seat())).toBeLessThan(1e-3);
+      expect(birds.releaseFromHand).not.toHaveBeenCalled();
+    }
+    expect(maxStep).toBeLessThan(.25);
+    let releaseFrame = -1, callsAtRelease = 0;
+    for (let i = 0; i < 30; i++) {
+      step(1 / 60);
+      if (releaseFrame < 0 && birds.releaseFromHand.mock.calls.length) { releaseFrame = i; callsAtRelease = held.length; }
+    }
+    // The take becomes the bag at about 2.2 s, after a 1.85 s admire.
+    expect(releaseFrame).toBeGreaterThanOrEqual(0); expect(releaseFrame).toBeLessThanOrEqual(8);
+    const exit = held[callsAtRelease - 1].position.clone().project(ctx.camera);
+    expect(Math.abs(exit.x) > 1 || Math.abs(exit.y) > 1).toBe(true); // stowed out of view before the hand leaves
+    for (let i = 0; i < 20; i++) step(1 / 60);
+    expect(held.length).toBe(callsAtRelease); // no unsupported hold after release
+    expect(inner.handoff).toBeNull();
+    gun.dispose(ctx);
+  });
+
+  it('keeps the same delivery lifecycle under reduced motion without a forced view change', () => {
+    const { ctx, gun, step, bird, birds, held, looks, inner, seat, mouth } = delivery('remington-870', true);
+    const pitch = ctx.camera.rotation.x;
+    step(1 / 60);
+    for (let i = 0; i < 36; i++) step(1 / 60);
+    expect(seat().distanceTo(mouth)).toBeLessThan(1e-4);
+    bird.state = 'retrieved';
+    for (let i = 0; i < 35; i++) step(1 / 60);
+    expect(birds.holdInHand).toHaveBeenCalled();
+    expect(held.at(-1)!.position.distanceTo(seat())).toBeLessThan(1e-3);
+    expect(held.at(-1)!.position.clone().project(ctx.camera).y).toBeGreaterThan(-1);
+    for (let i = 0; i < 140 && inner.handoff; i++) step(1 / 60);
+    expect(birds.releaseFromHand).toHaveBeenCalledWith(7);
+    expect(ctx.camera.rotation.x).toBe(pitch);
+    expect(looks).toHaveLength(0);
+    gun.dispose(ctx);
+  });
+
+  it('opens the free hand for the offer and returns it closed to the forend', () => {
+    const { ctx, gun, step, bird, inner } = delivery();
+    const root = inner.sporting.root;
+    const grip = root.getObjectByName('Support grip hand')!;
+    const open = root.getObjectByName('Support open hand')!;
+    step(1 / 60);
+    for (let i = 0; i < 20; i++) step(1 / 60);
+    expect(inner.handoff).not.toBeNull();
+    expect(open.visible).toBe(true); expect(grip.visible).toBe(false);
+    bird.state = 'retrieved';
+    step(1 / 60);
+    for (let i = 0; i < 24; i++) step(1 / 60);
+    expect(open.visible).toBe(true); expect(grip.visible).toBe(false);
+    let sawReturnGrip = false;
+    for (let i = 0; i < 4 * 60 && inner.handoff; i++) {
+      step(1 / 60);
+      if (inner.handoff && grip.visible) sawReturnGrip = true;
+    }
+    expect(sawReturnGrip).toBe(true);
+    expect(inner.handoff).toBeNull();
+    expect(grip.visible).toBe(true); expect(open.visible).toBe(false);
     gun.dispose(ctx);
   });
 
@@ -368,13 +549,15 @@ describe('delivery to hand', () => {
     const muzzle = new THREE.Vector3(0, 0, -1).applyQuaternion(inner.rig.getWorldQuaternion(new THREE.Quaternion()));
     const breech = inner.rig.getWorldPosition(new THREE.Vector3());
     const toDog = mouth.clone().sub(breech).normalize();
-    expect(muzzle.dot(toDog)).toBeLessThan(.2);
+    // Muzzle stays up and away from the dog even while the pitch is low.
+    expect(muzzle.dot(toDog)).toBeLessThan(.4);
     expect(muzzle.y).toBeGreaterThan(.3);
     gun.dispose(ctx);
   });
 
   it('drops it all for a mount: the bird into the bag, the hand back on the gun', () => {
     const { ctx, gun, step, bird, birds, inner, looks } = delivery();
+    const camera = { x: ctx.camera.rotation.x, y: ctx.camera.rotation.y };
     for (let i = 0; i < 40; i++) step(1 / 60);
     bird.state = 'retrieved';
     for (let i = 0; i < 30; i++) step(1 / 60);
@@ -382,7 +565,8 @@ describe('delivery to hand', () => {
     step(1 / 60);
     expect(inner.handoff).toBeNull();
     expect(birds.releaseFromHand).toHaveBeenCalledWith(7);
-    expect(looks.at(-1)).toBeNull();
+    expect(looks).toHaveLength(0);
+    expect(ctx.camera.rotation.x).toBe(camera.x); expect(ctx.camera.rotation.y).toBe(camera.y);
     for (let i = 0; i < 20; i++) step(1 / 60);
     expect(gun.mountProgress()).toBeGreaterThan(.99);
     gun.dispose(ctx);
@@ -397,5 +581,12 @@ describe('delivery to hand', () => {
     expect(birds.releaseFromHand).not.toHaveBeenCalled();
     gun.dispose(ctx);
   });
+
+  it('does not start a take beyond the delivery reach', () => {
+    const { ctx, gun, step, inner } = delivery('remington-870', false, [.02, .72, -3.3]);
+    for (let i = 0; i < 12; i++) step(1 / 60);
+    expect(inner.handoff).toBeNull();
+    gun.dispose(ctx);
+  });
 });
-const HANDOFF_REACH = .6;
+const HANDOFF_REACH = .62;

@@ -1,0 +1,69 @@
+# Field update · 22 December 2026
+
+For menus and settings, see the older [implementation companion](aaa-implementation-2026-12-20.md).
+
+**Scope.** Checked against current source. Everything here is in the current playable copy, build `f999c218619cb2f1` (candidate H), which replaced the earlier D copy. It has been checked in automated desktop browsers, with touch and phone sizes emulated, but not yet on a physical phone or by other players.
+
+## Your first hunt
+
+From Home open **Quick Hunt** with **Quail Fields** and **South Gate**, then **Head to the field**. The hunt opens at the truck: your dog waits in the box, the ground’s name, hour and weather sit in the corner, and nothing else covers the view. **Enter the field** drops the tailgate and lets the dog out; **Hunt details** opens the full panel for dog, shotgun, challenge and settings, and **Back to arrival** returns. Quick Hunt unlocks every kit, with default **Guided** carrying **GPS + map** and **Purist** on **Gear** bell only. A new Career starts with a **Bell** even under Guided. Better tracking unlocks with Hunter levels.
+
+On point, hold `G`, middle mouse or **Look** to narrow the view, lower the gun and keep moving. Walk in slowly, changing your angle if cover hides her. She holds until the bird rises or patience ends. No button flushes it.
+
+In quiet spells she may swing back across your front, still moving, for a quick glance. That is a **quiet check-in**, not a point. The bell keeps sounding and the beeper stays silent. A true point freezes her toward scent, tail high, paw raised, and the bell stops.
+
+## What the field looks like now
+
+Low sun shines through grass and leaves, so walking into the light shows glowing cover instead of black shapes. Sand plum on Quail Fields now stands waist to head high; you see over most of it to the dog and the country beyond. A bush you push through thins right at your face and never fills the screen. Quail Fields, Cattail Coverts and Chukar Ridge have proper piled clouds, bare ground shows its clods and grit, and deep shade stays readable. Chukar’s River Road opens on the canyon wall instead of the underside of a gate. The far side of that canyon now carries a full basalt rim. None of this changes where birds are or what hides them from the dog.
+
+The field also speaks with one voice. When the dog points, the point is the only message: old scent hints drop at once, and the status line never repeats what the locator already says. A bell-only kit still tells you nothing the bell cannot.
+
+## Dog, day and challenge
+
+Career skills are **Scent work**, **Steadiness**, **Retrieving**, **Handling** and **Conditioning**. **Dog range** offers **Close**, **Medium** and **Big running**. Handling extends range, Conditioning stamina and speed. Scent work sharpens the nose, Steadiness steadies points, Retrieving improves retrieves. Tired dogs shorten casts and check in sooner.
+
+An ordinary hunt's day character varies, from bigger, tighter, steadier coveys to looser groups and more runners, within normal limits. Same seed and setup repeats the day. Changing **Light** at the tailgate changes the hour and patience, not the coveys.
+
+**Challenge** sets pressure: **Relaxed** has more birds, **Balanced** is standard, **Wild** has fewer, warier birds. **Loaded field** is a Quick Hunt preserve day with dense cover and no daily limit; Career keeps limits. **The Home Place** stays its fixed Balanced frost morning.
+
+## Wind and weather
+
+On the [Quick Hunt **Day** step](../../prepare3d.html?mode=quick&step=day), **Weather** offers **Any**, **Mild**, **Frost**, **Hot**, **Rain** and **Snow**; **Wind** offers **Any**, **Calm**, **Breezy** and **Strong**. Quick keeps a fixed choice; Career rolls weather by season and ground and wind per hunt.
+
+**Frost** extends the dog’s scent reach and steadies birds. **Rain** cuts scent reach and steadies birds; **snow** holds birds and shortens unmarked-fall search. **Hot** drains stamina faster, cuts scent reach and loosens birds. **Breezy** and **strong** wind extend the dog’s scent reach, but make birds jumpier and carry your dog’s own scent farther downwind. Cold, wet or windy days lean day-character coveys tighter; heat loosens them.
+
+## Passing fronts
+
+A passing front turns the wind on about a third of eligible Quick Hunts (**Wind: Any**) and Career hunts; fixed wind, Training, goshawk and The Home Place never get one. The countdown uses active field time. A turn starts between 2:30 and 5:00, turns the bearing 75–135° over 45 seconds and raises strength one step, up to Strong; when strength rises, birds not held on point adjust once. Bearing is **wind toward**, where the air moves.
+
+Before a turn, the wind readout shows the target and countdown (for example **BREEZY · NW 3:02**), then **TURNING NW**; the survey map spells out the opening wind, target and strength. To reproduce, use a fresh profile with Quail Fields, Weather **Any**, Wind **Any**, then open [Quick Hunt with `seed=1`](../../index3d.html?play=quick&seed=1). At 3:02 active time the wind turns toward NW and rises from breezy to strong.
+
+## Cattail Coverts entries
+
+In [Cattail Coverts preparation](../../prepare3d.html?mode=quick&area=pheasant-coverts&step=ground), **Truck entry** offers **1. South Gate**, **2. West Track** and **3. Stock Pond**. Stock Pond starts at the north hayfield gate, follows the CRP edge and the pond’s east and south shores, then crosses fences to the farm junction. Old entries keep layout and seed order. The Home Place still starts at West Track.
+
+## Field record and prints
+
+In [career preparation](../../prepare3d.html?mode=career&step=dog)’s **Dog** step, the selected working dog’s age and XP panel has **Field record →** (the active lead is selected by default). On the same step, retired dogs are listed under **On the porch**.
+
+A working dog’s **Field record** has **Rename** beside its breed and role. Choose **Rename**, enter **New name**, then **Save**; **Cancel** or `Esc` leaves the name unchanged. Empty, duplicate or invalid names are refused inline, and a failed save keeps the old name. Renaming changes only that dog; past journal notes keep the names written then. Retired dogs’ **Field record** is read-only, with no **Rename** or ground-return links.
+
+After an ordinary shotgun hunt, **Hunt complete** shows the full live tailgate photo. Click to enlarge or **Save photo**. **Field journal** keeps your latest 30 career hunts; the newest 12 keep a small print with **Save print**. Older entries keep the written note. **Field record → Days afield** shows the memory day and up to two other days, with **Save print** where the print is still kept. Quick Hunts add no career journal entry.
+
+**Legacy limits.** Older saves show only what their journal can support. Old days without dog IDs count only when they unambiguously match one dog; ambiguous same-name/same-breed days are left out. Hunts beyond the latest 30 add no journal days to a dog’s record, and earlier history is never invented. Existing names longer than current entry rules stay as written unless you choose to rename.
+
+## Controls
+
+**Keyboard and mouse.** `WASD` walk, `Shift` runs, mouse looks. Hold `G` or middle mouse for Look Closer. **Survey** (`M`) opens the map. **Close** (`Esc`) returns. `Q`/`Z`/`X`/`C`/`V` whistle, whoa, hunt on, cast, dead bird. `R` reloads. Hold right mouse to aim and click left to fire, or `F` to raise or lower, then `Space` to fire.
+
+**Touch.** Drag left to walk or run; drag right to look. Hold **Look** for Look Closer. **Whistle**, **Whoa** and **Dog ▸** cover **Hunt on**, **This way** and **Dead bird**. Hold **Shotgun**, drag to swing, release to fire. Release over **Lower** cancels. Tap **Lower** to lower the gun. **Reload** loads a shell. **Survey** opens the map and **Close** returns. **Pause** opens the menu and **Return to the field** resumes.
+
+**Optional walking view.** In the field, open **Pause → Settings → Camera comfort → Walking** and choose **Trial · 63° (optional)** or **Wide · 70° (standard)**. It changes walking view only; aimed sights and **Look Closer** keep their own views. **Wide** stays standard.
+
+## Settings, build IDs and offline
+
+**Which copy is running.** On [Home](../../index.html), open the **Version …** line (tooltip **What’s new**) to see **Playing**, **Installed build**, **Latest**, **Server build** and any **Waiting build**. If **Playing** and **Latest** show the same version label, compare **Installed build** with **Server build**; **Installed build** is reported by the active offline copy.
+
+**Offline.** Open **Install & offline** on Home or **Settings → Install & offline play** in hunt preparation. Wait for **3D game saved for offline play. 2D artwork is saved as you visit it.** before disconnecting; the 3D game saves as one complete set. If offline saving fails, reconnect and choose **Try offline saving again**. Offline, **Latest** and **Server build** show **Unavailable**. If it reports an older offline copy, finish the hunt and close other game windows to update. When **Update game** is offered for a newer build, finish any active hunt first. Saves and offline copies belong to one browser profile and address. Use **Export save** and **Import save…** in hunt preparation’s **Settings → Your save**.
+
+Human play, real-speaker listening and physical phone/offline checks remain [unverified](real-player-gate-sheet.md).

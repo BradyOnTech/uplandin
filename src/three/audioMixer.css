@@ -1,0 +1,68 @@
+/* Shared small-screen volume mixer: used by the field/pause settings and hunt preparation. */
+.audio-mixer {
+  --mix-ink: #2f3a28;
+  --mix-muted: #62705a;
+  --mix-accent: #667351;
+  --mix-line: #a6947033;
+  --mix-track: #5d694d36;
+  --mix-thumb: #fbf8ef;
+  --mix-thumb-line: #46563a45;
+  --mix-focus: #8a6d36;
+  display: grid;
+  gap: 9px;
+  min-width: 0;
+  padding: 12px 14px 10px;
+  color: var(--mix-ink);
+  background: linear-gradient(180deg, #fffdf566, #e9e2d124);
+  border-radius: 10px;
+  box-shadow: inset 0 0 0 1px var(--mix-line);
+}
+.audio-mixer.compact { gap: 7px; padding: 10px 12px 8px; }
+.audio-mixer-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 14px; min-width: 0; }
+.audio-mixer-title { min-width: 0; }
+.audio-mixer-kicker { margin: 0 0 2px; color: #7a673f; font: 700 9.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .14em; text-transform: uppercase; }
+.audio-mixer h3 { margin: 0; color: var(--mix-ink); font: 400 21px/1.1 var(--menu-serif, Georgia, "Times New Roman", serif); letter-spacing: -.02em; }
+.audio-mixer.compact h3 { font-size: 19px; }
+.audio-mixer-mute { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 40px; margin: -4px 0; padding: 4px 2px; color: var(--mix-ink); cursor: pointer; font: 650 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; user-select: none; }
+.audio-mixer-mute input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+.audio-mixer-switch { position: relative; flex: none; width: 38px; height: 22px; border-radius: 99px; background: var(--mix-track); box-shadow: inset 0 0 0 1px var(--mix-line); transition: background-color .16s; }
+.audio-mixer-switch::after { content: ""; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: var(--mix-thumb); box-shadow: 0 1px 3px #141c1638; transition: transform .16s; }
+.audio-mixer-mute input:checked + .audio-mixer-switch { background: var(--mix-accent); }
+.audio-mixer-mute input:checked + .audio-mixer-switch::after { transform: translateX(16px); }
+.audio-mixer-mute input:focus-visible + .audio-mixer-switch { outline: 2px solid var(--mix-focus); outline-offset: 3px; }
+.audio-mixer-mute-state { min-width: 1.7em; color: var(--mix-muted); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.audio-mixer-rows { display: grid; gap: 2px; }
+.audio-mixer-row { display: grid; grid-template-columns: minmax(78px, auto) minmax(0, 1fr) 36px; align-items: center; gap: 10px; min-height: 32px; }
+.audio-mixer-row label { color: var(--mix-ink); font: 650 12.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; white-space: nowrap; }
+.audio-mixer-value { color: var(--mix-muted); font: 650 11.5px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: right; font-variant-numeric: tabular-nums; }
+.audio-mixer input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: 32px; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer; touch-action: pan-y; }
+.audio-mixer input[type=range]::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: linear-gradient(90deg, var(--mix-accent) 0 var(--mix-fill, 100%), var(--mix-track) var(--mix-fill, 100%) 100%); }
+.audio-mixer input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 20px; height: 20px; margin-top: -7.5px; border: 1px solid var(--mix-thumb-line); border-radius: 50%; background: var(--mix-thumb); box-shadow: 0 1px 4px #141c163d; }
+.audio-mixer input[type=range]::-moz-range-track { height: 5px; border-radius: 99px; background: var(--mix-track); }
+.audio-mixer input[type=range]::-moz-range-progress { height: 5px; border-radius: 99px; background: var(--mix-accent); }
+.audio-mixer input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 1px solid var(--mix-thumb-line); border-radius: 50%; background: var(--mix-thumb); box-shadow: 0 1px 4px #141c163d; }
+.audio-mixer input[type=range]:focus-visible { outline: 2px solid var(--mix-focus); outline-offset: 2px; }
+.prep-dialog .audio-mixer { --mix-ink: var(--cream); --mix-muted: var(--muted); --mix-accent: var(--gold); --mix-line: #ffffff1c; --mix-track: #ffffff26; --mix-thumb: #20372d; --mix-thumb-line: #ffffff66; --mix-focus: var(--gold); background: #ffffff0a; }
+.prep-dialog .audio-mixer-kicker { color: var(--gold); }
+#field-audio-mixer { min-width: 0; }
+@media (max-width: 380px) {
+  .audio-mixer-row { grid-template-columns: minmax(0, 1fr) 36px; row-gap: 0; padding: 2px 0; }
+  .audio-mixer-row label { grid-column: 1; grid-row: 1; }
+  .audio-mixer-value { grid-column: 2; grid-row: 1; }
+  .audio-mixer-row input[type=range] { grid-column: 1 / -1; grid-row: 2; height: 36px; }
+}
+@media (pointer: coarse) {
+  .audio-mixer-mute { min-height: 44px; }
+  .audio-mixer-row { min-height: 38px; }
+  .audio-mixer input[type=range] { height: 40px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) .audio-mixer-switch,
+  :root:not([data-reduced-motion="full"]) .audio-mixer-switch::after { transition: none; }
+}
+:root[data-reduced-motion="reduce"] .audio-mixer-switch,
+:root[data-reduced-motion="reduce"] .audio-mixer-switch::after { transition: none; }
+@media (forced-colors: active) {
+  .audio-mixer { border: 1px solid CanvasText; }
+  .audio-mixer-switch { border: 1px solid ButtonText; }
+}

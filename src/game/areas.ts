@@ -35,11 +35,17 @@ export interface AreaLandmark {
   name: string;
   kind: LandmarkKind;
   position: Vec2;
+  /** Half-width in property yards of a working farm gateway cut through a
+   * fence landmark. Leave unset for decorative fence markers. */
+  gateHalfWidth?: number;
 }
 
 export interface AreaTrail {
   id: string;
   points: Vec2[];
+  /** When set, this route biases initial encounter placement only from this
+   * truck entry, so an added walk-in does not recalibrate older seeds. */
+  placementEntry?: string;
 }
 
 export interface DropPoint {
@@ -249,20 +255,62 @@ function pheasantGeography(w: number, h: number) {
   const westShoulder = pointOffDrop(west, 108, 62);
   const westFieldEntry = pointOffDrop(west, 68, 55);
   const junction = base.trails[0].points.at(-1)!;
-  const landmarks = [
+  // The north hayfield entry makes the Stock Pond side of the farm a
+  // separate walk-in. Its lane follows the CRP edge, works the pond from
+  // the east and south shores, then crosses the section fences to the
+  // existing junction. The point sits clear of every cover patch so old
+  // South Gate and West Track seeds keep their candidate order.
+  const stockPondGate = { x: 1285, y: 6 };
+  const stockPondPosition = { x: 1285, y: 26 };
+  const stockPondRoute: Vec2[] = [
+    stockPondPosition,
+    { x: 1250, y: 74 },
+    { x: 1215, y: 88 },
+    { x: 1160, y: 90 },
+    { x: 1118, y: 108 },
+    { x: 1150, y: 124 },
+    { x: 1150, y: 154 },
+    { x: 1148, y: 184 },
+    { x: 1140, y: 208 },
+    { x: 1112, y: 222 },
+    { x: 1076, y: 225 },
+    { x: 1040, y: 218 },
+    { x: 1002, y: 226 },
+    { x: 965, y: 250 },
+    { x: 930, y: 262 },
+    { x: 900, y: 276 },
+    { x: 882, y: 287 },
+    { x: 866, y: 304 },
+    { x: 826, y: 328 },
+    { x: 778, y: 365 },
+    { x: 732, y: 407 },
+    junction,
+  ];
+  const stockPondDrop: DropPoint = {
+    id: 'stock-pond', name: 'Stock Pond', position: stockPondPosition,
+    heading: Math.atan2(stockPondRoute[1].y - stockPondPosition.y, stockPondRoute[1].x - stockPondPosition.x),
+    safetyRadius: 48, landmarkId: 'north-field-gate',
+  };
+  const landmarks: AreaLandmark[] = [
     ...base.landmarks,
-    { id: 'south-slough', name: 'South Slough', kind: 'pond' as const, position: southSlough },
-    { id: 'west-pothole', name: 'West Pothole', kind: 'pond' as const, position: westPothole },
-    { id: 'old-homestead', name: 'Old Homestead', kind: 'barn' as const, position: oldHomestead },
-  ] satisfies AreaLandmark[];
+    { id: 'south-slough', name: 'South Slough', kind: 'pond', position: southSlough },
+    { id: 'west-pothole', name: 'West Pothole', kind: 'pond', position: westPothole },
+    { id: 'old-homestead', name: 'Old Homestead', kind: 'barn', position: oldHomestead },
+  ];
   const northFence = pheasantWestFence(landmarks).at(-1)!;
-  landmarks.push({ id: 'north-fence', name: 'North Fence', kind: 'fence', position: northFence });
+  landmarks.push(
+    { id: 'north-fence', name: 'North Fence', kind: 'fence', position: northFence },
+    { id: 'north-field-gate', name: 'North Field Gate', kind: 'fence', position: stockPondGate, gateHalfWidth: 4.2 },
+  );
   return {
     ...base,
-    dropPoints: [south, west].map((drop, index) => {
-      const next = index === 0 ? southApproach : pointOffDrop(west, 35, 28);
-      return { ...drop, heading: Math.atan2(next.y - drop.position.y, next.x - drop.position.x) };
-    }),
+    dropPoints: [
+      ...base.dropPoints.map((drop, index) => {
+        const next = index === 0 ? southApproach : pointOffDrop(west, 35, 28);
+        return { ...drop, heading: Math.atan2(next.y - drop.position.y, next.x - drop.position.x) };
+      }),
+      stockPondDrop,
+    ],
     landmarks,
     // Cover follows the farm: CRP blocks, fencerows and a grassed waterway,
     // then the authored pond pockets and farmstead windbreak take precedence.
@@ -304,6 +352,7 @@ function pheasantGeography(w: number, h: number) {
         { x: westPothole.x + 106, y: westPothole.y + 108 }, northFence] },
       { id: 'homestead-fence-edge', points: [homesteadFarCorner,
         { x: oldHomestead.x - 90, y: oldHomestead.y - 106 }, northFence] },
+      { id: 'stock-pond-line', points: stockPondRoute, placementEntry: 'stock-pond' },
     ] satisfies AreaTrail[],
   };
 }

@@ -97,7 +97,7 @@ describe('painted Sharptail sky atlas', () => {
       expect(material.uniforms.uSharptailCloudReady.value).toBe(1);
       ctx.events.dispatchEvent(new CustomEvent('tod', { detail: 'evening' }));
       expect(material.uniforms.uSharptailCloudReady.value).toBe(1);
-      expect(material.fragmentShader).toContain('if (!paintedPrairie) cAboveRaw = cloudField');
+      expect(material.fragmentShader).toContain('if (!paintedPrairie && !quailAtlas) cAboveRaw = cloudField');
     } else {
       expect(l.load).not.toHaveBeenCalled(); expect(material.uniforms.uSharptailCloudReady.value).toBe(0);
     }

@@ -51,6 +51,29 @@ const WATER_TONES = [0xeef4f6, 0xd6e2e8, 0xc4d4dc];
 /** Where a shot bird strikes: open ground, cattails and heavy reeds, or water. */
 export type ImpactSurface = 'ground' | 'reeds' | 'water';
 
+/**
+ * One chaff flake: a cupped, tapered seed/leaf rather than a rectangular
+ * card. Same ~1 × .5 footprint as the old plane so speed, spread and draw
+ * count stay identical; only the visible silhouette changes.
+ */
+function chaffGeometry(): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array([
+    -.50, 0, 0,        // stem base
+    -.16, .19, .035,   // upper shoulder
+    .24, .12, .025,    // upper taper
+    .50, 0, 0,         // leaf tip
+    -.12, -.16, -.025, // lower shoulder
+    .24, -.11, -.02,   // lower taper
+    -.04, 0, .045,     // raised midrib (cupped leaf)
+  ]), 3));
+  geometry.setIndex([
+    0, 6, 1, 1, 6, 2, 2, 6, 3, 3, 6, 5, 5, 6, 4, 4, 6, 0,
+  ]);
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
 interface Puff {
   age: number; life: number;
   x: number; y: number; z: number;
@@ -127,7 +150,6 @@ export class CoverEruption {
           + 'normal = normalize(mix((viewMatrix * vec4(0., 1., 0., 0.)).xyz, normal, .35));');
     };
     this.puffMesh = new THREE.InstancedMesh(puffGeometry, material, puffMax);
-    const chaffGeometry = new THREE.PlaneGeometry(1, .55);
     const chaffMaterial = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
     // Straw turned edge-on or against the sun must not go black: lit mostly
     // as the ground is.
@@ -135,7 +157,7 @@ export class CoverEruption {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_maps>',
         '#include <normal_fragment_maps>\nnormal = normalize(mix((viewMatrix * vec4(0., 1., 0., 0.)).xyz, normal, .3));');
     };
-    this.chaffMesh = new THREE.InstancedMesh(chaffGeometry, chaffMaterial, chaffMax);
+    this.chaffMesh = new THREE.InstancedMesh(chaffGeometry(), chaffMaterial, chaffMax);
     for (const mesh of [this.puffMesh, this.chaffMesh]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;

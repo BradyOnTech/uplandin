@@ -1,3 +1,7 @@
+import type { Condition } from '../game/conditions';
+import type { WindStrength } from '../game/wind';
+import type { TimeOfDay } from './palette';
+
 /** World metres; y is the foot contact plane, not the dog's body centre. */
 export interface HuntArrivalPoint { x: number; y: number; z: number }
 
@@ -31,6 +35,68 @@ export interface HuntArrivalFrame {
 
 export const HUNT_ARRIVAL_DURATION = 3.2;
 const clamp = (value: number) => Math.max(0, Math.min(1, value));
+
+export interface HuntArrivalCameraPose { x: number; z: number; yawDeg: number; pitchDeg: number }
+
+/** Hunter-eye pose beside the tailgate, shared by the arrival card and the
+ * release so pressing Enter never cuts the camera. `yawOffsetDeg` is the
+ * arrival card's slow drift; the release starts from the current heading. */
+export function arrivalCameraPose(
+  site: HuntArrivalSite,
+  heightAt: (x: number, z: number) => number,
+  yawOffsetDeg = 0,
+): HuntArrivalCameraPose {
+  const sideX = -Math.sin(site.releaseHeading), sideZ = Math.cos(site.releaseHeading);
+  const x = site.landing.x + sideX * 3.2 + Math.cos(site.releaseHeading) * 2.5;
+  const z = site.landing.z + sideZ * 3.2 + Math.sin(site.releaseHeading) * 2.5;
+  const target = {
+    x: (site.crateFloor.x + site.landing.x) * .5,
+    z: (site.crateFloor.z + site.landing.z) * .5,
+    y: site.crateFloor.y + .15,
+  };
+  const yaw = Math.atan2(-(target.x - x), -(target.z - z)) * 180 / Math.PI;
+  const pitch = Math.atan2(target.y - (heightAt(x, z) + 1.68), Math.hypot(target.x - x, target.z - z)) * 180 / Math.PI;
+  return { x, z, yawDeg: yaw + yawOffsetDeg, pitchDeg: pitch };
+}
+
+export const ARRIVAL_DRIFT_DEGREES = 1.5;
+export const ARRIVAL_DRIFT_SECONDS = 12;
+/** The dog in the box keeps watching this long before the picture rests. */
+export const ARRIVAL_REST_SECONDS = 48;
+
+/** Eased slow yaw drift while the arrival card is open; zero at rest. */
+export function arrivalDriftDeg(elapsedSeconds: number): number {
+  if (!Number.isFinite(elapsedSeconds) || elapsedSeconds <= 0) return 0;
+  const t = clamp(elapsedSeconds / ARRIVAL_DRIFT_SECONDS);
+  return ARRIVAL_DRIFT_DEGREES * t * t * (3 - 2 * t);
+}
+
+const titleCase = (value: string) => value.toLowerCase().replace(/\b[a-z]/g, letter => letter.toUpperCase());
+const TIME_LABELS: Readonly<Record<TimeOfDay, string>> = {
+  dawn: 'Dawn', morning: 'Morning', noon: 'Midday', evening: 'Evening', lastlight: 'Last light',
+};
+
+/** Region kicker copy from the doctrine's authored name. */
+export function arrivalRegionLabel(region: string): string {
+  return titleCase(region.trim());
+}
+
+/** Entry, hour, weather and wind, reusing the field's own labels. */
+export function arrivalDayLine(input: {
+  entry: string; timeOfDay: TimeOfDay; condition: Condition; windStrength: WindStrength;
+}): string {
+  return [
+    input.entry.trim(),
+    TIME_LABELS[input.timeOfDay] ?? titleCase(input.timeOfDay),
+    titleCase(input.condition),
+    `${titleCase(input.windStrength)} wind`,
+  ].filter(Boolean).join(' · ');
+}
+
+/** Dog name (or breed) and the equipped gun, one quiet line. */
+export function arrivalKitLine(dog: string, gun: string): string {
+  return [dog.trim(), gun.trim()].filter(Boolean).join(' · ');
+}
 const smooth = (value: number) => { const t = clamp(value); return t * t * (3 - 2 * t); };
 const blend = (a: number, b: number, t: number) => a + (b - a) * t;
 const phase = (time: number, start: number, end: number) => clamp((time - start) / (end - start));

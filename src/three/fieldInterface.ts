@@ -1,9 +1,13 @@
 import { parseTraining, TRAINING_DRILLS } from '../game/training';
-import { huntAssists } from './assistsRuntime';
+import { huntAssists, onHuntAssists } from './assistsRuntime';
 import { createAssistsPanel } from './assistsPanel';
+import { mountAudioMixer } from './audioMixer';
+import { mountCameraComfort } from './cameraComfort';
 import { fitPages, type FitPager } from './fitPager';
 import './fitPager.css';
+import './fieldJournalMenus.css';
 import { HuntArrivalController } from './huntArrivalController';
+import { arrivalDayLine, arrivalKitLine, arrivalRegionLabel } from './huntArrival';
 import { isFalconryPractice } from '../game/falconryPractice';
 import { bindTouchActionControl, bindTouchHoldControl } from './touchActionControl';
 import { bindTouchShotControl } from './touchShotControl';
@@ -11,12 +15,13 @@ import { preferredInputMode, saveInputMode, usesTouchControls, touchSensitivity,
 import { resolveShotAssistance, type ShotAssistancePreference } from './shotAssistance';
 import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge } from '../game/huntChallenge';
 import { build3DPreparationHref, parseHuntLaunch, resolveThreeHuntChallenge, resolveThreeHuntProfile } from '../game/gameplayMode';
+import { parseSignatureHuntId, signatureHuntSummary, type SignatureHuntSummary } from '../game/signatureHunt';
+import { applySignatureHuntField } from './signatureHuntCard';
 import { GUNS, getGun, unlockedGuns } from '../game/guns';
-import { loadCareer, saveCareer } from '../game/career';
-import { attachHuntPhoto } from '../game/huntJournal';
+import { loadCareer, readCareerState, saveCareerResult } from '../game/career';
 import { stageTailgate, takeTailgatePhoto } from './tailgatePhoto';
 import { loadQuickConfig, saveQuickConfig } from '../game/quick';
-import { setAudioEnabled, unlockAudio } from '../audio';
+import { getAudioMix, setAudioEnabled, unlockAudio } from '../audio';
 import { huntSting, menuMusicOnFirstGesture, type MenuMusic } from './menuMusic';
 import type { LandscapeModel } from '../game/landscape';
 import type { Engine, Quality } from './engine';
@@ -27,7 +32,10 @@ import type { GunSystem } from './subsystems/gun';
 import type { Hunt3DSystem } from './subsystems/hunt3d';
 import { requestOfflineUpdate, type OfflineUpdateState } from './offline';
 import { openHuntJournal } from './huntJournalView';
+import { showCareerSaveFailure } from './careerRecovery';
 import { FieldGuide, FIELD_GUIDE_KEY, readFieldGuide, type GuideInput } from './fieldGuide';
+import { SoundCaptionTracker } from './fieldSoundCaptions';
+import { nearestPublicTrailM } from './fieldHudModel';
 import { focusedFieldDog } from './fieldDogFocus';
 import type { BirdsSystem } from './subsystems/birds';
 import type { PlayerSystem } from './subsystems/player';
@@ -48,19 +56,30 @@ export class FieldInterface {
   private touch = usesTouchControls();
   private capture = new URLSearchParams(location.search).has('capture');
   private launch = parseHuntLaunch(location.search);
+  private signatureCard: SignatureHuntSummary | null = signatureHuntSummary(parseSignatureHuntId(location.search));
   private menuPager: FitPager | null = null;
   private activeChallenge = resolveThreeHuntChallenge(location.search);
   private updateState: OfflineUpdateState = 'none';
   private falconry = resolveThreeHuntProfile(location.search).quick?.huntingMethod === 'goshawk';
+  /** Training, capture and falconry keep the full first-open menu. */
+  private skipsArrival = this.capture || this.falconry || isFalconryPractice(location.search) || !!parseTraining(location.search);
+  private arrivalPrepared = false;
+  private areaName = '';
+  private dropName = '';
+  private regionLabel = '';
   /** The menu theme plays over the arrival menu, until the hunter walks out. */
   private music: MenuMusic | null = null;
   private guide = new FieldGuide(readFieldGuide((() => { try { return localStorage; } catch { return null; } })()));
   private guideSaved = JSON.stringify(this.guide.snapshot());
   private guideElapsed = 0;
+  private guideContextKey = '';
+  private soundCaptions?: SoundCaptionTracker;
   private arrivalReviewExpanded = false;
   private menuSelects?: ReturnType<typeof enhanceMenuSelects>;
   constructor(private engine: Engine, landscape: LandscapeModel) {
     const signal = this.abort.signal;
+    this.areaName = landscape.area.name;
+    this.dropName = landscape.dropPoint.name;
     if (!this.capture) this.music = menuMusicOnFirstGesture();
     const tabs = Array.from(this.overlay.querySelectorAll<HTMLButtonElement>('[data-field-tab]'));
     // Each tab fits the card; what does not fit pages instead of scrolling.
@@ -75,7 +94,10 @@ export class FieldInterface {
       this.overlay.querySelector('.field-menu-body')!.scrollTop = 0;
       this.menuPager?.dispose(); this.menuPager = null;
       const container = this.overlay.querySelector<HTMLElement>(pageContainers[tab.dataset.fieldTab ?? 'hunt'] ?? '');
-      if (container && pagerNav) this.menuPager = fitPages(container, { nav: pagerNav, key: `field:${tab.dataset.fieldTab}` });
+      if (container && pagerNav) {
+        this.menuPager = fitPages(container, { nav: pagerNav, key: `field:${tab.dataset.fieldTab}` });
+        this.settlePager();
+      }
     };
     queueMicrotask(() => { const active = tabs.find(t => t.getAttribute('aria-selected') === 'true') ?? tabs[0]; if (active) selectTab(active); });
     tabs.forEach((tab, index) => {
@@ -90,10 +112,10 @@ export class FieldInterface {
     });
     const arrivalReview = document.getElementById('field-arrival-review')!;
     arrivalReview.addEventListener('click', () => {
-      if (!this.launch || this.entered) return;
+      if (!this.arrivalPrepared || this.entered) return;
       this.arrivalReviewExpanded = !this.arrivalReviewExpanded;
       this.syncArrivalMenu();
-      if (this.arrivalReviewExpanded) { selectTab(tabs[0]); tabs[0].focus(); }
+      if (this.arrivalReviewExpanded) { selectTab(tabs[0]); tabs[0].focus(); this.settlePager(); }
       else arrivalReview.focus();
     }, { signal });
     this.syncArrivalMenu();
@@ -111,7 +133,9 @@ export class FieldInterface {
     document.getElementById('field-guide-preferences')!.hidden = this.falconry;
     tips.addEventListener('change', () => {
       this.guide.setEnabled(tips.checked); this.persistGuide();
-      document.getElementById('first-hunt-guide')!.hidden = true;
+      const line = document.getElementById('first-hunt-guide')!;
+      line.hidden = true;
+      delete line.dataset.cue;
     }, { signal });
     document.getElementById('field-guide-repeat')!.addEventListener('click', () => {
       this.guide.reset(); tips.checked = true; this.persistGuide();
@@ -120,9 +144,12 @@ export class FieldInterface {
     // Reuse the engine's presentation loop; no separate timer or simulation
     // writes. Dependencies are read only after all systems report ready.
     engine.register({ id: 'field-guide', init() {}, update: (_ctx, dt) => this.updateGuide(dt) });
-    engine.ctx.events.addEventListener('pause', () => { this.guide.suspend(); this.guideElapsed = 0; }, { signal });
+    this.bindGuideLifecycle(signal);
     document.getElementById('field-title')!.textContent = landscape.area.name;
     const doctrine = huntingDoctrine(landscape.area.id);
+    this.regionLabel = arrivalRegionLabel(doctrine.region);
+    const arrivalKicker = document.getElementById('field-arrival-kicker');
+    if (arrivalKicker) arrivalKicker.textContent = this.regionLabel;
     this.overlay.querySelector('.eyebrow')!.textContent=`UPLANDIN · ${doctrine.region}`;
     document.getElementById('field-description')!.textContent=doctrine.description;
     const species = [...new Set(landscape.area.speciesMix.map((share) => getSpecies(share.speciesId).name))];
@@ -136,7 +163,52 @@ export class FieldInterface {
       document.getElementById('field-description')!.textContent='A goshawk on the fist. A finished pointing dog. Work the cattail edges together.';
       document.getElementById('field-method')!.textContent='GOSHAWK · FROM THE FIST · QUICK HUNT';
       const instructions=document.getElementById('field-instructions')!;
-      instructions.innerHTML='<p class="desktop-instructions"><kbd>W A S D</kbd> Walk · <kbd>Q</kbd> Whistle dog · <kbd>M</kbd> Survey map</p><p class="desktop-instructions"><kbd>Space</kbd> Slip · <kbd>R</kbd> Recall hawk · <kbd>F</kbd> Watch hawk · <kbd>E</kbd> Pick up</p><p class="touch-instructions">Drag left to walk; farther to run. Drag right to look. Tap Slip at the flush. Use Recall hawk to call it back, or Pick up when you reach caught quarry.</p><p class="touch-instructions orientation-tip">Turn your phone sideways for a wider view of the field.</p><p>Walk in on the point. Face a rising bird and slip your goshawk. The dog comes to heel while the hawk flies. On a catch, the dog lies beside the hawk. Walk within arm’s reach and pick the hawk up onto your fist.</p><p class="field-tip">After the hawk returns, whistle to send the dog hunting again.</p>';
+      instructions.innerHTML=`
+        <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-goshawk-move-title">
+          <p class="field-help-kicker">Goshawk · Move &amp; dog</p>
+          <h4 id="help-goshawk-move-title">Work the field</h4>
+          <dl class="field-help-keys">
+            <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
+            <div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div>
+            <div><dt><span class="help-mouse">Mouse</span></dt><dd>Look</dd></div>
+            <div><dt><kbd>Q</kbd></dt><dd>Whistle the dog</dd></div>
+            <div><dt><kbd>M</kbd></dt><dd>Survey map</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Pause &amp; field guide</dd></div>
+          </dl>
+        </section>
+        <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-goshawk-hawk-title">
+          <p class="field-help-kicker">The goshawk</p>
+          <h4 id="help-goshawk-hawk-title">Slip, recall, pick up</h4>
+          <dl class="field-help-keys">
+            <div><dt><kbd>Space</kbd></dt><dd>Slip the hawk at the flush</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Recall the hawk</dd></div>
+            <div><dt><kbd>F</kbd></dt><dd>Watch the hawk</dd></div>
+            <div><dt><kbd>E</kbd></dt><dd>Pick up the hawk</dd></div>
+          </dl>
+          <p class="field-help-small">Without mouse lock: drag to look, <kbd>Space</kbd> slips the hawk.</p>
+        </section>
+        <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-goshawk-touch-move-title">
+          <p class="field-help-kicker">01 · Goshawk touch</p>
+          <h4 id="help-goshawk-touch-move-title">Walk, look &amp; whistle</h4>
+          <dl class="field-help-keys">
+            <div><dt><span class="help-mouse">Drag left</span></dt><dd>Walk; drag farther to run</dd></div>
+            <div><dt><span class="help-mouse">Drag right</span></dt><dd>Look</dd></div>
+            <div><dt><span class="help-mouse">Whistle</span></dt><dd>Recall the dog; at heel, send it on</dd></div>
+            <div><dt><span class="help-mouse">Phone sideways</span></dt><dd>Wider view of the field</dd></div>
+          </dl>
+        </section>
+        <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-goshawk-touch-hawk-title">
+          <p class="field-help-kicker">02 · Goshawk touch</p>
+          <h4 id="help-goshawk-touch-hawk-title">Slip, recall, pick up</h4>
+          <dl class="field-help-keys">
+            <div><dt><span class="help-mouse">Slip</span></dt><dd>Tap at the flush to slip the hawk</dd></div>
+            <div><dt><span class="help-mouse">Pick up</span></dt><dd>Walk to a catch and tap to bring the hawk to your fist</dd></div>
+            <div><dt><span class="help-mouse">Recall hawk</span></dt><dd>Call the hawk back to the fist</dd></div>
+            <div><dt><span class="help-mouse">Watch hawk</span></dt><dd>Follow the hawk’s flight</dd></div>
+          </dl>
+        </section>
+        <p class="field-help-note">Walk in on the point. Face a rising bird and slip your goshawk. The dog comes to heel while the hawk flies. On a catch, the dog lies beside the hawk. Walk within arm’s reach and pick the hawk up onto your fist.</p>
+        <p class="field-tip">After the hawk returns, whistle to send the dog hunting again.</p>`;
       document.getElementById('controls')!.innerHTML='WASD move · Shift run · Q whistle · M survey map<br>Space slip · R recall hawk · F watch hawk · E pick up';
     }
     if (isFalconryPractice(location.search)) {
@@ -151,7 +223,7 @@ export class FieldInterface {
     propertyOption.hidden=new URLSearchParams(location.search).has('play');
     property.value=landscape.area.id;
     property.addEventListener('change',()=>{
-      if(this.entered)return;
+      if(this.entered || this.signatureCard)return;
       const url=new URL(location.href);url.searchParams.set('area',property.value);
       url.searchParams.delete('drop');url.searchParams.delete('seed');
       location.assign(url);
@@ -161,9 +233,9 @@ export class FieldInterface {
     light.addEventListener('change',()=>{
       // The hour is part of the hunt (birds near the roost hold, a low sun
       // glares), so it is chosen before walking out and fixed after.
-      if(!this.readyState||this.entered)return;
+      if(!this.readyState||this.entered||this.signatureCard)return;
       this.engine.ctx.get<Hunt3DSystem>('hunt3d').retime(light.value as TimeOfDay);
-      this.engine.setTimeOfDay(light.value as TimeOfDay);this.engine.renderOnce();
+      this.engine.setTimeOfDay(light.value as TimeOfDay);this.refreshArrivalInfo();this.engine.renderOnce();
       const url=new URL(location.href);url.searchParams.set('tod',light.value);history.replaceState(null,'',url);
     },{signal});
     this.engine.pause(!this.capture);
@@ -186,7 +258,10 @@ export class FieldInterface {
       if (event.code === 'Escape' && document.body.classList.contains('field-map-open')) return;
       if (event.code === 'Escape' && this.readyState && !this.capture && !this.complete) {
         event.preventDefault();
-        if (this.arrival?.active) this.pause();
+        if (this.arrivalPrepared) {
+          // The arrival card never starts the hunt on Esc; expanded details close back to it.
+          if (this.arrivalReviewExpanded) this.collapseArrivalReview();
+        } else if (this.arrival?.active) this.pause();
         else if (this.engine.ctx.paused) this.resume(); else this.pause();
       }
       const summary = document.getElementById('hunt-summary');
@@ -243,12 +318,16 @@ export class FieldInterface {
       document.getElementById('controls')?.setAttribute('hidden', '');
       const again = document.getElementById('hunt-again');
       (again && !again.hidden ? again : document.getElementById('hunt-menu'))?.focus();
+      // Advanced report material joins the paged report copy, never the
+      // clipped outer content box, so it stays reachable without pressing
+      // into the day's photo, numbers and next actions.
+      const summaryCopy = document.getElementById('hunt-summary-copy');
       const updates = document.getElementById('app-update-panel')!;
-      document.getElementById('hunt-summary-content')?.append(updates);
+      summaryCopy?.append(updates);
       this.offlineUpdateState(this.updateState);
       const diagnostics = document.getElementById('performance-tools')!;
       if (!diagnostics.hidden) {
-        document.getElementById('hunt-summary-content')?.append(diagnostics);
+        summaryCopy?.append(diagnostics);
         const start = document.getElementById('performance-start') as HTMLButtonElement;
         start.disabled = true; start.hidden = true;
         (document.getElementById('performance-route') as HTMLInputElement).readOnly = true;
@@ -318,6 +397,31 @@ export class FieldInterface {
       panel.classList.add('field-settings-group');
       settings.prepend(panel);
     }
+    const mixerSlot = document.getElementById('field-audio-mixer');
+    if (mixerSlot && !mixerSlot.querySelector('.audio-mixer')) {
+      mountAudioMixer(mixerSlot, { id: 'field-audio', muteId: 'sound-setting', manageMute: false, compact: true });
+    }
+    // Walking FOV trial, independent mouse look and reduced-motion controls:
+    // one self-contained cluster on the real Pause settings. It shares the
+    // existing audio slot (not .shotgun-sensitivity) so it remains reachable
+    // in falconry, where the mounted-shot section is hidden. Mounted before
+    // enhanceMenuSelects so its select uses the shared picker.
+    if (mixerSlot && !document.getElementById('camera-comfort')) {
+      mixerSlot.append(mountCameraComfort({ showWalkingFov: !this.falconry, signal }).root);
+    }
+    // Group World, Display and the Sight picture as one settings leaf so the
+    // pager keeps them together; Volume and Camera comfort then share the
+    // next leaf and Touch response stays last instead of scrolling.
+    const optionsGroup = document.getElementById('field-options');
+    const shotView = document.getElementById('shot-view-options');
+    if (settings && optionsGroup?.parentElement === settings && !document.getElementById('field-world-sight')) {
+      const worldSight = document.createElement('div');
+      worldSight.id = 'field-world-sight';
+      worldSight.className = 'field-world-sight';
+      settings.insertBefore(worldSight, optionsGroup);
+      worldSight.append(optionsGroup);
+      if (shotView?.parentElement === settings) worldSight.append(shotView);
+    }
     const sound = document.getElementById('sound-setting') as HTMLInputElement;
     const challenge = document.getElementById('challenge-setting') as HTMLSelectElement;
     const challengeHelp = document.getElementById('challenge-help')!;
@@ -326,6 +430,7 @@ export class FieldInterface {
     challenge.value = resolveThreeHuntChallenge(location.search);
     challengeHelp.textContent = HUNT_CHALLENGES[parseHuntChallenge(challenge.value)].description;
     challenge.addEventListener('change', () => {
+      if (this.signatureCard) return;
       const value = parseHuntChallenge(challenge.value);
       try { localStorage.setItem(HUNT_CHALLENGE_KEY, value); } catch { /* preference optional */ }
       const url = new URL(location.href); url.searchParams.set('challenge', value);
@@ -382,6 +487,7 @@ export class FieldInterface {
     }
     window.addEventListener('resize', () => this.engine.ctx.events.dispatchEvent(new Event('touch-shot-cancel')), { signal });
     for (const option of challenge.options) option.dataset.description = HUNT_CHALLENGES[parseHuntChallenge(option.value)].description;
+    if (this.signatureCard) applySignatureHuntField(this.overlay, this.signatureCard);
     this.menuSelects = enhanceMenuSelects(this.overlay);
   }
   canApplyOfflineUpdate(): boolean { return !this.capture && (!this.entered || this.complete); }
@@ -393,36 +499,139 @@ export class FieldInterface {
     try { localStorage.setItem(FIELD_GUIDE_KEY, serialized); } catch { /* Tips also work for this visit without storage. */ }
   }
 
+  /** Clear both live guide slots immediately on real lifecycle events: the
+   * engine does not tick updateGuide while paused, so a stale line must never
+   * wait for the next live frame (or survive a kit/hints/input change). */
+  private suspendGuidePresentation(): void {
+    this.guide.suspend();
+    this.guideElapsed = 0;
+    this.soundCaptions?.clear();
+    const line = document.getElementById('first-hunt-guide');
+    if (line) { line.hidden = true; line.textContent = ''; delete line.dataset.cue; }
+    const caption = document.getElementById('field-caption');
+    if (caption) { caption.hidden = true; caption.textContent = ''; }
+  }
+
+  private bindGuideLifecycle(signal: AbortSignal): void {
+    const events = this.engine.ctx.events;
+    const reset = () => this.suspendGuidePresentation();
+    events.addEventListener('pause', reset, { signal });
+    events.addEventListener('input-reset', reset, { signal });
+    onHuntAssists(reset, signal);
+  }
+
   private updateGuide(dt: number): void {
     const line = document.getElementById('first-hunt-guide');
     if (!line) return;
-    if (this.engine.ctx.get<Hunt3DSystem>('hunt3d').training || !this.readyState || !this.entered || this.complete || this.capture || this.falconry || this.engine.ctx.paused || !huntAssists().hints) {
-      line.hidden = true; return;
+    const ctx = this.engine.ctx;
+    const hunt = ctx.get<Hunt3DSystem>('hunt3d');
+    const gun = ctx.get<GunSystem>('gun');
+    const birds = ctx.get<BirdsSystem>('birds');
+    const captionLine = document.getElementById('field-caption');
+    const live = !hunt.training && this.readyState && this.entered && !this.complete && !this.capture && !this.falconry && !ctx.paused;
+    if (!live) {
+      line.hidden = true; line.textContent = ''; delete line.dataset.cue;
+      if (captionLine) { captionLine.hidden = true; captionLine.textContent = ''; }
+      this.soundCaptions?.clear();
+      return;
     }
+    // A paused-menu edit to input, tracking kit, hints or sound must not let
+    // an old line or caption leak through the first resumed frames.
+    const fallback = document.getElementById('mouse-look-fallback');
+    const input: GuideInput = this.touch ? 'touch' : fallback && !fallback.hidden ? 'drag-look' : 'desktop';
+    const soundSetting = document.getElementById('sound-setting') as HTMLInputElement | null;
+    const mix = getAudioMix();
+    const soundOff = (soundSetting ? !soundSetting.checked : false) || !(mix.master > 0) || !(mix.field > 0);
+    const tier = hunt.trackingGearTier();
+    const hints = huntAssists().hints;
+    const contextKey = `${input}|${tier}|${hints ? 1 : 0}|${soundOff ? 1 : 0}`;
+    if (this.guideContextKey && this.guideContextKey !== contextKey) {
+      this.guideContextKey = contextKey;
+      this.guide.suspend();
+      this.guideElapsed = 0;
+      this.soundCaptions?.clear();
+      line.hidden = true; line.textContent = ''; delete line.dataset.cue;
+      if (captionLine) { captionLine.hidden = true; captionLine.textContent = ''; }
+      return;
+    }
+    this.guideContextKey = contextKey;
     this.guideElapsed += dt;
     if (this.guideElapsed < .15) return;
     const elapsed = this.guideElapsed; this.guideElapsed = 0;
-    const ctx = this.engine.ctx, hunt = ctx.get<Hunt3DSystem>('hunt3d'), gun = ctx.get<GunSystem>('gun');
     const dogs = Array.from({ length: hunt.dogCount() }, (_, i) => hunt.dog(i));
     const dog = focusedFieldDog(dogs);
-    if (!dog) { line.hidden = true; return; }
+    if (!dog) {
+      line.hidden = true; line.textContent = ''; delete line.dataset.cue;
+      if (captionLine) { captionLine.hidden = true; captionLine.textContent = ''; }
+      this.soundCaptions?.clear();
+      return;
+    }
     const world = hunt.simToWorld(dog.pos.x, dog.pos.y, { x: 0, z: 0 });
-    const fallback = document.getElementById('mouse-look-fallback');
-    const input: GuideInput = this.touch ? 'touch' : fallback && !fallback.hidden ? 'drag-look' : 'desktop';
     const state = hunt.huntState();
+    const rise = birds.isRiseActive();
+    const mounted = gun.mountProgress() > .01;
+    const player = ctx.get<PlayerSystem>('player') as PlayerSystem | undefined;
+    const slot = dogs.indexOf(dog);
+    // Only a career dog has a real call name; Quick dogs use breed shorthand,
+    // so those cues say "your dog" instead of a breed code.
+    const dogName = this.launch?.kind === 'career' && typeof hunt.dogName === 'function' ? hunt.dogName(slot) : undefined;
+    const retrieved = state.birds.filter(bird => bird.state === 'retrieved').length;
+    // Sound-off captions mirror the audible collar and handoff cues only.
+    // Reading the cached mix does not touch storage; the checkbox is ordinary
+    // mute, and master or field at zero counts as silent too.
+    this.soundCaptions ??= new SoundCaptionTracker();
+    const captionText = this.soundCaptions.update({
+      soundOff, tier, dogState: dog.state, dogGait: dog.gait, dogName,
+      rise, mounted, handoff: dog.state === 'retrieving' && dog.carryingBirdId !== null,
+      retrieved, carryingBirdId: dog.carryingBirdId,
+    }, elapsed);
+    if (captionLine) {
+      if (captionText) {
+        if (captionLine.textContent !== captionText) captionLine.textContent = captionText;
+        captionLine.hidden = false;
+      } else {
+        captionLine.hidden = true;
+        if (captionLine.textContent !== '') captionLine.textContent = '';
+      }
+    }
+    // Opting out of hints (or Purist's hints-off preset) only hides coaching;
+    // the captions above remain because they replace sound, not difficulty.
+    if (!hints) { line.hidden = true; line.textContent = ''; delete line.dataset.cue; return; }
+    const area = typeof hunt.areaConfig === 'function' ? hunt.areaConfig() : null;
+    let trailM: number | undefined;
+    if (area?.trails?.length && typeof hunt.worldToSim === 'function') {
+      const at = hunt.worldToSim(ctx.camera.position.x, ctx.camera.position.z, { x: 0, y: 0 });
+      trailM = nearestPublicTrailM(area.trails, at);
+    }
+    const latest = birds.latestMark?.() ?? null;
+    const shells = gun.shellsRemaining();
+    const reloading = gun.isReloading();
+    const carrying = dog.carryingBirdId !== null;
     const text = this.guide.update({
       active: true, input, areaId: state.areaId,
       x: ctx.camera.position.x, z: ctx.camera.position.z, yaw: ctx.camera.rotation.y, pitch: ctx.camera.rotation.x,
-      rise: ctx.get<BirdsSystem>('birds').isRiseActive(), mounted: gun.mountProgress() > .01,
-      looking: ((ctx.get<PlayerSystem>('player') as PlayerSystem | undefined)?.lookCloser ?? 0) > .5,
-      gunId: state.gunId, shells: gun.shellsRemaining(), reloading: gun.isReloading(),
-      retrieved: state.birds.filter(bird => bird.state === 'retrieved').length,
-      dog: { state: dog.state, scentStage: dog.scentStage, heading: dog.heading, rangeM: Math.hypot(world.x - ctx.camera.position.x, world.z - ctx.camera.position.z),
-        carrying: dog.carryingBirdId !== null, allAtHeel: dogs.every(d => d.state === 'heel'),
+      rise, mounted,
+      looking: ((player?.lookCloser ?? 0) > .5),
+      running: typeof player?.isRunning === 'function' ? player.isRunning() : false,
+      dogName, trackingTier: tier, trailM, marked: !!latest,
+      gunId: state.gunId, shells, reloading, retrieved,
+      dog: { state: dog.state, gait: dog.gait, scentStage: dog.scentStage, heading: dog.heading, rangeM: Math.hypot(world.x - ctx.camera.position.x, world.z - ctx.camera.position.z),
+        carrying, allAtHeel: dogs.every(d => d.state === 'heel'),
         searchAreaChecked: dog.searchAreaChecked, waitingForHandler: dog.waitingForHandler },
     }, elapsed);
     if (text && line.textContent !== text) line.textContent = text;
-    line.hidden = !text; this.persistGuide();
+    line.hidden = !text;
+    // The HUD coordinates its reload fallback against this structural cue, never
+    // against the rendered copy. These are the same visibility and priority
+    // predicates FieldGuide uses before choosing its unshifted reload lesson.
+    const progress = this.guide.snapshot();
+    const reloadKey = `reload/${input}`;
+    const reloadCue = !!text && !progress.disabled && shells === 0 && !rise && !mounted && !reloading
+      && !(dog.state === 'retrieving' && carrying)
+      && !progress.learned.includes(reloadKey) && !progress.shown.includes(reloadKey);
+    if (reloadCue) line.dataset.cue = 'reload';
+    else delete line.dataset.cue;
+    this.persistGuide();
   }
 
   offlineUpdateState(state: OfflineUpdateState): void {
@@ -461,9 +670,11 @@ export class FieldInterface {
     if (hunt.training || hunt.huntState().huntingMethod === 'goshawk' || !stageTailgate(this.engine)) return;
     const photo = takeTailgatePhoto(this.engine);
     if (!photo) return;
-    // Settlement is already done; this returns the settled career hunt.
+    // Settlement is already done; this returns the settled career hunt. The
+    // print is attached only to that recorded hunt in the latest stored career,
+    // never by writing an older loaded snapshot over later progress.
     const settled = hunt.settleCareer();
-    if (settled) saveCareer(attachHuntPhoto(loadCareer(), settled.career.hunts, photo.thumb));
+    if (settled) hunt.attachTailgatePhoto(photo.thumb);
     this.engine.ctx.events.dispatchEvent(new CustomEvent('tailgate-photo', { detail: photo }));
   }
 
@@ -480,7 +691,7 @@ export class FieldInterface {
       return option;
     }));
     select.value = gun.id;
-    select.disabled = this.lostContext || this.complete;
+    select.disabled = this.lostContext || this.complete || !!this.signatureCard;
     document.getElementById('shotgun-options')!.hidden = false;
     document.getElementById('shotgun-equipped')!.textContent = `${gun.name} · ${gun.shells}-shell capacity`;
     const rack = document.getElementById('shotgun-rack') as HTMLAnchorElement;
@@ -488,23 +699,57 @@ export class FieldInterface {
     this.menuSelects?.sync();
   }
   private changeShotgun(id: string): void {
-    if (this.falconry || parseTraining(location.search) || !this.readyState || !this.engine.ctx.paused || this.complete || this.lostContext) return;
+    if (this.falconry || this.signatureCard || parseTraining(location.search) || !this.readyState || !this.engine.ctx.paused || this.complete || this.lostContext) return;
     // Read the current save at the moment of choice; opening the rack or
     // another tab must not make this menu write back an old career snapshot.
-    const career = this.launch?.kind === 'career' ? loadCareer() : null;
-    const choices = career ? unlockedGuns(career.hunter.level) : GUNS;
+    const state = this.launch?.kind === 'career' ? readCareerState() : null;
+    const readable = state?.status === 'ok' || state?.status === 'none';
+    const career = readable ? state!.career : null;
+    const choices = this.launch?.kind === 'career' ? unlockedGuns(career?.hunter.level ?? 1) : GUNS;
     if (!choices.some(gun => gun.id === id) || !this.engine.ctx.get<GunSystem>('gun').equipGun(this.engine.ctx, id)) {
       this.refreshShotgunMenu();
       return;
     }
-    if (career) {
-      career.hunter.shotgunId = id; saveCareer(career);
+    let activeHunt: Hunt3DSystem | undefined;
+    try { activeHunt = this.engine.ctx.get<Hunt3DSystem>('hunt3d'); } catch { /* not in a field */ }
+    const stampSelfEdit = (value: ReturnType<typeof loadCareer>): ReturnType<typeof loadCareer> =>
+      activeHunt && typeof activeHunt.prepareCareerSelfEdit === 'function' ? activeHunt.prepareCareerSelfEdit(value) : value;
+    const reportGunSaveFailure = (pending: ReturnType<typeof loadCareer> | undefined, exportable: boolean): void => {
+      showCareerSaveFailure({
+        message: 'Your shotgun choice didn’t save.',
+        detail: 'It’s equipped for now, but it may go back next visit. Try again before closing the game.',
+        successMessage: 'Saved. Your shotgun choice is set for future hunts.',
+        retry: () => {
+          const latest = readCareerState();
+          if (latest.status !== 'ok' && latest.status !== 'none') {
+            reportGunSaveFailure(pending, exportable);
+            return false;
+          }
+          const next = stampSelfEdit({ ...latest.career, hunter: { ...latest.career.hunter, shotgunId: id } });
+          if (saveCareerResult(next).ok) return true;
+          reportGunSaveFailure(next, true);
+          return false;
+        },
+        pendingCareer: exportable ? pending : undefined,
+      });
+    };
+    if (this.launch?.kind === 'career') {
+      if (career) {
+        career.hunter.shotgunId = id;
+        const edited = stampSelfEdit(career);
+        if (!saveCareerResult(edited).ok) reportGunSaveFailure(edited, true);
+      } else {
+        // Unreadable or blocked storage: equip for this visit, never overwrite
+        // the stored career with the empty fallback. Retry reloads it first.
+        reportGunSaveFailure(undefined, false);
+      }
     } else if (this.launch?.kind === 'quick') {
       saveQuickConfig({ ...loadQuickConfig(), gunId: id });
     } else {
       const url = new URL(location.href); url.searchParams.set('gun', id); history.replaceState(null, '', url);
     }
     this.refreshShotgunMenu();
+    this.refreshArrivalInfo();
     document.getElementById('shotgun-status')!.textContent = `${getGun(id).name} equipped. ${this.entered ? 'Return to' : 'Enter'} the field when ready.`;
     this.engine.renderOnce();
   }
@@ -541,19 +786,23 @@ export class FieldInterface {
       document.getElementById('field-instructions')!.innerHTML = '<p class="desktop-instructions"><kbd>W A S D</kbd> Walk · <kbd>Q</kbd> Recall · <kbd>Z</kbd> Whoa · <kbd>X</kbd> Hunt on · <kbd>C</kbd> Cast · <kbd>V</kbd> Hunt dead · <kbd>E</kbd> Drill action · <kbd>G</kbd> Look closer</p><p class="touch-instructions">Drag left to walk and right to look. Hold Look to study the dog. Whoa steadies the dog. Whistle recalls it. Dog ▸ opens Hunt on, This way, and Dead bird. Tap the drill button to throw, send, or start the next repetition.</p><p>Follow the instruction at the top of the field. Approach a point quietly; stay still when the dog delivers a bumper.</p><p class="field-tip">Completed work develops the selected skills. Clean handling matters more than speed.</p>';
       const controls = document.getElementById('controls'); if (controls) controls.textContent = 'WASD move · G look closer · Q whistle · Z whoa · X hunt on · C cast · V hunt dead · E drill action';
     }
-    if (!this.capture && !this.falconry && !isFalconryPractice(location.search) && !parseTraining(location.search)) this.arrival = new HuntArrivalController(this.engine);
+    if (!this.skipsArrival) this.arrival = new HuntArrivalController(this.engine);
     this.readyState = true;
     this.activeChallenge = this.engine.ctx.get<Hunt3DSystem>('hunt3d').getActiveChallenge();
     this.refreshShotAssistance();
     const light=document.getElementById('light-setting') as HTMLSelectElement;
-    light.disabled=false;light.value=this.engine.ctx.timeOfDay;
+    light.disabled = !!this.signatureCard; light.value=this.engine.ctx.timeOfDay;
     this.overlay.hidden = this.capture;
     this.status.hidden = true; this.progress.hidden = true;
     document.getElementById('field-guide')!.hidden = this.capture;
     document.getElementById('field-instructions')!.hidden = false;
     this.refreshShotgunMenu();
+    this.syncArrivalMenu();
+    this.refreshArrivalInfo();
+    if (!this.skipsArrival) this.arrival?.present();
     this.enter.hidden = false;
     this.menuSelects?.sync();
+    this.settlePager();
     const mapToggle=document.getElementById('field-map-toggle') as HTMLButtonElement|null;
     if (mapToggle) mapToggle.hidden=this.capture || !this.entered;
     if (!this.capture) this.enter.focus();
@@ -566,20 +815,57 @@ export class FieldInterface {
     document.getElementById('retry-field')!.hidden = false;
     console.error('Field loading failed', error);
   }
-  /** Prepared hunts arrive in the world; inspecting setup is optional. This
-   * only changes presentation, never loading, pause, or launch authority. */
+  /** The arrival card is only the first open of a normal hunt; inspecting
+   * setup is optional and Pause/Report always get the full panel. */
   private syncArrivalMenu(forceFull = false): void {
-    const prepared = this.launch !== null && !this.entered && !forceFull;
+    const prepared = !this.skipsArrival && !this.entered && !this.complete && !forceFull;
+    this.arrivalPrepared = prepared;
     this.overlay.classList.toggle('prepared-arrival', prepared);
     this.overlay.classList.toggle('review-expanded', prepared && this.arrivalReviewExpanded);
     const review = document.getElementById('field-arrival-review')!;
     review.hidden = !prepared;
     review.setAttribute('aria-expanded', String(prepared && this.arrivalReviewExpanded));
-    review.innerHTML = this.arrivalReviewExpanded
+    review.innerHTML = prepared && this.arrivalReviewExpanded
       ? 'Back to arrival <span aria-hidden="true">−</span>'
-      : 'Review equipment &amp; settings <span aria-hidden="true">+</span>';
+      : 'Hunt details <span aria-hidden="true">+</span>';
+    for (const id of ['field-arrival-kicker', 'field-arrival-day', 'field-arrival-kit']) {
+      const element = document.getElementById(id);
+      if (element) element.hidden = !(prepared && !this.arrivalReviewExpanded);
+    }
+    this.overlay.setAttribute?.('aria-label', prepared && !this.arrivalReviewExpanded ? `Arrival at ${this.areaName || 'the field'}` : 'Field menu');
     const preparation = document.getElementById('field-preparation');
     if (preparation) preparation.textContent = prepared ? 'Back to preparation' : 'Hunt preparation';
+  }
+  private collapseArrivalReview(): void {
+    this.arrivalReviewExpanded = false;
+    this.syncArrivalMenu();
+    document.getElementById('field-arrival-review')?.focus();
+  }
+  /** Entry, hour, weather, wind, dog and gun, read from the live day. */
+  private refreshArrivalInfo(): void {
+    if (this.skipsArrival || !this.arrivalPrepared) return;
+    const hunt = this.engine.ctx.get<Hunt3DSystem>('hunt3d');
+    const day = arrivalDayLine({
+      entry: this.dropName, timeOfDay: this.engine.ctx.timeOfDay,
+      condition: hunt.condition(), windStrength: hunt.huntState().windStrength,
+    });
+    const dog = document.getElementById('field-dog-name')?.textContent?.trim() || 'Bird dog';
+    let gun = '';
+    try { gun = getGun(this.engine.ctx.get<GunSystem>('gun').equippedGunId()).name; } catch { /* before gun init */ }
+    const set = (id: string, text: string) => {
+      const element = document.getElementById(id);
+      if (element && element.textContent !== text) element.textContent = text;
+    };
+    set('field-arrival-kicker', this.regionLabel);
+    set('field-arrival-day', day);
+    set('field-arrival-kit', arrivalKitLine(dog, gun));
+  }
+  /** Re-measure after a pause, expansion or first load settles its layout.
+   * A hidden or compact card measures zero, so one deferred refresh prevents
+   * a stale or empty pager from outliving the state that created it. */
+  private settlePager(): void {
+    this.menuPager?.refresh();
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => this.menuPager?.refresh());
   }
   pause(): void {
     if (this.capture || this.complete || !this.readyState) return;
@@ -595,6 +881,7 @@ export class FieldInterface {
     this.syncArrivalMenu(true);
     this.overlay.hidden = false;
     this.refreshShotgunMenu();
+    this.settlePager();
     document.getElementById('shotgun-status')!.textContent = '';
     this.enter.innerHTML = 'Return to the field <span aria-hidden="true">↗</span>';
     this.enter.focus();
@@ -604,7 +891,7 @@ export class FieldInterface {
     const firstEntry = !this.entered;
     this.entered = true; unlockAudio();
     const light = document.getElementById('light-setting') as HTMLSelectElement | null;
-    if (light) { light.disabled = true; light.title = 'The light is set for this hunt'; }
+    if (light) { light.disabled = true; light.title = this.signatureCard ? `Fixed for ${this.signatureCard.title}` : 'The light is set for this hunt'; }
     // Walking out: the music gives way to the field.
     this.music?.stop(2.5); this.music = null;
     this.offlineUpdateState(this.updateState);

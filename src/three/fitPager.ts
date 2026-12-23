@@ -12,11 +12,15 @@ export interface FitPagerOptions {
   key: string;
   /** Called after the visible page changes. */
   onPage?: (page: number, pages: number) => void;
+  /** Accessible label for a page dot. Defaults to `Page N`. */
+  pageLabel?: (page: number, sections: readonly HTMLElement[], pages: number) => string;
+  /** Visible label for the next-page button (the arrow is added here). Defaults to `More`. */
+  nextLabel?: (page: number, sections: readonly HTMLElement[], pages: number) => string;
 }
 
 const remembered = new Map<string, number>();
 
-export interface FitPager { refresh(): void; dispose(): void; page(): number; pages(): number }
+export interface FitPager { refresh(): void; dispose(): void; page(): number; pages(): number; reveal(target: HTMLElement): boolean }
 
 export function fitPages(container: HTMLElement, options: FitPagerOptions): FitPager {
   const { nav, key } = options;
@@ -43,6 +47,20 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
   back.addEventListener('click', () => go(current - 1, true));
   next.addEventListener('click', () => go(current + 1, true));
 
+  const pageName = (index: number): string => {
+    const sections = pages[index] ?? [];
+    return options.pageLabel?.(index, sections, pages.length) ?? `Page ${index + 1}`;
+  };
+  const nextName = (index: number): string => {
+    const sections = pages[index] ?? [];
+    return options.nextLabel?.(index, sections, pages.length) ?? 'More';
+  };
+  const setNextLabel = (label: string): void => {
+    const arrow = document.createElement('span');
+    arrow.setAttribute('aria-hidden', 'true'); arrow.textContent = '›';
+    next.replaceChildren(document.createTextNode(`${label} `), arrow);
+  };
+
   function show(page: number): void {
     const visible = new Set(pages[page] ?? []);
     for (const section of pages.flat()) setOff(section, pages.length > 1 && !visible.has(section));
@@ -55,11 +73,14 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     if (!many) return;
     back.disabled = current === 0;
     next.disabled = current === pages.length - 1;
+    setNextLabel(nextName(Math.min(current + 1, pages.length - 1)));
     status.textContent = `${current + 1} of ${pages.length}`;
     dots.replaceChildren(...pages.map((_, index) => {
       const dot = document.createElement('button');
       dot.type = 'button'; dot.className = 'fit-dot'; dot.setAttribute('role', 'tab');
-      dot.setAttribute('aria-selected', String(index === current)); dot.setAttribute('aria-label', `Page ${index + 1}`);
+      dot.setAttribute('aria-selected', String(index === current));
+      const label = pageName(index);
+      dot.setAttribute('aria-label', label); dot.title = label;
       dot.addEventListener('click', () => go(index, true));
       return dot;
     }));
@@ -71,8 +92,10 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     current = target; remembered.set(key, current);
     show(current); renderNav();
     if (focus) {
-      const first = pages[current]?.[0]?.querySelector<HTMLElement>('button:not(:disabled),[href],input,select,[tabindex="0"]');
-      first?.focus({ preventScroll: true });
+      for (const section of pages[current] ?? []) {
+        const first = section.querySelector<HTMLElement>('button:not(:disabled),[href],input,select,[tabindex="0"]');
+        if (first) { first.focus({ preventScroll: true }); break; }
+      }
     }
     container.scrollTop = 0;
     options.onPage?.(current, pages.length);
@@ -81,6 +104,8 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
   function measure(): void {
     if (measuring || !container.isConnected) return;
     measuring = true;
+    const previousPage = current;
+    const previousScrollTop = container.scrollTop;
     try {
       // Sections the stylesheet hides (touch-only or desktop-only copy) are
       // not content on this screen and never make up a page.
@@ -112,7 +137,12 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
       current = Math.min(focused ? Math.max(0, pages.findIndex(p => p.some(s => s.contains(focused)))) : current, pages.length - 1);
       remembered.set(key, current);
       show(current); renderNav();
-    } finally { measuring = false; }
+    } finally {
+      measuring = false;
+      // Toggling sections during measurement must not discard a deliberate or
+      // freshly revealed scroll position on the same page.
+      if (container.isConnected) container.scrollTop = current === previousPage ? previousScrollTop : 0;
+    }
   }
 
   const schedule = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(measure); };
@@ -140,6 +170,16 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     refresh: schedule,
     page: () => current,
     pages: () => pages.length,
+    reveal(target: HTMLElement): boolean {
+      measure();
+      const index = pages.findIndex(page => page.some(section => section === target || section.contains(target)));
+      if (index < 0) return false;
+      if (index !== current) go(index, false);
+      if (container.classList.contains('fit-tight') && container.scrollHeight > container.clientHeight + 1) {
+        target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+      return true;
+    },
     dispose() {
       cancelAnimationFrame(frame); resize?.disconnect(); mutations?.disconnect();
       container.removeEventListener('keydown', keys); container.removeEventListener('load', schedule, true);

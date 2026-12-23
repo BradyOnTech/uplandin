@@ -33,6 +33,8 @@ import type { TimeOfDay, TodSpec } from './palette';
  */
 
 export const FOG_UNIFORM = 'uplandFog';
+/** Material define for merged ground-kit woody crowns and bark (field class 3). */
+export const UPLAND_WOODY = 'UPLAND_WOODY';
 const SLOTS = 5;
 /**
  * Slot layout (vec4 each): 0 sunward colour, sunward strength; 1 sun's flat
@@ -97,9 +99,12 @@ const CHUNKS = {
 	vFogDepth = - mvPosition.z;
 	vFogRay = ( vec4( mvPosition.xyz, 0.0 ) * viewMatrix ).xyz;
 	// What kind of surface weathers here: 0 the skinned dog (never), 1 the
-	// ground and built things, 2 instanced plants (grass, cover, shrubs).
+	// ground and built things, 2 instanced plants (grass, cover, shrubs),
+	// 3 merged ground-kit woody crowns and bark (explicit plant class).
 	#if defined( USE_SKINNING )
 		vUplandSurface = 0.0;
+	#elif defined( ${UPLAND_WOODY} )
+		vUplandSurface = 3.0;
 	#elif defined( USE_INSTANCING )
 		vUplandSurface = 2.0;
 	#else
@@ -201,13 +206,14 @@ export const REGION_ATMOSPHERE: Readonly<Record<string, RegionAtmosphere>> = {
   } },
   // Warm, dusty Red Plains air with haze lying in the creek bottom: a thin
   // layer on the lowest ground, not a sheet over the rolling uplands.
-  'quail-fields': { floor: .03, distance: .9, cool: .2,
-    ground: { occlusion: .65, crest: .12, floor: .6, cloudCover: .32, cloudStrength: .4, cloudSize: 380 },
+  'quail-fields': { floor: .03, distance: .9, cool: .36,
+    // Cloud shadows give the open rust fields scale and moving light.
+    ground: { occlusion: .65, crest: .12, floor: .6, cloudCover: .40, cloudStrength: .46, cloudSize: 380 },
     byTime: {
     dawn: { sunward: .7, sunwardPower: 2, pool: pool(.001, 4, .35, MIST) },
-    morning: { sunward: .45, sunwardPower: 2.5, pool: pool(.0005, 4, .3, DUST) },
-    noon: { sunward: .25, sunwardPower: 3, pool: pool(.0003, 4, .2, DUST) },
-    evening: { sunward: .75, sunwardPower: 2, pool: pool(.0005, 4, .3, DUST) },
+    morning: { sunward: .5, sunwardPower: 2.5, pool: pool(.0005, 4, .3, DUST) },
+    noon: { sunward: .28, sunwardPower: 3, pool: pool(.0003, 4, .2, DUST) },
+    evening: { sunward: .78, sunwardPower: 2, pool: pool(.0005, 4, .3, DUST) },
     lastlight: { sunward: .6, sunwardPower: 2, pool: pool(.0008, 4, .35, MIST) },
   } },
   // Prairie potholes: dawn fog lies in the sloughs and burns off by mid

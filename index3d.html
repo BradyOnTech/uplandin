@@ -18,17 +18,48 @@
       <label>Dog breed <select id="dog-breed"></select></label>
       <label><span id="dog-coat-label">Dog coat</span><select id="dog-coat"></select></label>
     </aside>
-    <div id="controls">WASD move · Shift run · G look closer · Q whistle · M survey map<br>Dog: Z whoa · X hunt on · C cast this way · V dead bird<br>F toggle aim · Space shoot · R reload · Mouse: RMB aim · LMB shoot</div>
+    <div id="controls" hidden></div>
     <button id="pause-hunt" type="button" aria-label="Pause hunt">Pause <kbd>Esc</kbd></button>
     <button id="field-map-toggle" type="button" aria-expanded="false" aria-controls="field-map" hidden>Survey <kbd>M</kbd></button>
     <button id="field-menu" type="button">Main menu</button>
     <button id="end-hunt" type="button">End hunt</button>
-    <div id="hunt-hud" aria-live="polite">
-      <div id="hunt-tally">birds hidden 0 · bag 0 · lost 0</div>
-      <div id="hunt-phase">HUNTING</div>
-      <div id="dog-locator" aria-live="off"><span id="dog-direction" aria-hidden="true">↑</span><span id="dog-status">DOG SEARCHING</span><span id="dog-distance">0 YD</span></div>
-      <div id="hunt-beacon">TRUCK ↑ 0 YD</div>
-      <p id="first-hunt-guide" hidden role="status" aria-live="polite"></p>
+    <div id="hunt-hud" role="region" aria-live="off" aria-label="Field information">
+      <div class="field-kit">
+        <div class="field-instrument" role="group" aria-label="Compass and wind">
+          <svg class="field-dial" viewBox="0 0 48 48" aria-hidden="true" focusable="false">
+            <circle class="field-dial-ring" cx="24" cy="24" r="21.5"/>
+            <circle class="field-dial-inner" cx="24" cy="24" r="14.5"/>
+            <path class="field-dial-ticks" d="M24 4.8v4M37.6 10.4l-2.8 2.8M43.2 24h-4M37.6 37.6l-2.8-2.8M24 43.2v-4M10.4 37.6l2.8-2.8M4.8 24h4M10.4 10.4l2.8 2.8"/>
+            <g id="field-dial-needle">
+              <path class="field-dial-tail" d="M24 37.2 21 24h6Z"/>
+              <path class="field-dial-needle" d="M24 10.2 27 24h-6Z"/>
+            </g>
+            <circle class="field-dial-pin" cx="24" cy="24" r="2.1"/>
+          </svg>
+          <span id="field-heading" aria-label="Heading"><span class="field-cardinal">SE</span> <span class="field-degrees">121°</span></span>
+          <span class="field-instrument-rule" aria-hidden="true"></span>
+          <span class="field-wind" title="Direction the wind is blowing">
+            <svg id="field-wind-arrow" class="field-wind-arrow" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 20.5V4.5M5.8 10.7 12 4.5l6.2 6.2"/></svg>
+            <span class="field-wind-copy"><span class="field-wind-label">Wind</span><span id="field-wind-strength">BREEZY</span></span>
+          </span>
+        </div>
+        <div id="dog-locator" aria-live="off" hidden><span id="dog-direction" aria-hidden="true">↑</span><span id="dog-status">DOG SEARCHING</span><span id="dog-distance"></span></div>
+        <div class="field-partner">
+          <p id="first-hunt-guide" hidden role="status" aria-live="polite"></p>
+          <p id="field-guidance"></p>
+        </div>
+        <p id="field-caption" hidden role="status" aria-live="polite" aria-atomic="true"></p>
+        <div class="field-foot">
+          <div id="hunt-beacon" aria-label="Directions">
+            <span class="field-mark" title="Where you marked a bird down" hidden><span class="field-beacon-label">Mark</span><span class="field-compass-arrow" aria-hidden="true">↑</span><span class="field-compass-distance"></span></span>
+            <span class="field-truck" title="Parked at the entry"><span class="field-beacon-label">Truck</span><span class="field-compass-arrow" aria-hidden="true">↑</span><span class="field-compass-distance"></span></span>
+          </div>
+          <div class="field-status">
+            <span id="hunt-phase" aria-live="polite">Hunting</span>
+            <span id="hunt-tally">Bag 0 · Down 0 · Shells 3/3</span>
+          </div>
+        </div>
+      </div>
     </div>
     <div id="reticle" hidden aria-hidden="true"></div>
     <div id="hit-marker" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -39,6 +70,7 @@
       <div id="hunt-summary-content">
         <div id="hunt-summary-copy"></div>
       </div>
+      <div id="hunt-summary-pager" class="hunt-summary-pager" hidden></div>
       <div class="hunt-summary-actions">
         <button id="hunt-again" type="button">Hunt again</button>
         <button id="hunt-menu" type="button">Plan next hunt</button>
@@ -106,14 +138,16 @@
       <div class="field-card">
         <header class="field-menu-heading">
         <p class="eyebrow">UPLANDIN · SOUTHERN PLAINS</p>
+        <p id="field-arrival-kicker" class="field-arrival-kicker" hidden></p>
         <h1 id="field-title">Quail Fields</h1>
+        <p id="field-arrival-day" class="field-arrival-line" hidden></p>
+        <p id="field-arrival-kit" class="field-arrival-line" hidden></p>
         <p id="field-description">A good dog. A little wind. A field worth walking.</p>
         <p id="field-species" aria-label="Species">Northern Bobwhite</p>
         <p id="field-method" aria-label="Hunting method">COVEY EDGE · HOLD AND WALK IN</p>
         <p id="loading-status" role="status">Preparing the field…</p>
         <progress id="loading-progress" max="1" value="0" aria-label="Loading the field"></progress>
         <button id="retry-field" type="button" hidden>Reload the field</button>
-        <button id="field-arrival-review" type="button" aria-expanded="false" aria-controls="field-menu-tabs field-menu-body" hidden>Review equipment &amp; settings <span aria-hidden="true">+</span></button>
         </header>
         <nav id="field-menu-tabs" class="field-menu-tabs" role="tablist" aria-label="Field menu sections">
           <button id="field-tab-hunt" type="button" role="tab" data-field-tab="hunt" aria-selected="true" aria-controls="field-panel-hunt"><span aria-hidden="true">01</span>Your hunt</button>
@@ -122,10 +156,7 @@
         </nav>
         <div id="field-menu-body" class="field-menu-body">
         <section id="field-panel-hunt" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-hunt">
-        <div class="field-session-strip">
-          <button id="field-journal-open" type="button"><span class="session-action-title">Field journal <i aria-hidden="true">↗</i></span><span>Recent career hunts &amp; dog work</span></button>
-          <div id="mobile-hunt-actions"></div>
-        </div>
+        <div id="field-hunt-primary" class="field-hunt-primary">
         <section id="field-dog" aria-labelledby="field-dog-name" hidden>
           <div class="field-dog-portrait"><img id="field-dog-art" alt="" decoding="async"></div>
           <div class="field-dog-copy"><p class="field-section-kicker">YOUR DOG</p><h3 id="field-dog-name"></h3><p id="field-dog-detail"></p></div>
@@ -143,6 +174,11 @@
           <p class="field-section-kicker">THE ENCOUNTER</p>
           <label>Hunt challenge <select id="challenge-setting" aria-describedby="challenge-help"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="wild">Wild</option><option value="loaded">Loaded field</option></select></label>
           <p id="challenge-help">Work the cover and approach quietly. Birds can still surprise you.</p>
+        </div>
+        <div class="field-session-strip">
+          <button id="field-journal-open" type="button"><span class="session-action-title">Field journal <i aria-hidden="true">↗</i></span><span>Recent career hunts &amp; dog work</span></button>
+          <div id="mobile-hunt-actions"></div>
+        </div>
         </div>
         </section>
         <section id="field-panel-settings" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-settings" hidden>
@@ -164,7 +200,6 @@
             <option value="valley-oaks">Valley Oaks</option>
           </select></label>
           <label>Light <select id="light-setting"><option value="dawn">Dawn</option><option value="morning">Morning</option><option value="noon">Midday</option><option value="evening">Evening</option><option value="lastlight">Last light</option></select></label>
-          <label class="field-audio-option"><input id="sound-setting" type="checkbox" checked> Field audio</label>
           </section>
           <section class="field-settings-group" aria-labelledby="field-device-heading">
           <p class="field-section-kicker">YOUR DEVICE</p><h3 id="field-device-heading">Display &amp; input</h3>
@@ -172,6 +207,7 @@
           <label>Controls <select id="controls-setting"><option value="auto">Automatic</option><option value="touch">Touch</option><option value="desktop">Mouse &amp; keyboard</option></select></label>
           </section>
         </div>
+        <div id="field-audio-mixer"></div>
         <div id="shot-view-options" class="shotgun-sensitivity">
           <p class="field-section-kicker">THE SIGHT PICTURE</p><h3>Shot presentation</h3>
           <label for="touch-sight-setting">Shot view <select id="touch-sight-setting" aria-describedby="shot-view-help"><option value="closer">Closer</option><option value="wide">Wide</option></select></label>
@@ -192,18 +228,76 @@
         <section id="field-panel-guide" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-guide" hidden>
         <div id="field-guide" hidden>
         <p class="field-section-kicker">FIELDCRAFT</p><h3 class="field-section-heading">A little know-how</h3>
-        <div id="field-instructions">
-          <p class="desktop-instructions"><kbd>W A S D</kbd> Walk <span>·</span> <kbd>Shift</kbd> Run <span>·</span> <kbd>Q</kbd> Whistle <span>·</span> <kbd>M</kbd> Survey map</p>
-          <p class="desktop-instructions">Hold <kbd>G</kbd> or the middle mouse button to look closer: study a distant dog's stance, head and tail.</p>
-          <p class="desktop-instructions">Handle the dog: <kbd>Z</kbd> Whoa (stop it, or steady it on point) · <kbd>X</kbd> Hunt on (release it, or relocate from a point) · <kbd>C</kbd> Cast the way you face · <kbd>V</kbd> Dead bird where you look. Commands carry as far as your whistle.</p>
-          <p class="desktop-instructions"><kbd>F</kbd> Toggle aim · <kbd>Space</kbd> Shoot · <kbd>R</kbd> Reload.<br>Mouse: hold right button to aim, left button to shoot.</p>
-          <p class="desktop-instructions">On a trackpad, use <kbd>F</kbd> to raise the gun and <kbd>Space</kbd> to fire. If mouse lock is unavailable, drag to look and swing.</p>
-          <p class="touch-instructions">Drag left to walk; farther to run. Drag right to look. Hold Look to study a distant dog's stance, head and tail.</p>
-          <p class="touch-instructions">Hold Shotgun to raise it, drag to swing, then release to shoot. At the screen edge, keep holding to continue the swing; move inward to stop. For another shot, press and swing again. Release over Lower to cancel, or tap Lower to put the gun down.</p>
-          <p class="touch-instructions">Whistle recalls your dog; whistle again at heel to send it hunting. Whoa stops the dog or steadies it on point. Dog ▸ opens Hunt on, This way (cast the way you face) and Dead bird (hunt where you look).</p>
-          <p class="touch-instructions orientation-tip">Turn your phone sideways for a wider view of the field.</p>
-          <p>You can fire whenever the gun is raised. Swing ahead of crossing birds; let distant birds go.</p>
-          <p>Your dog searches on its own. Whistle recalls it; whistle again once all dogs are at heel to send them hunting. A fallen bird is recovered and brought to hand automatically.</p>
+        <p id="field-guide-baseline" class="field-guide-baseline"><strong>Pointing dog:</strong> watch for a still dog with a raised paw. Walk in slowly when the dog holds point.</p>
+        <div id="field-instructions" tabindex="0" role="region" aria-label="Controls and fieldcraft">
+          <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-walk-title">
+            <p class="field-help-kicker">01 · Move</p>
+            <h4 id="help-walk-title">Walk &amp; look</h4>
+            <dl class="field-help-keys">
+              <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
+              <div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div>
+              <div><dt><span class="help-mouse">Mouse</span></dt><dd>Look</dd></div>
+              <div><dt><kbd>G</kbd><span class="help-or">or</span><span class="help-mouse">Middle mouse</span></dt><dd>Hold Look closer: study stance and tail</dd></div>
+              <div><dt><kbd>M</kbd></dt><dd>Survey map</dd></div>
+              <div><dt><kbd>Esc</kbd></dt><dd>Pause &amp; field guide</dd></div>
+            </dl>
+          </section>
+          <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-dog-title">
+            <p class="field-help-kicker">02 · Your dog</p>
+            <h4 id="help-dog-title">Handle your dog</h4>
+            <dl class="field-help-keys">
+              <div><dt><kbd>Q</kbd></dt><dd>Whistle: recall; again at heel to send on</dd></div>
+              <div><dt><kbd>Z</kbd></dt><dd>Whoa: stop, or steady on point</dd></div>
+              <div><dt><kbd>X</kbd></dt><dd>Hunt on: release, or relocate a point</dd></div>
+              <div><dt><kbd>C</kbd></dt><dd>Cast: the way you face</dd></div>
+              <div><dt><kbd>V</kbd></dt><dd>Dead bird: where you look</dd></div>
+            </dl>
+            <p class="field-help-small">Commands carry as far as your whistle.</p>
+          </section>
+          <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-shot-title">
+            <p class="field-help-kicker">03 · The shot</p>
+            <h4 id="help-shot-title">Aim, fire, reload</h4>
+            <dl class="field-help-keys">
+              <div><dt><kbd>F</kbd></dt><dd>Raise or lower the gun</dd></div>
+              <div><dt><span class="help-mouse">Right mouse</span></dt><dd>Hold to aim; release lowers</dd></div>
+              <div><dt><span class="help-mouse">Left mouse</span></dt><dd>Shoot</dd></div>
+              <div><dt><kbd>Space</kbd></dt><dd>Shoot when the gun is raised</dd></div>
+              <div><dt><kbd>R</kbd></dt><dd>Reload</dd></div>
+            </dl>
+            <p class="field-help-small">On a trackpad or without mouse lock: <kbd>F</kbd> raises the gun, <kbd>Space</kbd> fires, drag to look and swing.</p>
+          </section>
+          <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-walk-title">
+            <p class="field-help-kicker">01 · Move</p>
+            <h4 id="help-touch-walk-title">Walk &amp; look</h4>
+            <dl class="field-help-keys">
+              <div><dt><span class="help-mouse">Drag left</span></dt><dd>Walk; drag farther to run</dd></div>
+              <div><dt><span class="help-mouse">Drag right</span></dt><dd>Look</dd></div>
+              <div><dt><span class="help-mouse">Hold Look</span></dt><dd>Study a distant dog’s stance, head and tail</dd></div>
+              <div><dt><span class="help-mouse">Phone sideways</span></dt><dd>Wider view of the field</dd></div>
+            </dl>
+          </section>
+          <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-dog-title">
+            <p class="field-help-kicker">02 · Your dog</p>
+            <h4 id="help-touch-dog-title">Handle your dog</h4>
+            <dl class="field-help-keys">
+              <div><dt><span class="help-mouse">Whistle</span></dt><dd>Recall; whistle again at heel to send your dog hunting</dd></div>
+              <div><dt><span class="help-mouse">Whoa</span></dt><dd>Stop the dog, or steady it on point</dd></div>
+              <div><dt><span class="help-mouse">Dog ▸</span></dt><dd>Hunt on, This way (cast where you face), and Dead bird (hunt where you look)</dd></div>
+            </dl>
+          </section>
+          <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-shot-title">
+            <p class="field-help-kicker">03 · The shot</p>
+            <h4 id="help-touch-shot-title">Hold, swing, release</h4>
+            <dl class="field-help-keys">
+              <div><dt><span class="help-mouse">Hold Shotgun</span></dt><dd>Raise it, drag to swing, then release to shoot</dd></div>
+              <div><dt><span class="help-mouse">Screen edge</span></dt><dd>Keep holding to continue the swing; move inward to stop</dd></div>
+              <div><dt><span class="help-mouse">Release over Lower</span></dt><dd>Cancel the shot; or tap Lower to put the gun down</dd></div>
+              <div><dt><span class="help-mouse">Reload</span></dt><dd>One tap for another shell</dd></div>
+              <div><dt><span class="help-mouse">Another shot</span></dt><dd>Press and swing again</dd></div>
+            </dl>
+          </section>
+          <p class="field-help-note">You can fire whenever the gun is raised. Swing ahead of crossing birds; let distant birds go.</p>
+          <p class="field-help-note">Your dog searches on its own. Whistle recalls it; whistle again once all dogs are at heel to send them hunting. A fallen bird is recovered and brought to hand automatically.</p>
           <p class="field-tip">Work the edges into the wind. When your dog holds point, walk in steadily.</p>
         </div>
           <div id="field-guide-preferences">
@@ -238,6 +332,7 @@
         <div id="field-menu-pager" class="field-menu-pager" hidden></div>
         <footer class="field-menu-footer">
         <a id="field-preparation" class="menu-link" href="./prepare3d.html">Hunt preparation</a>
+        <button id="field-arrival-review" type="button" aria-expanded="false" aria-controls="field-menu-tabs field-menu-body" hidden>Hunt details <span aria-hidden="true">+</span></button>
         <button id="enter-field" class="primary" type="button" hidden>Enter the field <span aria-hidden="true">↗</span></button>
         </footer>
       </div>

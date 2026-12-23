@@ -96,7 +96,7 @@ function applySetterCoat(material: THREE.MeshLambertMaterial, coatId: EnglishSet
   const a = englishSetterAppearance(coatId);
   material.onBeforeCompile = shader => {
     withCoatLighting(shader);
-    shader.uniforms.setterGround = { value: new THREE.Color(a.ground).lerp(new THREE.Color(0xd8d2c4), .35) };
+    shader.uniforms.setterGround = { value: new THREE.Color(a.ground).lerp(new THREE.Color(0xe2dccf), .20) };
     shader.uniforms.setterPrimary = { value: new THREE.Color(a.primary) };
     shader.uniforms.setterTan = { value: new THREE.Color(a.tanPoint ?? a.primary) };
     shader.uniforms.setterTanAmount = { value: a.tanPoint === undefined ? 0 : 1 };
@@ -124,8 +124,14 @@ float setterHash(vec3 p) {
 }`).replace('#include <color_fragment>', `#include <color_fragment>
 if (vSetterCoatSurface > 0.5) {
   vec3 p = vSetterBindPosition;
-  // A soft patch behind the ears, continuous with the coloured hood.
+  // A soft patch behind the ears, continuous with the coloured hood. Two
+  // broad belton drifts over the loin and forequarter gather denser ticking
+  // and a faint warm cast so the white body never reads as a flat cylinder,
+  // without painting a solid saddle patch over the belton ground.
   float markPatch = setterIsland(p, vec3(0.0, 0.665, 0.425), vec3(0.07, 0.055, 0.055));
+  float bodyDrift = max(
+    setterIsland(p, vec3(0.12, 0.56, -0.17), vec3(0.10, 0.105, 0.19)),
+    setterIsland(p, vec3(-0.10, 0.55, 0.035), vec3(0.095, 0.09, 0.16)));
   // Belton flecking: many small ticks, denser down the legs and muzzle.
   vec3 cell = floor(p * SETTER_FLECK_SCALE);
   float choice = setterHash(cell);
@@ -133,7 +139,7 @@ if (vSetterCoatSurface > 0.5) {
   float legs = 1.0 - smoothstep(0.18, 0.34, p.y);
   // Low-frequency clustering: belton ticking gathers in drifts, not an even grid.
   float drift = 0.5 + 0.5 * sin(p.z * 23.0 + sin(p.y * 17.0) * 2.0) * sin(p.y * 29.0 - p.x * 21.0);
-  float density = mix(SETTER_FLECK_DENSITY, SETTER_FLECK_DENSITY - 0.18, legs) + (0.5 - drift) * 0.34;
+  float density = mix(SETTER_FLECK_DENSITY + bodyDrift * 0.24, SETTER_FLECK_DENSITY - 0.10, legs) + (0.5 - drift) * 0.34;
   vec3 offset = fract(p * SETTER_FLECK_SCALE) - center;
   #ifdef SETTER_FACETED
   // Faceted coat: crisp diamond flecks, the way the sculpted dog was painted.
@@ -144,18 +150,19 @@ if (vSetterCoatSurface > 0.5) {
   float footprint = max(length(dFdx(p)), length(dFdy(p)));
   float resolve = 1.0 - smoothstep(0.002, 0.008, footprint);
   // Beyond the resolving distance the ticks average to a light roan tint.
-  float coverage = mix(0.10, 0.16, legs);
-  float fleck = mix(coverage, tick * 0.85, resolve);
+  float coverage = mix(0.16 + bodyDrift * 0.22, 0.24, legs);
+  float fleck = mix(coverage, tick * 0.88, resolve);
   float underside = 1.0 - smoothstep(0.26, 0.56, p.y);
-  vec3 coat = mix(setterGround * (1.0 - underside * 0.03), setterPrimary, max(markPatch * 0.9, fleck));
+  vec3 ground = mix(setterGround * (1.0 - underside * 0.03), setterPrimary, bodyDrift * 0.10);
+  vec3 coat = mix(ground, setterPrimary, max(markPatch * 0.82, fleck));
   // Tan points shade in gradually over the pasterns and feet.
   float tanLegs = setterTanAmount * (1.0 - smoothstep(0.03, 0.15, p.y));
   diffuseColor.rgb = mix(coat, setterTan * 0.9, tanLegs * 0.62);
 }`);
   };
-  material.defines = { ...material.defines, SETTER_FLECK_SCALE: faceted ? '40.0' : '118.0', SETTER_FLECK_DENSITY: faceted ? '0.60' : '0.58',
+  material.defines = { ...material.defines, SETTER_FLECK_SCALE: faceted ? '40.0' : '104.0', SETTER_FLECK_DENSITY: faceted ? '0.62' : '0.62',
     ...(faceted ? { SETTER_FACETED: '' } : {}) };
-  material.customProgramCacheKey = () => `generated-setter-bind-coat-v3${faceted ? '-faceted' : ''}`;
+  material.customProgramCacheKey = () => `generated-setter-bind-coat-v5${faceted ? '-faceted' : ''}`;
 }
 
 /**
@@ -358,7 +365,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const coat: number | ((p: THREE.Vector3) => number) = griffon ? p => griffonMarkerTone(WHITE, griffonHash(p.x, p.y, p.z)) : WHITE;
   // A few hairs of grizzled brown, darker than the coat marker so they keep
   // their own colour: the Griffon's eyebrows.
-  const brow = (p: THREE.Vector3) => [0x6f5a4a, 0x7d6857, 0x5e4a3d][Math.floor(griffonHash(p.z, p.y, p.x) * 3)];
+  const brow = (p: THREE.Vector3) => [0x958979, 0x837767, 0x726656][Math.floor(griffonHash(p.z, p.y, p.x) * 3)];
   if (setter) applySetterCoat(material, coatId as EnglishSetterCoatId, faceted);
   else if (griffon) applyGriffonCoat(material, coatId as GriffonCoatId, faceted);
   else applyGspCoat(material, coatId as GspCoatId);
@@ -383,9 +390,13 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const pelvis = joint('pelvis', body, LOIN_PIVOT.map((v, i) => i === 2 ? rear(v) : v) as unknown as Point);
   /** A point authored in body space, expressed under the pelvis. */
   const underPelvis = (point: Point): Point => [point[0] - pelvis.position.x, point[1] - pelvis.position.y, point[2] - pelvis.position.z];
-  const tuck = setter ? .092 : griffon ? .085 : .079;
-  // The Griffon's harsh coat stands off the neck a little.
-  const coatNeck = griffon ? 1.05 : 1;
+  const tuck = setter ? .089 : griffon ? .086 : .079;
+  // The neck grows gently up toward the head so the throat stays full at
+  // the collar and meets the skull without a pinched stalk. The Griffon's
+  // rough coat stands off a little more.
+  const neckGrow = setter ? [1.03, 1.07, 1.11, 1.15, 1.16, 1.13]
+    : griffon ? [1.09, 1.13, 1.17, 1.21, 1.22, 1.18]
+      : [1.10, 1.15, 1.20, 1.26, 1.28, 1.26];
   const torsoMesh = surface(body, s => s.loft(([
     // A continuous ribcage tapers into a tucked loin, a short sloping croup
     // and a high tail set; the withers are the top of the outline.
@@ -395,37 +406,85 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   ] as Ring[]).map(([x, y, z, w, h, u], i) => {
     // A harsh coat breaks the clean outline a little, ring by ring.
     const rough = griffon ? (k: number) => 1 + .04 * Math.sin(i * 12.9898 + k * 78.233) : () => 1;
-    return [x, y, rear(z), w * rough(1), h * rough(2), (u ?? h) * rough(3)] as Ring;
+    let W = w, H = h, U = u ?? h, Y = y;
+    if (setter) {
+      // Lighter, longer barrel: clean tuck behind the ribcage and a deeper
+      // forechest where the setter carries its weight on point.
+      W *= .955; H *= .99;
+      U *= z > -.05 ? 1.05 : z > -.22 ? .958 : 1.015;
+    } else if (griffon) {
+      // Stockier, broader barrel and a deeper sternum under the rough coat.
+      W *= 1.055; H *= 1.02; U *= 1.045; Y -= .003;
+    }
+    return [x, Y, rear(z), W * rough(1), H * rough(2), U * rough(3)] as Ring;
   }).concat([
     [0,.531,.23,.099,.132,.173], [0,.55,.25,.092,.12,.15],
     // A clean, slightly arched neck carries the head well above the withers.
     ...([[0,.59,.268,.082,.098,.13], [0,.63,.29,.068,.08,.09],
     [0,.662,.312,.057,.063,.062], [0,.69,.335,.048,.05,.052],
-    [0,.703,.357,.042,.04,.045], [0,.707,.375,.037,.034,.038]] as Ring[]).map(([x, y, z, w, h, u]) => [x, y, z, w * coatNeck, h * coatNeck, (u ?? h) * coatNeck] as Ring),
+    [0,.703,.357,.042,.04,.045], [0,.707,.375,.037,.034,.038]] as Ring[]).map(([x, y, z, w, h, u], i) => {
+      const k = neckGrow[i];
+      return [x, y, z, w * k, h * k, (u ?? h) * k] as Ring;
+    }),
   ]), coat), .88);
   const neck = joint('neck', body, [0,.51,.245]);
   torsoMesh.userData.neckJoint = neck;
   const head = joint('head', neck, [0,.19,.105]);
-  const jaw = joint('jaw', head, [0,-.027,.026]);
-  const leftEar = joint('ear-left', head, [-.052,.019,-.012]);
-  const rightEar = joint('ear-right', head, [.052,.019,-.012]);
+  // A modest uniform head grown about the mouth socket keeps the carry grip
+  // fixed while giving the skull, nose and jaw more presence on the body.
+  const gripPivot = new THREE.Vector3(...GENERATED_MOUTH_GRIP);
+  const headGrow = 1.15;
+  const growHeadPoint = (p: Point): Point => [
+    gripPivot.x + (p[0] - gripPivot.x) * headGrow,
+    gripPivot.y + (p[1] - gripPivot.y) * headGrow,
+    gripPivot.z + (p[2] - gripPivot.z) * headGrow,
+  ];
+  const growHeadMesh = (mesh: THREE.Mesh) => {
+    mesh.scale.setScalar(headGrow);
+    mesh.position.copy(gripPivot).multiplyScalar(1 - headGrow);
+    return mesh;
+  };
+  const jaw = joint('jaw', head, growHeadPoint([0,-.027,.026]));
+  const leftEar = joint('ear-left', head, growHeadPoint([-.052,.019,-.012]));
+  const rightEar = joint('ear-right', head, growHeadPoint([.052,.019,-.012]));
   // The faceted head uses the coarser authored surface: broader planes that
   // match the body's.
   const headDetail = faceted ? 'lite' : detail;
   const headGeometry = setter ? createGeneratedSetterHead(headDetail, coatId as EnglishSetterCoatId, faceted)
     : griffon ? createGeneratedGriffonHead(headDetail, coatId as GriffonCoatId, faceted)
     : createGeneratedGspHead(headDetail, coatId as GspCoatId, faceted);
+  // The hanging ear leather turns out from its attachment a little so the
+  // collar band sits cleanly under the ears instead of clipping through the
+  // leather in three-quarter and close views. Rigid turn, no extra geometry.
+  {
+    const earSplay = .38;
+    const position = headGeometry.getAttribute('position'), normal = headGeometry.getAttribute('normal');
+    const owner = headGeometry.getAttribute('headBone');
+    for (let i = 0; i < position.count; i++) {
+      const side = owner.getX(i) === 3 ? 1 : owner.getX(i) === 2 ? -1 : 0;
+      if (!side) continue;
+      const px = side * .052, py = .019, angle = side * earSplay;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const dx = position.getX(i) - px, dy = position.getY(i) - py;
+      position.setXY(i, px + c * dx - s * dy, py + s * dx + c * dy);
+      const nx = normal.getX(i), ny = normal.getY(i);
+      normal.setXY(i, c * nx - s * ny, s * nx + c * ny);
+    }
+    position.needsUpdate = true; normal.needsUpdate = true;
+  }
   geometries.push(headGeometry);
-  const headMesh = new THREE.Mesh(headGeometry, material);
+  const headMesh = growHeadMesh(new THREE.Mesh(headGeometry, material));
   headMesh.castShadow = true; headMesh.receiveShadow = true;
   headMesh.userData.headSkinJoints = [head, jaw, leftEar, rightEar];
   head.add(headMesh);
   const tail = joint('tail', pelvis, underPelvis([0,.576,rear(-.366)]));
   if (setter) {
     // A long, tapering setter tail carried near the topline. Its underside
-    // carries a flag of feathering that is longest through the middle third.
-    surface(tail, s => s.loft([[0,-.004,-.42,.002,.002,.006],[0,.002,-.37,.005,.005,.030],[0,.007,-.31,.007,.007,.052],
-      [0,.010,-.24,.009,.009,.064],[0,.011,-.17,.011,.011,.058],[0,.009,-.10,.013,.013,.042],[0,.005,-.045,.016,.017,.026],[0,0,0,.020,.022,.022]], WHITE), .85);
+    // carries a layered flag of feathering that is longest through the middle
+    // third and sweeps a little back from the curved shaft.
+    surface(tail, s => s.loft([[0,.011,-.425,.0025,.0025,.006],[0,.017,-.385,.0045,.0045,.026],[0,.018,-.325,.0065,.0065,.052],
+      [0,.014,-.255,.0085,.0085,.068],[0,.008,-.18,.0105,.0105,.060],[0,.002,-.105,.0125,.0125,.044],
+      [0,-.001,-.045,.0155,.0165,.024],[0,0,0,.020,.022,.022]], WHITE), .85);
   } else if (griffon) {
     // Docked by about a third, and as rough as the coat: thicker and blunt.
     surface(tail, s => s.loft([[0,.018,-.27,.008,.009],[0,.022,-.226,.013,.014],[0,.016,-.14,.017,.018],[0,.007,-.06,.021,.022],[0,0,0,.024,.026]], coat), .8);
@@ -443,11 +502,24 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     // A diamond cross-section is enough for a thin hanging blade.
     surface(parent, s => s.loft(rings, coat), .55, 4);
   };
+  // Layered tail feathering: a long central plume and two shorter side
+  // streamers make the setter flag and the Griffon's rough scut read as hair
+  // rather than a single machined cone. All belong to the same one skin.
+  if (setter) {
+    const plume = (x: number, drop: number, thickness: number) => fringe(tail, [
+      [0, -.012, -.372, .010], [0, -.008, -.312, .052 + drop * .35],
+      [0, -.004, -.245, .084 + drop], [0, -.002, -.175, .091 + drop],
+      [0, 0, -.105, .068 + drop * .7], [0, .002, -.045, .030],
+    ], x, thickness);
+    plume(0, .012, .026); plume(-.016, .002, .013); plume(.016, .002, .013);
+  } else if (griffon) {
+    fringe(tail, [[0, .004, -.22, .008], [0, .004, -.16, .028], [0, .001, -.10, .035], [0, 0, -.05, .020]], 0, .022);
+  }
   if (setter) {
     // Brisket feathering hangs below the sternum between the elbows, and a
     // light fringe follows each side of the belly toward the flank.
-    fringe(body, [[0,.43,-.04,.01],[0,.395,.03,.03],[0,.372,.09,.046],[0,.364,.15,.052],[0,.37,.2,.04],[0,.39,.235,.02],[0,.43,.262,.008]], 0, .034);
-    for (const side of [-1, 1]) fringe(body, [[0,.478,rear(-.20),.012],[0,.462,rear(-.14),.030],[0,.438,rear(-.07),.042],[0,.414,0,.048],[0,.394,.06,.036],[0,.386,.10,.012]], side * .040, .013);
+    fringe(body, [[0,.43,-.04,.012],[0,.395,.03,.036],[0,.372,.09,.050],[0,.364,.15,.055],[0,.37,.2,.042],[0,.39,.235,.021],[0,.43,.262,.009]], 0, .032);
+    for (const side of [-1, 1]) fringe(body, [[0,.478,rear(-.20),.014],[0,.462,rear(-.14),.032],[0,.438,rear(-.07),.046],[0,.414,0,.052],[0,.394,.06,.039],[0,.386,.10,.014]], side * .042, .012);
   }
   if (griffon) {
     // The harsh coat leaves a short, ragged edge under the chest, not a
@@ -455,7 +527,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     fringe(body, [[0,.43,-.04,.006],[0,.396,.03,.017],[0,.374,.09,.024],[0,.366,.15,.026],[0,.372,.2,.019],[0,.392,.235,.011],[0,.43,.262,.005]], 0, .03);
     // Furnishings. Eyebrows: a short, bushy wedge from the brow ridge out
     // over each eye.
-    for (const side of [-1, 1]) surface(head, s => s.loft([[side*.026,.045,.048,.012,.006,.006],[side*.030,.043,.064,.010,.006,.005],[side*.033,.040,.079,.003,.002,.002]], brow), .5, 4);
+    for (const side of [-1, 1]) growHeadMesh(surface(head, s => s.loft([[side*.026,.045,.048,.012,.006,.006],[side*.030,.043,.064,.010,.006,.005],[side*.033,.040,.079,.003,.002,.002]], brow), .5, 4));
     // The moustache and beard belong to the head surface, skinned across the
     // head and jaw (generatedGspHead.ts).
   }
@@ -475,50 +547,62 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const ankleY = wristY + distalEnd[1], ankleZ = wristZ + distalEnd[2];
     // Setter furnishings: feathering behind the forearm and full breeches
     // down the back of the thigh deepen only the rear contour of the limb.
-    const fb = setter ? (fore ? [1.1, 1.6, 1.9, 1.55, 1.12] : [1.28, 1.25, 1.4, 1.48, 1.32])
-      : griffon ? (fore ? [1.04, 1.22, 1.32, 1.22, 1.06] : [1.14, 1.12, 1.2, 1.26, 1.14]) : [1, 1, 1, 1, 1];
+    // The Griffon's harsher coat is a little fuller and rougher all round.
+    const fb = setter
+      ? (fore ? [1.15, 1.45, 1.78, 1.66, 1.38] : [1.28, 1.32, 1.46, 1.52, 1.44])
+      : griffon
+        ? (fore ? [1.05, 1.18, 1.28, 1.30, 1.18] : [1.12, 1.16, 1.22, 1.26, 1.20])
+        : (fore ? [1, 1, 1, 1, 1] : [1, 1, 1, 1, 1]);
     const at = (t: number): [number, number] => [upperEnd[1] + lowerEnd[1] * t, upperEnd[2] + lowerEnd[2] * t];
     const [lowY, lowZ] = at(.62), [highY, highZ] = at(.2);
-    // Anatomical envelope, paw to withers/croup. Fore: pastern, wrist knob,
-    // tapering cannon, forearm muscle below the elbow, olecranon, upper arm,
-    // point of shoulder, scapula. Hind: metatarsus, point of hock, gaskin,
-    // stifle, first thigh and hip. Setter feathering deepens the rear edge.
+    // A tapered envelope shared with the torso blend, from paw to shoulder.
+    // Fore: pastern, wrist, cannon, forearm, elbow, upper arm, shoulder.
+    // Hind: metatarsus, hock, gaskin, stifle, thigh. Keeping one continuous
+    // ring sequence lets the skin weights round every joint without exposed
+    // end rings or knuckle spikes at the chest and stifle.
     const legMesh = surface(upper, s => s.loft(fore ? [
-      [0,ankleY-.004,ankleZ,.0185,.019,.02],
-      [0,(ankleY+wristY)*.5,(ankleZ+wristZ)*.5,.018,.019,.021],
-      [0,wristY,wristZ,.022,.025*fb[0],.023],
-      [0,wristY+.032,wristZ-.004,.0195,.022*fb[1],.022],
-      [0,lowY,lowZ,.021,.024*fb[2],.025],
-      [0,highY,highZ,.028,.03*fb[3],.034],
-      [0,upperEnd[1],upperEnd[2],.031,.047*fb[4],.036],
-      [side*.006,upperEnd[1]*.6,upperEnd[2]*.6,.04,.058,.056],
-      [side*.008,-.054,.016,.046,.062,.074],
-      [side*.003,.008,-.036,.041,.062,.065],
-      [0,.062,-.06,.025,.037],
+      [0, ankleY - .004, ankleZ, .0185, .019, .02],
+      [0, (ankleY + wristY) * .5, (ankleZ + wristZ) * .5, .018, .019, .021],
+      [0, wristY, wristZ, .022, .025 * fb[0], .023],
+      [0, wristY + .032, wristZ - .004, .0195, .022 * fb[1], .022],
+      [0, lowY, lowZ, .021, .024 * fb[2], .025],
+      [0, highY, highZ, .028, .03 * fb[3], .034],
+      [0, upperEnd[1], upperEnd[2], .031, .047 * fb[4], .036],
+      [side * .005, upperEnd[1] * .6, upperEnd[2] * .6 - .006, .038, .056, .050],
+      [side * .006, -.054, -.002, .040, .058, .058],
+      [side * .003, .008, -.042, .037, .058, .050],
+      [0, .062, -.06, .024, .035],
     ] : [
-      [0,ankleY-.004,ankleZ,.018,.019,.02],
-      [0,(ankleY+wristY)*.5,(ankleZ+wristZ)*.5,.0175,.02,.019],
-      [0,wristY,wristZ-.004,.02,.035*fb[0],.021],
-      [0,wristY+.03,wristZ,.019,.026*fb[1],.02],
-      [0,lowY,lowZ,.023,.037*fb[2],.026],
-      [0,highY,highZ,.03,.046*fb[3],.031],
-      [0,upperEnd[1],upperEnd[2],.036,.05,.044],
-      [side*.006,upperEnd[1]*.64,.052,.056,.082*fb[4],.07],
-      [side*.008,-.054,.016,.062,.096,.07],
-      [side*.003,.008,-.006,.052,.07,.055],
-      [0,.062,-.014,.025,.037],
+      [0, ankleY - .004, ankleZ, .018, .019, .02],
+      [0, (ankleY + wristY) * .5, (ankleZ + wristZ) * .5, .0175, .02, .019],
+      [0, wristY, wristZ - .004, .02, .035 * fb[0], .021],
+      [0, wristY + .03, wristZ, .019, .026 * fb[1], .02],
+      [0, lowY, lowZ, .023, .037 * fb[2], .026],
+      [0, highY, highZ, .03, .046 * fb[3], .031],
+      [0, upperEnd[1], upperEnd[2], .036, .05 * fb[4], .044],
+      [side * .006, upperEnd[1] * .64, .052, .056, .082, .07],
+      [side * .008, -.054, .016, .062, .096, .07],
+      [side * .003, .008, -.006, .052, .07, .055],
+      [0, .062, -.014, .025, .037],
     ], coat, 'y'), .9);
     legMesh.userData.skinChain = [upper, lower, distal, paw];
     // A compact, arched foot: knuckles rise over the pads instead of a flat
-    // slipper, and the toes close into a rounded front.
-    surface(paw, s => s.loft([[0,.003,-.024,.012,.012],[0,.007,-.004,.019,.022,.020],
-      [0,.005,.018,.022,.024,.024],[0,.002,.035,.021,.019,.021],[0,-.003,.049,.016,.013,.016],[0,-.005,.057,.008,.007,.008]], coat), .78);
+    // slipper, and three short toe lobes close into a rounded front with a
+    // real toe split instead of a single mitten tip.
+    surface(paw, s => s.loft([[0,.003,-.024,.012,.012],[0,.008,-.008,.019,.022,.020],
+      [0,.007,.010,.022,.024,.024],[0,.004,.026,.0215,.020,.021],[0,0,.038,.018,.014,.016]], coat), .78);
+    const toes: readonly [number, number, number][] = [[-.0135, .010, .0078], [0, .016, .0088], [.0135, .010, .0078]];
+    for (const [tx, extra, wid] of toes) surface(paw, s => s.loft([
+      [tx, -.0030, .028, wid * .80, .0068, .0062],
+      [tx, -.0040, .036 + extra * .55, wid, .0068, .0062],
+      [tx, -.0065, .036 + extra, wid * .56, .0042, .0039],
+    ], coat), .70, 4);
   }
   // Bake bind-space geometry into one draw call, retaining code-authored bones.
   root.updateMatrixWorld(true);
   // The field collar is fitted to the bind-pose neck before the parts merge:
   // mid-neck, behind the ears, square to the neck's rise.
-  const collarCenter = new THREE.Vector3(0, .662, .312), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
+  const collarCenter = new THREE.Vector3(0, .647, .282), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
   const collarRadii = measureNeck(torsoMesh, collarCenter, collarAxis);
   const bones = Object.values(joints), positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = [], weights: number[] = [], occlusion: number[] = [];
   const meshes: THREE.Mesh[] = []; root.traverse(node => { if (node instanceof THREE.Mesh) meshes.push(node); });

@@ -43,7 +43,7 @@ const APPEARANCES: Record<GriffonCoatId, GriffonAppearance> = {
     id: 'steel-gray', label: 'Steel gray and brown',
     ground: 0x6c6863, groundDim: 0x54514d, grizzle: 0xb0aa9f,
     primary: 0x5e3d2c, primaryDeep: 0x3a261d,
-    nose: 0x3d2620, eye: 0x7a5124,
+    nose: 0x241814, eye: 0xbb7c32,
   },
 };
 

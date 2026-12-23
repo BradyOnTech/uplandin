@@ -5,6 +5,7 @@ import {
   awardDogXp,
   awardHunterXp,
   inLastSeason,
+  isRecordId,
   recordDogHunt,
   recordHunt,
   type Career,
@@ -15,8 +16,9 @@ import { dogPoints, dogReport } from './dogReport';
 import { regionOfArea } from './regions';
 import { HOME_HUNT_WEEKS, seasonOver, TRIP_HUNT_WEEKS } from './season';
 import type { HuntState } from './state';
-import { HUNT_JOURNAL_LIMIT, readHuntJournal, type CareerJournalEntry, type DogMilestone } from './huntJournal';
+import { HUNT_JOURNAL_LIMIT, isKennelDogId, readHuntJournal, type CareerJournalEntry, type DogMilestone } from './huntJournal';
 import { limitsFilled } from './bagLimits';
+import { buildFieldStory, fieldStoryText } from './fieldStory';
 
 export const HEN_FINE_XP = 4;
 /** A downed bird left in the field costs the hunter; so does an unsafe shot. */
@@ -65,6 +67,7 @@ export function settleCareerHunt(
   career: Career,
   hunt: HuntState,
   dogs: readonly (KennelDog | null)[],
+  settlementId?: string,
 ): CareerHuntResult {
   const henFine = HEN_FINE_XP * hunt.henDowns;
   const lostFine = LOST_BIRD_FINE_XP * (hunt.lostBirds ?? 0);
@@ -114,8 +117,13 @@ export function settleCareerHunt(
     unlocks.push(...unlocksAtLevel(level));
   }
 
+  const story = buildFieldStory(hunt, {
+    dogNames: dogs.map((dog) => dog?.name ?? ''),
+    career: { dogAwards },
+  });
   const entry: CareerJournalEntry = {
     huntNumber: next.hunts,
+    ...(isRecordId(settlementId) ? { id: settlementId } : {}),
     areaId: hunt.areaId,
     date: { ...career.date },
     retrieved: hunt.birds.filter((bird) => bird.state === 'retrieved').length,
@@ -126,12 +134,15 @@ export function settleCareerHunt(
     henDowns: hunt.henDowns,
     hunterXp: hunterGained,
     dogs: dogs.flatMap((dog, slot) => dog ? [{ name: dog.name, breedId: dog.breedId,
+      ...(isKennelDogId(dog.id) ? { dogId: dog.id } : {}),
       ...(hunt.dogWork[slot] ? { note: dogReport(dog.name, hunt.dogWork[slot]).notes[0] } : {}),
       ...milestoneOf(dogAwards.find((award) => award.dogId === dog.id)) }] : []),
     ...((hunt.lostBirds ?? 0) > 0 ? { lost: hunt.lostBirds } : {}),
     ...((hunt.safety?.lowShots ?? 0) + (hunt.safety?.dogInLine ?? 0) > 0 ? { unsafe: hunt.safety!.lowShots + hunt.safety!.dogInLine } : {}),
     ...((hunt.overLimit ?? 0) > 0 ? { overLimit: hunt.overLimit } : {}),
     ...(limitsFilled(hunt).length ? { limits: limitsFilled(hunt) } : {}),
+    ...(story.lines.length ? { story: fieldStoryText(story) } : {}),
+    ...(story.next ? { next: story.next } : {}),
   };
   // The existing renderer save writes progression, calendar and this snapshot
   // together. There is no second key or reconstructed pre-journal history.

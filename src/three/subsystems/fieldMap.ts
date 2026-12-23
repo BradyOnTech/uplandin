@@ -1,5 +1,6 @@
 import { huntAssists, onHuntAssists } from '../assistsRuntime';
 import { huntingDoctrine } from '../../game/huntDoctrine';
+import { windMapText } from '../../game/windFront';
 import type { Vec2 } from '../../game/types';
 import { dogWorkLabel, fieldCompassHeading } from '../dogLocator';
 import type { Ctx, Subsystem } from '../engine';
@@ -234,8 +235,7 @@ export class FieldMapSystem implements Subsystem {
     g.strokeStyle='#495c48';g.lineWidth=1.5;g.beginPath();g.moveTo(26,h-29);g.lineTo(26+bar,h-29);g.moveTo(26,h-33);g.lineTo(26,h-25);g.moveTo(26+bar,h-33);g.lineTo(26+bar,h-25);g.stroke();
     g.fillStyle='#495c48';g.font='600 10px -apple-system, sans-serif';g.fillText(yards+' yd',26,h-39);
     g.font='9px -apple-system, sans-serif';g.fillText(this.atlas.contourStep+' m contours',26,h-17);
-    const wind=fieldCompassHeading(-state.wind-Math.PI/2).cardinal;
-    this.setText('field-map-wind','Wind toward '+wind+' · '+state.windStrength);
+    this.setText('field-map-wind', windMapText(state));
     this.setText('field-map-zoom',Math.round(this.view.zoom*100)+'%');
     const hunter=state.hunterPos,dog=dogPositions[0];
     this.setText('field-map-position','Facing '+fieldCompassHeading(ctx.camera.rotation.y).cardinal);

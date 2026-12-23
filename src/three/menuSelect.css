@@ -49,5 +49,10 @@ button.menu-select-option:active:not(:disabled),button.menu-select-close:active 
 button.menu-select-option:disabled { cursor:default; opacity:.42; }
 .menu-select-group { padding:11px 12px 5px; font-size:11px; font-weight:600; color:var(--menu-light-muted,#bec9b6); }
 @media (prefers-reduced-motion:reduce) {
-  button.menu-select-trigger,button.menu-select-option,.menu-select-chevron { transition:none; }
+  :root:not([data-reduced-motion="full"]) button.menu-select-trigger,
+  :root:not([data-reduced-motion="full"]) button.menu-select-option,
+  :root:not([data-reduced-motion="full"]) .menu-select-chevron { transition:none; }
 }
+:root[data-reduced-motion="reduce"] button.menu-select-trigger,
+:root[data-reduced-motion="reduce"] button.menu-select-option,
+:root[data-reduced-motion="reduce"] .menu-select-chevron { transition:none; }

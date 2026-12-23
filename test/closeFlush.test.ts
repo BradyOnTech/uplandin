@@ -106,6 +106,16 @@ describe('the close flush', () => {
     expect(second).toHaveLength(1);
   });
 
+  it('never holds a single that would take a rise below the species covey minimum', () => {
+    for (const [speciesId, minimum] of [['bobwhite', 5], ['chukar', 5], ['hun', 6], ['prairie-chicken', 4]] as const) {
+      for (const roll of [0, .05, .1, .2, .9]) expect(heldSingles(speciesId, minimum, roll, true)).toBe(0);
+      expect(heldSingles(speciesId, minimum + 1, 0, false)).toBe(1);
+    }
+    // Larger coveys still keep the one-or-two held-single behaviour.
+    expect(heldSingles('bobwhite', 9, 0, true)).toBe(2);
+    expect(heldSingles('bobwhite', 8, .999, true)).toBe(0);
+  });
+
   it('may put a second pheasant up a beat after the first', () => {
     const roll = (id: number) => (Math.imul(id + 7, 3266489917) >>> 0) / 0xffffffff;
     const first = Array.from({ length: 400 }, (_, i) => 3000 + i).find(id => roll(id) < SECOND_BIRD.chance)!;

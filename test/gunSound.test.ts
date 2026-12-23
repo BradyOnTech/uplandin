@@ -147,23 +147,24 @@ describe('playing them', () => {
   it('plays the report past the world, which dips under it; the action is never dipped', async () => {
     const nodes = fakeAudio(), audio = await import('../src/audio');
     audio.playShot('over-under', 'chukar-ridge');
-    const [master, world] = nodes.filter(n => n.kind === 'gain');
+    const [master, world, field] = nodes.filter(n => n.kind === 'gain');
     const limiter = nodes.find(n => n.kind === 'limiter');
     expect(master.connect).toHaveBeenCalledWith(limiter);
     expect(limiter.connect).toHaveBeenCalledWith({ kind: 'speakers' });
-    expect(world.connect).toHaveBeenCalledWith(master);
+    expect(world.connect).toHaveBeenCalledWith(field);
+    expect(field.connect).toHaveBeenCalledWith(master);
     const shot = nodes.find(n => n.kind === 'source'), shotLevel = shot.connect.mock.results[0].value;
     expect(shot.buffer.numberOfChannels).toBe(2);
     expect(shot.buffer.sampleRate).toBe(REPORT_RATE);
-    expect(shotLevel.connect).toHaveBeenCalledWith(master);
+    expect(shotLevel.connect).toHaveBeenCalledWith(field);
     expect(world.gain.setTargetAtTime.mock.calls).toEqual([[audio.SHOT_DUCK.depth, 3, audio.SHOT_DUCK.attack], [1, 3 + audio.SHOT_DUCK.hold, audio.SHOT_DUCK.recovery]]);
 
-    // The pump's rack: mono, the gun's own, never dipped.
+    // The pump's rack: mono, the gun's own, also past the world's dip.
     world.gain.setTargetAtTime.mockClear();
     audio.playActionClick('rack', 'pump');
     const rack = nodes.filter(n => n.kind === 'source').at(-1);
     expect(rack.buffer.numberOfChannels).toBe(1);
-    expect(rack.connect.mock.results[0].value.connect).toHaveBeenCalledWith(master);
+    expect(rack.connect.mock.results[0].value.connect).toHaveBeenCalledWith(field);
     expect(world.gain.setTargetAtTime).not.toHaveBeenCalled();
 
     // A hull landing is the world's, placed to one side, and lets go of its panner.

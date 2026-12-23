@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mulberry32 } from '../../game/math';
 import type { Ctx, Subsystem } from '../engine';
-import { P, fieldTimeOfDay, type TimeOfDay } from '../palette';
+import { P, type TimeOfDay, type TodSpec } from '../palette';
 import type { BirdsSystem } from './birds';
 import type { Hunt3DSystem } from './hunt3d';
 import type { TerrainSystem } from './terrain';
@@ -17,7 +17,9 @@ import { sharptailStoneClearance } from '../../game/sharptailFeatures';
 import { SHARPTAIL_MEADOW_COLORS, sharptailGrassOpening } from './sharptailMeadow';
 import { sharptailCommunityAt, tintSharptailCommunity, type SharptailCommunitySample } from './sharptailCommunities';
 import { VegetationWind, VEGETATION_GUST_GLSL } from './vegetationWind';
+import { GroundWeather, groundCloudShade } from './groundWeather';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
+import { lightThroughLeaves } from '../foliageLight';
 
 /*
  * GRASS subsystem: the field itself — the single system a walking-through-
@@ -930,6 +932,7 @@ export class GrassSystem implements Subsystem {
   private terrain!: TerrainSystem;
   private hunt!: Hunt3DSystem;
   private huntWind = new VegetationWind();
+  private readonly weather = new GroundWeather();
   // Clump structure: knots of dense grass and genuinely bare dirt patches —
   // the anti-lawn. Fertility (macro+meso) decides WHERE grass grows at all;
   // the fine knot field decides where it bunches 2–3 tufts tight.
@@ -1080,8 +1083,8 @@ export class GrassSystem implements Subsystem {
     if (this.prairie) this.prairieCommonPlants = new SharptailCommonPlants(ctx.scene, this.openMat,
       this.pool.flatMap(tile => [tile.meshes[V_OPEN], tile.meshes[V_TUFT]]), ctx.quality === 'lite');
 
-    this.applyTod(ctx.timeOfDay);
-    ctx.events.addEventListener('tod', ((e: CustomEvent) => this.applyTod(e.detail)) as EventListener);
+    this.weather.start(this.hunt.huntState().areaId, ctx.timeOfDay, this.writeWeather);
+    ctx.events.addEventListener('tod', ((e: CustomEvent) => this.weather.setTod(ctx, e.detail, this.writeWeather)) as EventListener);
 
     this.rebuild(ctx);
     this.prairieNativePlants?.update(ctx.camera.position, true);
@@ -1113,7 +1116,8 @@ export class GrassSystem implements Subsystem {
     return best;
   }
 
-  update(ctx: Ctx): void {
+  update(ctx: Ctx, dt = 0): void {
+    this.weather.update(ctx, ctx.timeOfDay, dt, this.writeWeather);
     this.prairieMidSward?.update(ctx);
     this.openUniforms.uTime.value = ctx.time;
     this.coverUniforms.uTime.value = ctx.time;
@@ -1394,9 +1398,8 @@ export class GrassSystem implements Subsystem {
     };
   }
 
-  /** Re-key the atmosphere uniforms off the TOD spec (haze, shadow, rim). */
-  private applyTod(tod: TimeOfDay): void {
-    const spec = fieldTimeOfDay(this.hunt.huntState().areaId, tod);
+  /** Re-key the atmosphere uniforms from the live shared weather day. */
+  private readonly writeWeather = (spec: TodSpec, overcast: number, tod: TimeOfDay): void => {
     const az = THREE.MathUtils.degToRad(spec.sunAzimuth);
     const el = THREE.MathUtils.degToRad(spec.sunElevation);
     for (const u of [this.openUniforms, this.coverUniforms]) {
@@ -1451,11 +1454,11 @@ export class GrassSystem implements Subsystem {
       // third of the lastlight frame is the violet shadow mass, not tan.
       u.uCoolNear.value = spec.grassLumCap < 1 ? 0.72 : 0;
       u.uSunRange.value.set(spec.groundSunNear, spec.groundSunFar);
-      // Cloud dapples: same gate as the terrain (full deck + high sun).
-      u.uCloudShK.value =
-        spec.cloudAmount * THREE.MathUtils.clamp((spec.sunElevation - 15) / 20, 0, 1);
+      // Cloud dapples: same gate as the terrain (full deck + high sun), and
+      // a continuous overcast carries no clear-sky cumulus breaks.
+      u.uCloudShK.value = groundCloudShade(spec, overcast);
     }
-  }
+  };
 
   /**
    * Lambert with three injections: uniforms, the wind/part/fade vertex
@@ -1486,6 +1489,8 @@ export class GrassSystem implements Subsystem {
           '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += uRimColor * ( vRim * uRimGlow );',
         );
       writeOcclusionWeight(shader, occlusion);
+      // These blades already carry a painted sun rim.
+      lightThroughLeaves(shader, .35);
     };
     return mat;
   }

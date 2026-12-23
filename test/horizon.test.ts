@@ -51,12 +51,15 @@ describe('the farthest horizon band', () => {
     expect(at(exit)).toBeLessThan(Math.max(at(exit - 15), at(exit + 15)) - 4);
   });
 
-  it('frames Chukar in flat-topped canyon rims that open toward the river', () => {
+  it('frames Chukar in broken canyon rims that open toward the river', () => {
     const { land, horizon } = horizonOf('chukar-ridge');
     const crests = around(horizon).map(s => s.crest);
     expect(horizon.sample(0, land.lowAzimuths[0] * Math.PI / 180).crest).toBeLessThan([...crests].sort((a, b) => a - b)[180]);
     expect(Math.max(...crests.map(c => angle(c, horizon.layers[0].radius)))).toBeGreaterThan(3);
+    // A broken skyline of rolling rims and buttes, not one flat-topped sheet.
+    expect(Math.max(...crests) - Math.min(...crests)).toBeGreaterThan(80);
     const fine = around(horizon, .5).map(s => s.crest);
-    expect(fine.filter((c, i) => i > 0 && Math.abs(c - fine[i - 1]) < .3).length / fine.length).toBeGreaterThan(.3);
+    expect(fine.filter((c, i) => i > 0 && Math.abs(c - fine[i - 1]) < .3).length / fine.length).toBeLessThan(.25);
+    expect(fine.filter((c, i) => i > 0 && Math.abs(c - fine[i - 1]) > .8).length).toBeGreaterThan(12);
   });
 });

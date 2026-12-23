@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { addDogToKennel, CAREER_KEY, emptyCareer, loadCareer, setHomeRegion, type StorageLike } from '../src/game/career';
-import { applySave, describeCareer, exportSave, parseSave, SAVE_MAX_BYTES, saveFileName } from '../src/game/saveFile';
+import { applySave, describeCareer, exportSave, parseSave, SAVE_MAX_BYTES, saveFileName, type SaveFile } from '../src/game/saveFile';
+import { AUDIO_MIX_KEY, DEFAULT_AUDIO_MIX, normalizeAudioMixSetting, readAudioMix, serializeAudioMix } from '../src/game/audioMix';
 
 const memory = (entries: Record<string, string> = {}): StorageLike & { data: Record<string, string> } => ({
   data: { ...entries }, getItem(key) { return this.data[key] ?? null; }, setItem(key, value) { this.data[key] = value; },
@@ -56,6 +57,60 @@ describe('save export and import', () => {
     const save = exportSave(memory({ [CAREER_KEY]: JSON.stringify(careerWithHistory()) }));
     const read = parseSave(JSON.stringify({ ...save, career: { ...save.career, recentHunts: [...save.career.recentHunts!, { huntNumber: 'x' }] } }));
     expect(read.ok && read.save.career.recentHunts).toHaveLength(1);
+  });
+
+  it('carries only a valid mixer preference, omits malformed data and leaves an older save without it valid', () => {
+    const career = careerWithHistory(), valid = serializeAudioMix({ master: .8, field: .6, music: .4 });
+    expect(valid).toBe('{"master":0.8,"field":0.6,"music":0.4}');
+    expect(readAudioMix('{"master":2,"field":-1,"music":"loud"}')).toEqual({ master: 1, field: 0, music: 1 });
+    expect(readAudioMix('{not json')).toEqual(DEFAULT_AUDIO_MIX);
+    expect(normalizeAudioMixSetting(valid)).toBe(valid);
+    expect(normalizeAudioMixSetting('{"master":0.8,"field":0.6,"music":0.4,"extra":true}')).toBe(valid);
+    expect(normalizeAudioMixSetting('{"master":0.8,"field":0.6}')).toBeNull();
+    for (const bad of ['not json', '[]', 'null', JSON.stringify({ ...JSON.parse(valid), master: 2 }), JSON.stringify({ ...JSON.parse(valid), music: '1' })]) {
+      expect(normalizeAudioMixSetting(bad), String(bad)).toBeNull();
+    }
+
+    const device = memory({ [CAREER_KEY]: JSON.stringify(career), [AUDIO_MIX_KEY]: valid, 'uplandin.3d.sound': 'off' });
+    const save = exportSave(device);
+    expect(save.settings[AUDIO_MIX_KEY]).toBe(valid);
+    const read = parseSave(JSON.stringify(save));
+    expect(read.ok && read.save.settings[AUDIO_MIX_KEY]).toBe(valid);
+    if (!read.ok) return;
+    const fresh = memory();
+    expect(applySave(read.save, fresh)).toBe(true);
+    expect(fresh.data[AUDIO_MIX_KEY]).toBe(valid);
+    expect(fresh.data['uplandin.3d.sound']).toBe('off');
+    expect(readAudioMix(fresh.data[AUDIO_MIX_KEY])).toEqual({ master: .8, field: .6, music: .4 });
+
+    // A damaged or oversized mixer value never rides along or replaces a local mix.
+    for (const bad of ['not json', '[]', JSON.stringify({ ...JSON.parse(valid), master: 99 }), 'x'.repeat(16_001)]) {
+      const clean = parseSave(JSON.stringify({ ...save, settings: { [AUDIO_MIX_KEY]: bad, 'uplandin.3d.sound': 'off', 'evil.key': '1' } }));
+      expect(clean.ok && clean.save.settings, bad.slice(0, 30)).toEqual({ 'uplandin.3d.sound': 'off' });
+      const exported = exportSave(memory({ [CAREER_KEY]: JSON.stringify(career), [AUDIO_MIX_KEY]: bad }));
+      expect(exported.settings).toEqual({});
+    }
+    const existing = memory({ [AUDIO_MIX_KEY]: valid });
+    const damagedImport = parseSave(JSON.stringify({ ...save, settings: { [AUDIO_MIX_KEY]: 'broken' } }));
+    expect(damagedImport.ok && applySave(damagedImport.save, existing)).toBe(true);
+    expect(existing.data[AUDIO_MIX_KEY]).toBe(valid);
+
+    // Older saves without a mixer import normally and keep an existing local mix.
+    const older = parseSave(JSON.stringify({ ...save, settings: { 'uplandin.3d.sound': 'off', 'uplandin.3d.quality': 'lite' } }));
+    expect(older.ok && older.save.settings).toEqual({ 'uplandin.3d.sound': 'off', 'uplandin.3d.quality': 'lite' });
+    if (older.ok) {
+      const upgraded = memory({ [AUDIO_MIX_KEY]: valid });
+      expect(applySave(older.save, upgraded)).toBe(true);
+      expect(upgraded.data[AUDIO_MIX_KEY]).toBe(valid);
+      expect(upgraded.data['uplandin.3d.quality']).toBe('lite');
+    }
+
+    // Programmatic imports cannot add unknown keys or write a malformed mixer string.
+    const injected: SaveFile = { ...save, settings: { ...save.settings, [AUDIO_MIX_KEY]: 'broken', 'evil.key': 'x' } };
+    const target = memory();
+    expect(applySave(injected, target)).toBe(true);
+    expect(target.data[AUDIO_MIX_KEY]).toBeUndefined();
+    expect(target.data['evil.key']).toBeUndefined();
   });
 
   it('exports an empty career from a new device, and names the file by the day', () => {

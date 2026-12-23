@@ -116,55 +116,55 @@
       "id": "sand-plum-high",
       "species": "sand-plum",
       "detail": "high",
-      "triangles": 666,
-      "height": 1.867,
+      "triangles": 594,
+      "height": 1.803,
       "nominalHeight": 1.8,
-      "bytes": 58736
+      "bytes": 51408
     },
     {
       "id": "sand-plum-lite",
       "species": "sand-plum",
       "detail": "lite",
-      "triangles": 203,
-      "height": 1.782,
+      "triangles": 358,
+      "height": 1.78,
       "nominalHeight": 1.8,
-      "bytes": 22656
+      "bytes": 31568
     },
     {
       "id": "sand-plum-far",
       "species": "sand-plum",
       "detail": "far",
-      "triangles": 28,
-      "height": 1.734,
+      "triangles": 40,
+      "height": 1.836,
       "nominalHeight": 1.8,
-      "bytes": 3928
+      "bytes": 5428
     },
     {
       "id": "shinnery-high",
       "species": "shinnery",
       "detail": "high",
-      "triangles": 366,
-      "height": 1.12,
+      "triangles": 358,
+      "height": 1.031,
       "nominalHeight": 1.0,
-      "bytes": 34892
+      "bytes": 31568
     },
     {
       "id": "shinnery-lite",
       "species": "shinnery",
       "detail": "lite",
-      "triangles": 135,
-      "height": 1.066,
+      "triangles": 153,
+      "height": 1.02,
       "nominalHeight": 1.0,
-      "bytes": 16544
+      "bytes": 14344
     },
     {
       "id": "shinnery-far",
       "species": "shinnery",
       "detail": "far",
-      "triangles": 28,
-      "height": 1.0,
+      "triangles": 40,
+      "height": 1.01,
       "nominalHeight": 1.0,
-      "bytes": 3924
+      "bytes": 5408
     },
     {
       "id": "sand-sage-high",
@@ -197,35 +197,35 @@
       "id": "mesquite-high",
       "species": "mesquite",
       "detail": "high",
-      "triangles": 767,
-      "height": 3.627,
+      "triangles": 843,
+      "height": 3.705,
       "nominalHeight": 3.6,
-      "bytes": 66144
+      "bytes": 72308
     },
     {
       "id": "mesquite-lite",
       "species": "mesquite",
       "detail": "lite",
-      "triangles": 294,
-      "height": 3.659,
+      "triangles": 336,
+      "height": 3.64,
       "nominalHeight": 3.6,
-      "bytes": 29924
+      "bytes": 29716
     },
     {
       "id": "mesquite-far",
       "species": "mesquite",
       "detail": "far",
       "triangles": 78,
-      "height": 3.408,
+      "height": 3.447,
       "nominalHeight": 3.6,
-      "bytes": 9352
+      "bytes": 8048
     },
     {
       "id": "hackberry-high",
       "species": "hackberry",
       "detail": "high",
       "triangles": 473,
-      "height": 8.838,
+      "height": 8.507,
       "nominalHeight": 8.5,
       "bytes": 42200
     },
@@ -234,9 +234,9 @@
       "species": "hackberry",
       "detail": "lite",
       "triangles": 182,
-      "height": 7.793,
+      "height": 7.422,
       "nominalHeight": 8.5,
-      "bytes": 20392
+      "bytes": 20396
     },
     {
       "id": "hackberry-far",
@@ -252,7 +252,7 @@
       "species": "elm",
       "detail": "high",
       "triangles": 473,
-      "height": 11.233,
+      "height": 11.053,
       "nominalHeight": 11.0,
       "bytes": 42136
     },
@@ -261,7 +261,7 @@
       "species": "elm",
       "detail": "lite",
       "triangles": 182,
-      "height": 10.76,
+      "height": 10.359,
       "nominalHeight": 11.0,
       "bytes": 20332
     },
@@ -279,18 +279,18 @@
       "species": "cottonwood",
       "detail": "high",
       "triangles": 473,
-      "height": 15.773,
+      "height": 15.468,
       "nominalHeight": 15.5,
-      "bytes": 42204
+      "bytes": 42208
     },
     {
       "id": "cottonwood-lite",
       "species": "cottonwood",
       "detail": "lite",
       "triangles": 182,
-      "height": 15.319,
+      "height": 14.524,
       "nominalHeight": 15.5,
-      "bytes": 20396
+      "bytes": 20400
     },
     {
       "id": "cottonwood-far",

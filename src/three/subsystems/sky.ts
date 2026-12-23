@@ -16,6 +16,7 @@ import { AUTHORED_WIND, seasonLook, weatherLook, weatherSpec, writeFieldConditio
 import { createWeatherParticles, type WeatherParticles } from '../weatherParticles';
 import { snapShadowTarget } from '../shadowPlacement';
 import { createSharptailCloudAtlas, SHARPTAIL_CLOUD_ATLAS_GLSL } from './sharptailCloudAtlas';
+import { CLOUD_BANKS, cloudBankUniforms, createQuailCloudAtlas, EMPTY_QUAIL_CLOUD_TEXTURE, QUAIL_CLOUD_ATLAS_GLSL } from './quailCloudAtlas';
 
 /*
  * SKY subsystem: graded dome, sun disc + glow, layered distant ridges,
@@ -54,6 +55,7 @@ uniform vec3 uCloudLit;
 uniform vec3 uCloudShade;
 uniform float uCloudAmt;
 uniform float uQuail;
+uniform float uPuffClouds;
 uniform float uPheasant;
 uniform float uChukar;
 uniform float uSharptail;
@@ -106,6 +108,7 @@ vec2 cloudLocal(vec2 ae, vec2 c, vec2 ms) {
 }
 
 ${SHARPTAIL_CLOUD_ATLAS_GLSL}
+${QUAIL_CLOUD_ATLAS_GLSL}
 
 float cloudField(vec2 ae) {
   if (uSharptail > 0.5) {
@@ -115,33 +118,6 @@ float cloudField(vec2 ae) {
     f = max(f, prairieBank(cloudLocal(ae, vec2(2.35, .12), vec2(1.55, 2.7))));
     return f;
   }
-  if (uChukar > 0.5) {
-    // Thin wind-shaped banks leave the open ridge skyline readable.
-    float f=prairieBank(cloudLocal(ae,vec2(-1.45,.37),vec2(1.05,2.4)));
-    f=max(f,prairieBank(cloudLocal(ae,vec2(2.1,.29),vec2(-1.3,2.9))));
-    f=max(f,prairieBank(cloudLocal(ae,vec2(.42,.19),vec2(1.8,3.3))));
-    return f;
-  }
-  if (uPheasant > 0.5) {
-    // Long, separated autumn banks leave open flight corridors between
-    // layers instead of repeating the same outlined cumulus silhouette.
-    float f = prairieBank(cloudLocal(ae, vec2(-2.35, 0.20), vec2(0.95, 1.2)));
-    f = max(f, prairieBank(cloudLocal(ae, vec2(1.25, 0.30), vec2(-1.35, 1.6))));
-    f = max(f, prairieBank(cloudLocal(ae, vec2(-0.45, 0.12), vec2(1.65, 2.2))));
-    f = max(f, prairieBank(cloudLocal(ae, vec2(2.85, 0.09), vec2(-1.5, 2.7))));
-    return f;
-  }
-  if (uQuail > 0.5) {
-    // Southern Plains cloud decks: uneven rising shoulders break into a
-    // long trailing bank. Two composite groups stay below the old five-bank
-    // sampling cost and avoid a lone, rounded cloud-icon silhouette.
-    vec2 a = cloudLocal(ae, vec2(-2.55, .27), vec2(1.0, 1.1));
-    vec2 b = cloudLocal(ae, vec2(1.94, .24), vec2(-1.2, 1.35));
-    float f = prairieBank(a) + .36 * cumulus(a * vec2(1.55, 1.9));
-    f = max(f, prairieBank(b) + .32 * cumulus(b * vec2(1.7, 2.1)));
-    return f;
-  }
-
   // Mass A — big anvil ahead of the noon-open camera (az ~5 deg, high —
   // kept clear of the dawn-into-sun frame corner at az ~45-55 deg).
   float f = cumulus(cloudLocal(ae, vec2(0.08, 0.30), vec2(1.0, 1.0)));
@@ -164,15 +140,19 @@ void main() {
   float h = dir.y;
   float hc = max(h, 0.0);
 
-  // Three-stop gradient: horizon -> mid -> top, cooling upward.
-  vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.18, hc));
-  col = mix(col, uTop, smoothstep(0.12, 0.48, hc));
-
-  // Hot horizon band, focused toward the sun's azimuth.
   vec2 sunFlat = normalize(uSunDir.xz + vec2(1e-5, 0.0));
   vec2 dirFlat = normalize(dir.xz + vec2(1e-5, 0.0));
   float az = max(dot(dirFlat, sunFlat), 0.0);
   float azFocus = 0.15 + 0.85 * az * az;
+
+  // Three-stop gradient: horizon -> mid -> top, cooling upward. The horizon
+  // itself leans warm toward the sun and cool away from it, so the open air
+  // reads directional instead of as one flat cream band.
+  vec3 horizonCol = mix(mix(uHorizon, uMid, 0.38), mix(uHorizon, uHot, 0.30), az * az * (0.35 + 0.65 * uHotStrength));
+  vec3 col = mix(horizonCol, uMid, smoothstep(0.0, 0.17, hc));
+  col = mix(col, uTop, smoothstep(0.10, 0.46, hc));
+
+  // Hot horizon band, focused toward the sun's azimuth.
   // Damp the band below the horizon: it must not paint the terrain-to-ridge
   // gap bright gold (the 1px sparkle seam and "bare lit strip" tells).
   float band = exp(-hc * 16.0) * uHotStrength * azFocus;
@@ -190,16 +170,30 @@ void main() {
   // so a low sun still burns through them instead of being pasted over.
   vec2 ae = vec2(atan(dir.x, dir.z), h);
   bool paintedPrairie = uSharptail > .5 && uSharptailCloudReady > .5;
+  bool quailAtlas = uPuffClouds > .5;
   vec4 prairieCloud = vec4(0.0);
+  vec4 quailCloud = vec4(0.0);
+  float quailSunH = 0.0;
   float cf = 0.0;
   if (paintedPrairie) prairieCloud = sharptailPaintedCloud(ae);
-  else cf = cloudField(ae);
+  else if (quailAtlas) {
+    quailCloud = quailCloudAt(ae.x, ae.y);
+    // Short step toward the sun in local tangent coordinates: the height
+    // difference gives a sunward-facing billow highlight that follows the hour.
+    vec2 dirFlatLocal = normalize(dir.xz + vec2(1e-5, 0.0));
+    float sunAzStep = dot(sunFlat, vec2(dirFlatLocal.y, -dirFlatLocal.x));
+    float el = asin(clamp(h, 0.0, 1.0));
+    quailSunH = quailCloudAt(ae.x + sunAzStep * 0.035, sin(min(el + 0.009, 1.5707963))).g;
+  } else cf = cloudField(ae);
   float layered = max(max(uQuail, uPheasant), max(uChukar, uSharptail));
-  // Painted bodies need readable volume; the thin procedural bank amount
-  // would make the whole illustration translucent. Keep fractional edges.
-  float cloudOpacity = paintedPrairie ? clamp(.76 + uCloudAmt * .7, .85, .95) : uCloudAmt;
-  float cm = (paintedPrairie ? prairieCloud.a : smoothstep(mix(0.55, 0.45, layered), mix(0.60, 0.58, layered), cf))
-    * cloudOpacity * smoothstep(0.05, 0.10, h);
+  // Painted bodies need readable volume; other grounds keep their authored
+  // procedural opacity. The cumulus sprites carry their own density and amount.
+  float cloudOpacity = paintedPrairie ? clamp(.76 + uCloudAmt * .7, .85, .95) : clamp(uCloudAmt, 0.0, 1.0);
+  float cloudEdge = mix(0.55, 0.45, layered);
+  float cloudEdge1 = mix(0.60, 0.58, layered);
+  float proceduralAlpha = smoothstep(cloudEdge, cloudEdge1, cf) * cloudOpacity;
+  float quailAlpha = clamp(quailCloud.r * (.78 + uCloudAmt * .45), 0.0, 1.0) * mix(.62, .94, clamp(uCloudAmt, 0.0, 1.0));
+  float cm = (paintedPrairie ? prairieCloud.a : (quailAtlas ? quailAlpha : proceduralAlpha)) * smoothstep(0.05, 0.10, h);
   // Flat painted plates (round 5): fw-e3-5's cumulus is 2-3 VALUE STEPS
   // with hard undersides — not an airbrushed gradient (measured: our cloud
   // interior ramped 0.69->0.87 with 13% banding edges; the ref holds ~3
@@ -207,7 +201,7 @@ void main() {
   // a lit face, a mid plate, and a shaded belly; smoothsteps kept tight so
   // edges are anti-aliased, never gradients.
   float cAboveRaw = 0.0;
-  if (!paintedPrairie) cAboveRaw = cloudField(ae + vec2(0.0, mix(0.055, 0.016, layered)));
+  if (!paintedPrairie && !quailAtlas) cAboveRaw = cloudField(ae + vec2(0.0, mix(0.055, 0.016, layered)));
   float plateMid = smoothstep(0.32, 0.38, cAboveRaw);
   float plateDeep = smoothstep(0.60, 0.66, cAboveRaw);
   // Round 6 (item 4): the underside shade answers the SUN'S HEIGHT. At the
@@ -217,24 +211,39 @@ void main() {
   // the round-5 noon look exactly.
   float cLow = 1.0 - smoothstep(0.08, 0.45, uSunDir.y);
   vec3 cShade = uCloudShade * mix(vec3(1.0), vec3(0.72, 0.76, 0.98), cLow);
-  // Lit faces ride ABOVE 1.0 pre-tonemap so ACES blows them toward the
-  // reference's paper-white crowns (measured ref p50 V=1.0, ours 0.84).
-  vec3 cCol = mix(uCloudLit * mix(1.28, 1.36, cLow), mix(uCloudLit, cShade, mix(0.45, 0.68, cLow)), plateMid);
-  cCol = mix(cCol, cShade, plateDeep);
-  if (layered > 0.5) {
-    // Restrained tonal relief: thin trailing pieces borrow the sky color,
-    // while the thicker middle carries one cool underside and warm crown.
-    float belly = smoothstep(0.35, 1.35, cAboveRaw);
-    cCol = mix(uCloudLit * 1.12, mix(uCloudLit, cShade, 0.55), belly);
+  // Sunward masses borrow a little of the hour's glow; masses away stay
+  // cooler, so a broken sky has warm and cool forms rather than one cream
+  // cutout. Lit faces ride ABOVE 1.0 pre-tonemap so ACES blows them toward
+  // the reference's paper-white crowns (measured ref p50 V=1.0, ours 0.84).
+  float cloudWarm = az * az * (0.10 + 0.14 * cLow);
+  vec3 cLit = mix(uCloudLit, uGlow, cloudWarm);
+  vec3 cCol = cLit;
+  if (quailAtlas) {
+    // Atlas channels: density R, height G, billow light B, dense base A.
+    float slope = clamp((quailCloud.g - quailSunH) * 4.0, -1.0, 1.0);
+    float light = clamp(0.42 + slope + (quailCloud.b - 0.5) * 1.35 - (quailCloud.a - 0.5) * 0.85, 0.0, 1.0);
+    cCol = mix(mix(cLit, cShade, 0.78), cLit * mix(1.10, 1.32, cLow), light);
+    cCol = mix(cCol, cShade * 0.88, quailCloud.a * 0.55);
+  } else {
+    cCol = mix(cLit * mix(1.28, 1.36, cLow), mix(cLit, cShade, mix(0.45, 0.68, cLow)), plateMid);
+    cCol = mix(cCol, cShade, plateDeep);
+    if (layered > 0.5) {
+      // Painterly volume: lit crowns, one cool mid plate and a deeper blue-grey
+      // belly, so broken clouds read as form rather than flat cutouts.
+      float belly = smoothstep(0.24, 0.92, cAboveRaw);
+      cCol = mix(cLit * 1.14, mix(cLit, cShade, 0.78), belly);
+      cCol = mix(cCol, cShade, smoothstep(0.85, 1.25, cAboveRaw) * 0.35);
+    }
+    if (paintedPrairie) {
+      // The atlas supplies painted form, not a fixed noon light. Its linear
+      // value maps into the same TOD cream and cool-shadow palette as the sky.
+      // Using value also prevents colored RGB under wispy alpha from tinting
+      // the cloud edge. Alpha is sampled once and remains fractional.
+      float paintLight = clamp((dot(prairieCloud.rgb, vec3(.2126, .7152, .0722)) - .10) / .72, 0.0, 1.0);
+      cCol = mix(cShade, cLit * 1.12, paintLight);
+    }
   }
-  if (paintedPrairie) {
-    // The atlas supplies painted form, not a fixed noon light. Its linear
-    // value maps into the same TOD cream and cool-shadow palette as the sky.
-    // Using value also prevents colored RGB under wispy alpha from tinting
-    // the cloud edge. Alpha is sampled once and remains fractional.
-    float paintLight = clamp((dot(prairieCloud.rgb, vec3(.2126, .7152, .0722)) - .10) / .72, 0.0, 1.0);
-    cCol = mix(cShade, uCloudLit * 1.12, paintLight);
-  }
+  cm *= 1.0 - smoothstep(0.35, 0.90, uOvercast);
   col = mix(col, cCol, cm);
 
   float g2 = pow(d, 42.0) * uGlowStrength;
@@ -243,8 +252,15 @@ void main() {
   col = mix(col, uSunDisc, clamp(g3, 0.0, 0.95));
 
   // A rain or snow day draws a low grey deck over all of it, lighter at the
-  // horizon, with a faint bright patch where the sun hides.
-  vec3 deck = mix(uDeck * 1.1, uDeck * .84, smoothstep(0.0, .55, hc)) + uGlow * pow(d, 6.0) * .06;
+  // horizon, with soft broken cloud structure and a faint bright patch where
+  // the sun hides. Clouds are absorbed into the deck rather than ghosting
+  // through it; the deck still breathes instead of reading as a flat fill.
+  float deckBody = paintedPrairie ? mix(.42, 1.0, prairieCloud.a)
+    : (quailAtlas ? smoothstep(0.12, 0.95, quailCloud.r) : smoothstep(0.12, 0.95, cf));
+  vec3 deck = mix(uDeck * 1.12, uDeck * .80, smoothstep(0.0, .55, hc));
+  deck *= 1.0 + (deckBody - .42) * .22;
+  deck = mix(deck, deck * vec3(0.92, 0.96, 1.04), (1.0 - az) * .40);
+  deck += uGlow * pow(d, 6.0) * .075;
   col = mix(col, deck, uOvercast);
 
   // Below the horizon, settle to the fog color (ground haze, soft seam) —
@@ -436,10 +452,14 @@ const RIDGE_SEGS = [1536, 1536, 640, 512] as const;
 /** Share of the region's farthest fog the nearest and farthest region-true
  * horizon bands take (atmosphere.ts `distance` is the whole). */
 const HORIZON_FOG_NEAR = .42;
+/** How much the sun on the ground lifts the light from below. */
+const GROUND_BOUNCE = 1.0;
 /** Cloud-shadow drift, metres a second: calm air to a strong wind. */
 const CLOUD_SPEED_MIN = 3;
 const CLOUD_SPEED_RANGE = 10;
-const HORIZON_FOG_FAR = .9;
+/** Seconds for the sky/weather presentation to ease to a new wind strength. */
+const WIND_PRESENTATION_SECONDS = 3;
+const HORIZON_FOG_FAR = .78;
 const RIDGE_BOTTOM = -40;
 const TREE_COUNT = 190; // conifers around a serrated ring (~8-10 m spacing)
 
@@ -652,6 +672,7 @@ export class SkySystem implements Subsystem {
   private dome!: THREE.Mesh;
   private mat!: THREE.ShaderMaterial;
   private cloudAtlas?: ReturnType<typeof createSharptailCloudAtlas>;
+  private quailCloud?: ReturnType<typeof createQuailCloudAtlas>;
   private sun!: THREE.DirectionalLight;
   private fill!: THREE.DirectionalLight;
   private hemi!: THREE.HemisphereLight;
@@ -685,6 +706,8 @@ export class SkySystem implements Subsystem {
   private windConnected = false;
   private groundTod: TimeOfDay = 'morning';
   private readonly drift = { x: 0, z: 0 };
+  /** Integrated wind travel for continuous grass sheen (metres). */
+  private windPhase = 0;
   /** The day (fieldConditions.ts), read from the hunt on the first frame. */
   private condition: Condition = 'mild';
   private month: Month = 'October';
@@ -708,6 +731,8 @@ export class SkySystem implements Subsystem {
 
   init(ctx: Ctx): void {
     if (this.areaId === 'sharptail-prairie') this.cloudAtlas = createSharptailCloudAtlas();
+    if (this.areaId && CLOUD_BANKS[this.areaId]) this.quailCloud = createQuailCloudAtlas();
+    const banks = cloudBankUniforms(this.areaId ?? '');
     this.mat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FRAG,
@@ -734,6 +759,10 @@ export class SkySystem implements Subsystem {
         uCloudAmt: { value: 0 },
         uSharptailCloudAtlas: this.cloudAtlas?.atlas ?? { value: null },
         uSharptailCloudReady: this.cloudAtlas?.ready ?? { value: 0 },
+        uQuailCloudAtlas: { value: this.quailCloud?.texture ?? EMPTY_QUAIL_CLOUD_TEXTURE },
+        uPuffClouds: { value: this.quailCloud ? 1 : 0 },
+        uCloudBankAt: { value: banks.at },
+        uCloudBankCell: { value: banks.cell },
         uChukar: { value: this.areaId === 'chukar-ridge' ? 1 : 0 },
         uSharptail: { value: this.areaId === 'sharptail-prairie' ? 1 : 0 },
         uQuail: { value: this.quail ? 1 : 0 },
@@ -1037,7 +1066,9 @@ export class SkySystem implements Subsystem {
     shCam.updateProjectionMatrix();
 
     this.hemi.color.setHex(spec.ambientSky);
-    this.hemi.groundColor.setHex(spec.ambientGround);
+    // Sunlit ground throws light back up: under a tailgate, a limb or an open
+    // canopy it is most of what there is. A low or hidden sun throws little.
+    this.hemi.groundColor.setHex(spec.ambientGround).multiplyScalar(1 + GROUND_BOUNCE * spec.sunIntensity * Math.max(0, sy));
     this.hemi.intensity = spec.ambientIntensity;
 
     const fog = ctx.scene.fog as THREE.FogExp2;
@@ -1130,7 +1161,7 @@ export class SkySystem implements Subsystem {
     this.conditionsKnown = true;
     let hunt: DayHunt | undefined;
     try { hunt = ctx.get('hunt3d') as unknown as DayHunt; } catch { hunt = undefined; }
-    if (typeof hunt?.condition !== 'function') return;
+    if (typeof hunt?.condition !== 'function') { this.windLevel = this.wind.strength.value; return; }
     this.dress(ctx, hunt.condition(), hunt.month?.() ?? 'October');
     if (new URLSearchParams(location.search).has('capture')) this.installDayReview(ctx, hunt);
   }
@@ -1178,8 +1209,7 @@ export class SkySystem implements Subsystem {
 
   /** The day on the ground, every frame: frost burns off and the wind's
    * sheen rolls on with the field's clock. */
-  private writeField(ctx: Ctx): void {
-    const spec = this.hour(this.groundTod);
+  private writeField(ctx: Ctx, spec = this.hour(this.groundTod)): void {
     const az = THREE.MathUtils.degToRad(spec.sunAzimuth);
     this.levelSun.x = Math.sin(az); this.levelSun.z = Math.cos(az);
     this.skyTint.setHex(spec.skyHorizon).lerp(this.fogCol, .4);
@@ -1187,27 +1217,49 @@ export class SkySystem implements Subsystem {
     writeFieldConditions({
       areaId: this.areaId, condition: this.condition, month: this.month, tod: this.groundTod,
       sunElevation: spec.sunElevation, seconds: ctx.time,
-      wind: { x: toward.x, z: toward.y, strength: this.wind.strength.value },
+      wind: { x: toward.x, z: toward.y, strength: this.windLevel },
+      windPhase: this.windPhase,
       ground: this.skyBake ? { minHeight: this.skyBake.minHeight, maxHeight: this.skyBake.maxHeight, lowGround: this.poolFloor + 3 } : null,
       sky: this.skyTint, sun: this.levelSun,
     });
     if (this.particles) {
       // Particles take the sky's light: dim under a deck, warm at evening.
       this.particleLight.setHex(spec.ambientSky).multiplyScalar(.55 + .25 * spec.ambientIntensity).lerp(this.sun.color, .25);
-      this.particles.update(ctx.camera.position, { x: toward.x, z: toward.y, strength: this.wind.strength.value }, ctx.time, this.particleLight);
+      this.particles.update(ctx.camera.position, { x: toward.x, z: toward.y, strength: this.windLevel }, ctx.time, this.particleLight);
     }
   }
 
-  update(ctx: Ctx): void {
+  update(ctx: Ctx, dt = 0): void {
     // Cloud shadows drift downwind at a speed set by the hunt's wind. The
     // hunt is ready only once the field is, so connect on the first frame.
     if (!this.windConnected) { this.wind.connect(ctx); this.windConnected = true; }
     this.wind.update();
-    const speed = CLOUD_SPEED_MIN + CLOUD_SPEED_RANGE * this.wind.strength.value, toward = this.wind.direction.value;
-    this.drift.x = -toward.x * speed * ctx.time; this.drift.z = -toward.y * speed * ctx.time;
     if (!this.conditionsKnown) this.readConditions(ctx);
-    this.writeGround();
-    this.writeField(ctx);
+    // A passing front changes strength at the start of its turn. Ease the
+    // sky/weather presentation (cloud cover, cloud-shadow strength, sheen
+    // amplitude) toward the live strength so nothing snaps; a fixed wind
+    // leaves the value untouched.
+    const targetWind = this.wind.strength.value;
+    let windChanged = false;
+    if (this.windLevel !== targetWind && dt > 0) {
+      const delta = targetWind - this.windLevel, step = dt / WIND_PRESENTATION_SECONDS;
+      this.windLevel = Math.abs(delta) <= step ? targetWind : this.windLevel + Math.sign(delta) * step;
+      windChanged = true;
+    }
+    // Integrate the drift and sheen travel with the current wind instead of
+    // multiplying elapsed time by the live direction and strength: a passing
+    // front may ease either one while the field is open, and the shadows and
+    // sheen must keep their place rather than jump to a new heading.
+    const speed = CLOUD_SPEED_MIN + CLOUD_SPEED_RANGE * this.wind.strength.value, toward = this.wind.direction.value;
+    if (dt > 0) {
+      this.drift.x -= toward.x * speed * dt; this.drift.z -= toward.y * speed * dt;
+      this.windPhase += (2 + 9 * this.windLevel) * dt;
+    }
+    // One hour's spec serves the dome, ground light and field conditions.
+    const spec = this.hour(this.groundTod);
+    if (windChanged) this.mat.uniforms.uCloudAmt.value = spec.cloudAmount;
+    this.writeGround(spec);
+    this.writeField(ctx, spec);
 
     // The dome and ridge rings ride the camera so the horizon never recedes.
     this.dome.position.copy(ctx.camera.position);
@@ -1242,6 +1294,8 @@ export class SkySystem implements Subsystem {
     this.skyMap = null;
     this.cloudAtlas?.dispose();
     this.cloudAtlas = undefined;
+    this.quailCloud?.dispose();
+    this.quailCloud = undefined;
     ctx.scene.remove(this.dome);
     this.dome.geometry.dispose();
     this.mat.dispose();

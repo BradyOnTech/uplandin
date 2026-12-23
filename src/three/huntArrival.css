@@ -1,9 +1,61 @@
-#hunt-arrival[hidden] { display: none; }
-#hunt-arrival { position: fixed; inset: auto max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left)); z-index: 35; display: flex; align-items: end; justify-content: space-between; gap: 20px; color: #f5ecd5; pointer-events: none; text-shadow: 0 1px 8px #15231a; }
-#hunt-arrival .arrival-kicker { font-size: 10px; letter-spacing: .2em; font-weight: 700; }
-#hunt-arrival p { margin: 8px 0 0; font: 28px/1.1 Georgia, serif; }
-#hunt-arrival button { pointer-events: auto; min-height: 46px; padding: 12px 18px; border: 1px solid #b2b69a66; border-radius: 8px; color: #eee8d6; background: #1f342de8; cursor: pointer; font: inherit; }
-#hunt-arrival button:focus-visible { outline: 3px solid #e5c981; outline-offset: 3px; }
-#hunt-arrival button:active { transform: scale(.97); }
-.hunt-arriving :is(#hunt-hud,#controls,#pause-hunt,#end-hunt,#touch-controls,#field-map-toggle,#first-hunt-guide,#reticle,#hit-marker,#shot-cue,#bird-call-cue) { visibility: hidden !important; pointer-events: none !important; }
-@media (max-width: 600px), (max-height: 480px) { #hunt-arrival { inset: auto max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); } #hunt-arrival p { font-size: 21px; } #hunt-arrival button { font-size: 13px; } }
+/* Dog release caption: a field-journal note in the world, never a modal.
+   The hunt is paused in presentation only; this note and Skip release sit
+   beside the dog's path until the handoff. */
+#hunt-arrival[hidden] { display: none !important; }
+body #hunt-arrival {
+  position: fixed; z-index: 35; inset: auto max(24px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  display: flex; align-items: center; justify-content: space-between; gap: 18px;
+  color: #f5ecd5; pointer-events: none; text-shadow: none;
+}
+body #hunt-arrival > div {
+  flex: 1 1 auto; min-width: 0; max-width: min(560px, 100%);
+  padding: 13px 20px 14px 18px; border-left: 2px solid #c8a873; border-radius: 0 10px 10px 0;
+  background: linear-gradient(90deg, #223228f2, #223228ad 72%, #2232283d);
+  box-shadow: 0 8px 26px #0b140f36;
+}
+body #hunt-arrival .arrival-kicker {
+  display: block; color: #d7bd89; font: 650 10px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .18em; text-transform: uppercase;
+}
+body #hunt-arrival p {
+  margin: 5px 0 0; color: #f4eedf;
+  font: 400 clamp(23px, 2.3vw, 29px)/1.12 Georgia, "Iowan Old Style", "Palatino Linotype", serif;
+  letter-spacing: -.02em; text-wrap: balance;
+}
+body #hunt-arrival button {
+  flex: none; min-height: 46px; padding: 11px 17px;
+  border: 1px solid #d7cba950; border-radius: 6px; background: #223228eb; color: #f0e8d5;
+  box-shadow: 0 2px 8px #00000030, inset 0 1px #ffffff10;
+  font: 650 12px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; letter-spacing: .02em;
+  pointer-events: auto; cursor: pointer; -webkit-tap-highlight-color: transparent;
+}
+body #hunt-arrival button span { margin-left: 4px; color: #d9bd86; }
+body #hunt-arrival button:hover { background: #31463a; border-color: #e1c997; }
+body #hunt-arrival button:focus-visible { outline: 2px solid #e5c981; outline-offset: 3px; }
+body #hunt-arrival button:active { transform: scale(.97); }
+.hunt-arriving :is(#hunt-hud,#controls,#pause-hunt,#end-hunt,#touch-controls,#field-map-toggle,#first-hunt-guide,#reticle,#hit-marker,#shot-callout,#shot-cue,#bird-call-cue,#dog-callout,#touch-move-guide,#touch-look-guide) { visibility: hidden !important; pointer-events: none !important; }
+
+/* Phones on their side: one quiet line and the skip control stay in view. */
+@media (max-height: 550px) and (min-width: 601px) {
+  body #hunt-arrival { inset: auto max(16px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); gap: 12px; }
+  body #hunt-arrival > div { max-width: min(520px, 70vw); padding: 8px 14px 9px 13px; border-radius: 0 7px 7px 0; }
+  body #hunt-arrival .arrival-kicker { font-size: 9px; letter-spacing: .15em; }
+  body #hunt-arrival p { margin-top: 3px; font-size: 22px; }
+  body #hunt-arrival button { min-height: 44px; padding: 10px 13px; font-size: 11.5px; }
+}
+
+/* Portrait phones: caption above a full-width skip action, clear of the dog. */
+@media (max-width: 600px) {
+  body #hunt-arrival {
+    inset: auto max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+    flex-direction: column; align-items: stretch; gap: 8px;
+  }
+  body #hunt-arrival > div { max-width: none; padding: 11px 14px 12px 13px; }
+  body #hunt-arrival p { font-size: 21px; }
+  body #hunt-arrival button { align-self: flex-end; min-height: 44px; padding: 10px 15px; font-size: 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) body #hunt-arrival button:active { transform: none; }
+}
+:root[data-reduced-motion="reduce"] body #hunt-arrival button:active { transform: none; }

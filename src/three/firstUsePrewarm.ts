@@ -1,0 +1,187 @@
+import * as THREE from 'three';
+
+/**
+ * Pre-compiles the handful of materials that first become visible during a
+ * hunt (the flying birds, the covey eruption, shot effects and hit feathers).
+ * WebGL links and introspects a program on first draw; on the first flush that
+ * shows up as a multi-frame hitch. We prime only those objects, into a detached
+ * proxy group, once the field is settled and the player is on the arrival
+ * screen. Nothing is drawn or added to the scene.
+ */
+export type PrewarmOutcome = 'completed' | 'skipped' | 'cancelled' | 'timeout' | 'failed';
+
+export interface FirstUsePrewarmOptions {
+  renderer: THREE.WebGLRenderer;
+  camera: THREE.Camera;
+  /** The real field scene, used only to match lights/fog/environment. */
+  scene: THREE.Scene;
+  /** Objects/materials to compile, or a lazy provider evaluated off the hot path. */
+  targets: readonly (THREE.Object3D | null | undefined)[] | (() => readonly (THREE.Object3D | null | undefined)[]);
+  /** High-tier HDR target, when the field renders through PostEffects. */
+  renderTarget?: THREE.WebGLRenderTarget | null;
+  signal?: AbortSignal;
+  /** Override for deterministic tests; defaults to setTimeout(0). */
+  schedule?: (run: () => void) => void;
+  timeoutMs?: number;
+  onError?: (error: unknown) => void;
+}
+
+export interface FirstUsePrewarmHandle {
+  readonly promise: Promise<PrewarmOutcome>;
+  cancel(): void;
+}
+
+function copyRenderFlags(source: THREE.Object3D, target: THREE.Object3D): THREE.Object3D {
+  target.name = source.name;
+  target.layers.mask = source.layers.mask;
+  target.castShadow = source.castShadow;
+  target.receiveShadow = source.receiveShadow;
+  return target;
+}
+
+/**
+ * A detached stand-in carrying the exact same geometry/material references as
+ * the live object. Object-level shader variants (instancing, instance colour,
+ * morph targets, point/sprite/line type) come from the proxy itself, so they
+ * must mirror the source. Sprites need their material passed explicitly:
+ * `Sprite.copy` shares it, while a bare Sprite constructor would allocate a
+ * fresh default material.
+ */
+export function firstUseProxy(source: THREE.Object3D): THREE.Object3D | null {
+  const sprite = source as THREE.Sprite;
+  if (sprite.isSprite) {
+    const proxy = new THREE.Sprite(sprite.material);
+    proxy.center.copy(sprite.center);
+    return copyRenderFlags(source, proxy);
+  }
+  const instanced = source as THREE.InstancedMesh;
+  if (instanced.isInstancedMesh) {
+    const proxy = new THREE.InstancedMesh(instanced.geometry, instanced.material, Math.max(1, instanced.count));
+    if (instanced.instanceColor) proxy.instanceColor = instanced.instanceColor;
+    if (instanced.morphTexture) proxy.morphTexture = instanced.morphTexture;
+    return copyRenderFlags(source, proxy);
+  }
+  const mesh = source as THREE.Mesh;
+  if (mesh.isMesh) {
+    const proxy = new THREE.Mesh(mesh.geometry, mesh.material);
+    if (mesh.morphTargetInfluences) proxy.morphTargetInfluences = mesh.morphTargetInfluences.slice();
+    if (mesh.morphTargetDictionary) proxy.morphTargetDictionary = { ...mesh.morphTargetDictionary };
+    return copyRenderFlags(source, proxy);
+  }
+  const points = source as THREE.Points;
+  if (points.isPoints) return copyRenderFlags(source, new THREE.Points(points.geometry, points.material));
+  const line = source as THREE.Line;
+  if (line.isLine) return copyRenderFlags(source, line.clone(false));
+  const group = source as THREE.Group;
+  if (group.isGroup) {
+    const proxyGroup = new THREE.Group();
+    proxyGroup.name = group.name;
+    for (const child of group.children) {
+      const proxy = firstUseProxy(child);
+      if (proxy) proxyGroup.add(proxy);
+    }
+    return proxyGroup;
+  }
+  return null;
+}
+
+const defaultSchedule = (run: () => void): void => { setTimeout(run, 0); };
+
+/**
+ * Schedule a one-shot, detached shader prewarm. The initial synchronous
+ * `compile()` work and proxy construction happen in the scheduled task, not
+ * in the caller's frame. Missing APIs, unsupported contexts, rejections and
+ * timeouts all resolve quietly and leave the normal lazy-compile path intact.
+ */
+export function startFirstUsePrewarm(options: FirstUsePrewarmOptions): FirstUsePrewarmHandle {
+  let settle!: (outcome: PrewarmOutcome) => void;
+  const promise = new Promise<PrewarmOutcome>((resolve) => { settle = resolve; });
+  let settled = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let warmGroup: THREE.Group | undefined;
+  const signal = options.signal;
+
+  const cleanup = () => {
+    if (timer !== undefined) { clearTimeout(timer); timer = undefined; }
+    signal?.removeEventListener('abort', onAbort);
+    warmGroup?.clear();
+    warmGroup = undefined;
+  };
+  const finish = (outcome: PrewarmOutcome) => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    settle(outcome);
+  };
+  function onAbort() { finish('cancelled'); }
+
+  if (signal?.aborted) {
+    settled = true;
+    settle('cancelled');
+    return { promise, cancel: () => {} };
+  }
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const run = () => {
+    if (settled) return;
+    if (signal?.aborted) { finish('cancelled'); return; }
+    const renderer = options.renderer;
+    if (!renderer || typeof renderer.compileAsync !== 'function') { finish('skipped'); return; }
+    const context = renderer.getContext?.() as WebGLRenderingContext | undefined;
+    if (context?.isContextLost?.()) { finish('skipped'); return; }
+
+    const group = new THREE.Group();
+    group.name = 'first-use-prewarm';
+    const sources = typeof options.targets === 'function' ? options.targets() : options.targets;
+    for (const target of sources ?? []) {
+      if (!target) continue;
+      const proxy = firstUseProxy(target);
+      if (proxy) group.add(proxy);
+    }
+    if (group.children.length === 0) { finish('skipped'); return; }
+    warmGroup = group;
+
+    let previousTarget: THREE.WebGLRenderTarget | null = null;
+    let boundTarget = false;
+    try {
+      if (options.renderTarget) {
+        previousTarget = renderer.getRenderTarget();
+        renderer.setRenderTarget(options.renderTarget);
+        boundTarget = true;
+      }
+      let pending: Promise<unknown>;
+      try {
+        // compile() consumes the detached group synchronously before the
+        // ready-polling promise is returned; the sources stay untouched.
+        pending = renderer.compileAsync(group, options.camera, options.scene);
+      } finally {
+        if (boundTarget) renderer.setRenderTarget(previousTarget);
+      }
+      if (!pending || typeof pending.then !== 'function') { finish('skipped'); return; }
+      const timeoutMs = options.timeoutMs ?? 5000;
+      if (timeoutMs > 0) timer = setTimeout(() => finish('timeout'), timeoutMs);
+      pending.then(
+        () => finish('completed'),
+        (error) => {
+          if (!settled) options.onError?.(error);
+          finish('failed');
+        },
+      );
+    } catch (error) {
+      if (boundTarget) {
+        try { renderer.setRenderTarget(previousTarget); } catch { /* renderer already gone */ }
+      }
+      options.onError?.(error);
+      finish('failed');
+    }
+  };
+
+  const schedule = options.schedule ?? defaultSchedule;
+  try { schedule(run); }
+  catch (error) { options.onError?.(error); finish('failed'); }
+
+  return {
+    promise,
+    cancel() { finish('cancelled'); },
+  };
+}

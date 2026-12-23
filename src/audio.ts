@@ -12,43 +12,104 @@ import { gunMechanism, type ShotgunActionCue, type ShotgunMechanism } from './th
 import { REPORT_RATE, synthesizeReport } from './three/sound/gunReport';
 import { FOLEY_RATE, foleyCueNames, hullSurface, synthesizeActionCue, synthesizeHullDrop, type HullSurface } from './three/sound/gunFoley';
 import type { DogCollarCue } from './three/dogCollarAudio';
+import { HANDOFF_RATE, synthesizeHandoff } from './three/sound/handoff';
 import { airCutoff, BIRD_RATE, type BirdSpace } from './three/sound/birdVoice';
 import { FALL_AUDIO_RATE, fallSoundDelay, synthesizeFall, type FallSurface } from './three/fallAudio';
 import { flockCalls, FLOCKS, synthesizeBirdCall, type BirdCallId, type FlockId } from './three/sound/birdCalls';
 import { callsOnFlush, groundCalls, groundSpace, QUARRY_VOICES } from './three/sound/fieldBirds';
 import { bellPitch, BREATH_RATE, DOG_SOUND_RATE, synthesizeBell, synthesizePant, synthesizeSniffs, synthesizeWhistle, WHISTLES,
   type BreathCue, type WhistleCall } from './three/sound/dogSounds';
-import { STEP_RATE, STEP_SURFACES, synthesizeStep, type StepSurface } from './three/sound/stepSounds';
+import { DOG_MOVE_GAITS, DOG_MOVE_RATE, DOG_MOVE_VARIANTS, dogMoveLevel, STEP_RATE, STEP_SURFACES, synthesizeDogMovement, synthesizeStep,
+  type DogMoveGait, type StepSurface } from './three/sound/stepSounds';
 import { GUITAR_RATE, midiHz, synthesizePluck } from './three/sound/guitar';
 import { STINGS, THEME_SECONDS, themeNotes, themePitches, type ScoreNote, type StingKind } from './three/sound/score';
 import { noiseSource, normalize, OnePole } from './three/sound/dsp';
+import { AUDIO_ENABLED_EVENT, AUDIO_MIX_EVENT, AUDIO_MIX_KEY, DEFAULT_AUDIO_MIX, mergeAudioMix, readAudioMix, serializeAudioMix, type AudioMix } from './game/audioMix';
+export { AUDIO_MIX_KEY, DEFAULT_AUDIO_MIX, type AudioMix } from './game/audioMix';
 /**
  * Procedural sound effects — no audio assets, everything is synthesized,
  * with WebAudio nodes or once into sample buffers (three/sound/). Mobile browsers require a user gesture before audio can
  * play, so call unlockAudio() from a pointer handler.
  */
 
+let mixState: AudioMix | null = null;
+
+/** Persisted 0..1 bus gains. Reads never create an AudioContext. */
+export function getAudioMix(): AudioMix {
+  if (!mixState) {
+    let raw: string | null = null;
+    try { raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(AUDIO_MIX_KEY); } catch { /* storage optional */ }
+    mixState = readAudioMix(raw);
+  }
+  return { ...mixState };
+}
+
+/** Change any subset of the persisted mix; invalid fields keep their current
+ * value. `persist: false` lets a live slider apply on every input frame and
+ * write storage once on change. */
+export function setAudioMix(patch: Partial<AudioMix>, persist = true): AudioMix {
+  mixState = mergeAudioMix(getAudioMix(), patch);
+  if (persist) try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(AUDIO_MIX_KEY, serializeAudioMix(mixState));
+  } catch { /* preference only */ }
+  if (ctx && master) applyMix(ctx);
+  return { ...mixState };
+}
+
+function applyMix(c: AudioContext): void {
+  const mix = mixState ?? getAudioMix();
+  if (master) master.gain.setTargetAtTime(audioEnabled ? mix.master : 0, c.currentTime, .03);
+  if (fieldGain) fieldGain.gain.setTargetAtTime(mix.field, c.currentTime, .03);
+  if (musicGain) musicGain.gain.setTargetAtTime(mix.music, c.currentTime, .03);
+}
+
+// Settings pages publish preferences without importing the audio engine, so
+// hunt preparation does not eagerly download the synthesizers. Once this
+// module is loaded (first gesture or field boot), those live changes reach the
+// buses immediately; before then the persisted values are read on first use.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener(AUDIO_MIX_EVENT, ((event: CustomEvent<Partial<AudioMix>>) => {
+    if (event.detail && typeof event.detail === 'object') setAudioMix(event.detail, false);
+  }) as EventListener);
+  window.addEventListener(AUDIO_ENABLED_EVENT, ((event: CustomEvent<boolean>) => {
+    if (typeof event.detail === 'boolean') setAudioEnabled(event.detail);
+  }) as EventListener);
+}
+
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+/** Field mix, downstream of the shot duck so the two gains never fight. */
+let fieldGain: GainNode | null = null;
 /** Everything but the shooter's own gun: it dips under the report, as the ear does. */
 let world: GainNode | null = null;
+// A saved mute is in force before the first sound or gesture; settings only
+// raise it when the player explicitly turns sound on.
 let audioEnabled = true;
+try { if (typeof localStorage !== 'undefined' && localStorage.getItem('uplandin.3d.sound') === 'off') audioEnabled = false; } catch { /* storage optional */ }
 const dogCollarVoices = new Set<DogCollarSound>();
+const handoffVoices = new Set<HandoffSound>();
 
 export function setAudioEnabled(enabled: boolean): void {
   audioEnabled = enabled;
-  if (!enabled) for (const voice of dogCollarVoices) voice.stop();
-  if (master && ctx) master.gain.setTargetAtTime(enabled ? 1 : 0, ctx.currentTime, 0.08);
+  if (!enabled) {
+    for (const voice of dogCollarVoices) voice.stop();
+    for (const voice of handoffVoices) voice.stop();
+  }
+  const mix = mixState ?? getAudioMix();
+  if (master && ctx) master.gain.setTargetAtTime(enabled ? mix.master : 0, ctx.currentTime, 0.08);
 }
 function output(c: AudioContext): GainNode {
-  if (!master || !world) {
-    master = c.createGain(); master.gain.value = audioEnabled ? 1 : 0;
+  if (!master || !world || !fieldGain) {
+    const mix = getAudioMix();
+    master = c.createGain(); master.gain.value = audioEnabled ? mix.master : 0;
     // A transparent limiter: the shot's peak and a busy moment never clip.
     const limiter = c.createDynamicsCompressor();
     limiter.threshold.value = -4; limiter.knee.value = 3; limiter.ratio.value = 18;
     limiter.attack.value = .0015; limiter.release.value = .16;
     master.connect(limiter).connect(c.destination);
-    world = c.createGain(); world.connect(master);
+    world = c.createGain();
+    fieldGain = c.createGain(); fieldGain.gain.value = mix.field;
+    world.connect(fieldGain).connect(master);
   }
   return world;
 }
@@ -65,10 +126,25 @@ function shotBus(c: AudioContext): AudioNode {
   bus.gain.setTargetAtTime(1, now + SHOT_DUCK.hold, SHOT_DUCK.recovery);
   return gunBus(c);
 }
-/** The shooter's own gun, the report and the action in the hands: never ducked. */
+/** The shooter's own gun, report and action in the hands: under the field
+ * trim, but past the world duck so the shot never ducks itself. */
 function gunBus(c: AudioContext): AudioNode {
   output(c);
-  return master!;
+  return fieldGain!;
+}
+
+/** Field calls already in flight hush and soften as the hunter walks in a point.
+ * Launch wings, the beeper, the bell and the shot stay on their own routes. */
+export const ACTIVE_CALL_DUCK = .55;
+let ambientCalls: GainNode | null = null, ambientCallTarget = 1;
+function ambientCallBus(c: AudioContext): GainNode {
+  if (!ambientCalls) {
+    ambientCalls = c.createGain();
+    ambientCallTarget = 1 - fieldTension * ACTIVE_CALL_DUCK;
+    ambientCalls.gain.value = ambientCallTarget;
+    ambientCalls.connect(output(c));
+  }
+  return ambientCalls;
 }
 
 /** Play pre-synthesized samples (mono, or left and right) once. */
@@ -433,7 +509,7 @@ export interface BirdPlacement {
 export interface BirdSound { readonly active: boolean; stop(): void }
 
 /** A bird's route: the air dulls it with distance, then it is placed around the hunter. */
-function birdRoute(c: AudioContext, placement: BirdPlacement, seconds: number) {
+function birdRoute(c: AudioContext, placement: BirdPlacement, seconds: number, destination: AudioNode = output(c)) {
   const air = c.createBiquadFilter(), level = c.createGain(), direction = c.createPanner();
   air.type = 'lowpass'; air.frequency.value = airCutoff(placement.distance); air.Q.value = .5;
   level.gain.value = placement.gain * birdFalloff(placement.distance);
@@ -449,13 +525,13 @@ function birdRoute(c: AudioContext, placement: BirdPlacement, seconds: number) {
     direction.positionX.linearRampToValueAtTime(to.x, end); direction.positionY.linearRampToValueAtTime(to.y, end);
     direction.positionZ.linearRampToValueAtTime(to.z, end);
   }
-  air.connect(level).connect(direction).connect(output(c));
+  air.connect(level).connect(direction).connect(destination);
   return { input: air, release: () => { air.disconnect(); level.disconnect(); direction.disconnect(); } };
 }
 
 function birdSound(c: AudioContext, placement: BirdPlacement, seconds: number,
-  parts: readonly { samples: Float32Array; level: number; delay: number }[]): BirdSound {
-  const route = birdRoute(c, placement, seconds), sources: AudioBufferSourceNode[] = [];
+  parts: readonly { samples: Float32Array; level: number; delay: number }[], destination: AudioNode = output(c)): BirdSound {
+  const route = birdRoute(c, placement, seconds, destination), sources: AudioBufferSourceNode[] = [];
   let open = parts.length, active = true;
   const finish = () => { if (!active) return; active = false; route.release(); };
   const sound: BirdSound = {
@@ -471,7 +547,7 @@ export function playBirdCall(call: BirdCallId, placement: BirdPlacement): BirdSo
   const c = ready();
   if (!c || !(placement.gain > 0)) return;
   const [samples] = variant(birdKey(call, placement.space), BIRD_VARIANTS, makeBird(call, placement.space));
-  return birdSound(c, placement, samples.length / BIRD_RATE, [{ samples, level: 1, delay: 0 }]);
+  return birdSound(c, placement, samples.length / BIRD_RATE, [{ samples, level: 1, delay: 0 }], ambientCallBus(c));
 }
 
 /** A flock: each bird calling on its own, all from the flock's place in the sky. */
@@ -481,7 +557,7 @@ export function playBirdFlock(id: FlockId, placement: BirdPlacement, seed: numbe
   const parts = flockCalls(id, seed, FOLEY_VARIANTS).map(call => ({
     samples: cached(birdKey(call.unit, placement.space), call.variant, makeBird(call.unit, placement.space))[0], level: call.level * .55, delay: call.at,
   }));
-  return birdSound(c, placement, FLOCKS[id].seconds + 1, parts);
+  return birdSound(c, placement, FLOCKS[id].seconds + 1, parts, ambientCallBus(c));
 }
 
 /** Make a ground's far sounds ahead of need, off the main thread. */
@@ -505,7 +581,7 @@ export function playFarSound(kind: FarSoundKind, placement: BirdPlacement): Bird
   const entry = sampleCache.get(`far|${kind}`), made = entry?.variants.filter(Boolean) ?? [];
   if (!entry || !made.length) return;
   const [samples] = made[entry.next++ % made.length];
-  const route = birdRoute(c, placement, samples.length / FAR_RATE);
+  const route = birdRoute(c, placement, samples.length / FAR_RATE, ambientCallBus(c));
   let active = true;
   const source = playSamples(c, [samples], FAR_RATE, 1, route.input, () => { if (active) { active = false; route.release(); } });
   return {
@@ -640,6 +716,49 @@ export function playDogCollar(kind: DogCollarCue, volume: number, source: SoundD
   return handle;
 }
 
+export interface HandoffSound {
+  readonly active: boolean;
+  stop(): void;
+}
+
+/**
+ * The handler takes the bird: one short, non-looping close cue. It is routed
+ * through the field bus, never the ambient-call duck, so it stays local to
+ * the dog and below the wings, beeper and shot. Prepared in prepareDogSounds.
+ */
+export function playHandoff(volume: number, source: SoundDirection, slot = 0): HandoffSound | undefined {
+  const c = ready();
+  if (!c || !Number.isFinite(volume) || volume <= .001) return;
+  const direction = c.createPanner(), level = c.createGain();
+  direction.panningModel = 'HRTF'; direction.rolloffFactor = 0;
+  const length = Math.hypot(source.x, source.y, source.z), valid = Number.isFinite(length) && length > .001;
+  direction.positionX.value = valid ? source.x / length : 0;
+  direction.positionY.value = valid ? source.y / length : 0;
+  direction.positionZ.value = valid ? source.z / length : -1;
+  level.gain.value = Math.max(0, Math.min(1, volume));
+  level.connect(direction).connect(output(c));
+  const samples = variant(`handoff|${slot}`, HANDOFF_VARIANTS, makeHandoff(slot))[0];
+  const buffer = c.createBuffer(1, samples.length, HANDOFF_RATE);
+  buffer.getChannelData(0).set(samples);
+  const node = c.createBufferSource();
+  node.buffer = buffer;
+  node.connect(level);
+  let active = true, released = false;
+  const release = (stopSource: boolean) => {
+    if (released) return;
+    released = true; active = false;
+    node.onended = null;
+    if (stopSource) { try { node.stop(); } catch { /* may already have ended or never started */ } }
+    node.disconnect(); level.disconnect(); direction.disconnect();
+    handoffVoices.delete(handle);
+  };
+  const handle: HandoffSound = { get active() { return active; }, stop() { release(true); } };
+  handoffVoices.add(handle);
+  node.onended = () => release(false);
+  node.start();
+  return handle;
+}
+
 /** Handler's whistle: two sliding notes. */
 /** The handler's whistle: one long blast to stop, a pip to carry on, two to
  * turn, three for a dead bird, the trill and two pips to come in. */
@@ -649,24 +768,33 @@ export function playWhistle(call: WhistleCall = 'recall'): void {
   playSamples(c, cached(`whistle|${call}`, 0, seed => [synthesizeWhistle(call, seed)]), DOG_SOUND_RATE, .3);
 }
 
-const BREATH_VARIANTS = 6;
+const BREATH_VARIANTS = 6, HANDOFF_VARIANTS = 4, CARRY_MUFFLE_HZ = 1150;
 const makeBell = (pitch: number): Make => seed => [synthesizeBell(pitch, seed)];
+const makeHandoff = (slot: number): Make => seed => [synthesizeHandoff(slot, seed)];
 const makeBreath = (cue: BreathCue): Make => seed => [cue === 'pant' ? synthesizePant(seed) : synthesizeSniffs(seed)];
+const dogMoveKey = (surface: StepSurface, gait: DogMoveGait) => `dogmove|${surface}|${gait}`;
+const makeDogMove = (surface: StepSurface, gait: DogMoveGait): Make => seed => [synthesizeDogMovement(surface, gait, seed)];
 
-/** Make the dogs' bells, breath and the whistle before they are needed. */
+/** Make the dogs' bells, ground movement, handoff takes, breath and the whistle before they are needed. */
 export function prepareDogSounds(dogCount: number): void {
   if (typeof AudioContext === 'undefined') return;
   for (let slot = 0; slot < Math.max(1, dogCount); slot++) {
     const pitch = bellPitch(slot);
     for (let i = 0; i < FOLEY_VARIANTS; i++) warming.push(() => cached(`bell|${pitch}`, i, makeBell(pitch)));
+    for (let i = 0; i < HANDOFF_VARIANTS; i++) warming.push(() => cached(`handoff|${slot}`, i, makeHandoff(slot)));
   }
   for (const cue of ['pant', 'sniff'] as const) for (let i = 0; i < BREATH_VARIANTS; i++) warming.push(() => cached(`breath|${cue}`, i, makeBreath(cue)));
   for (const call of Object.keys(WHISTLES) as WhistleCall[]) warming.push(() => cached(`whistle|${call}`, 0, seed => [synthesizeWhistle(call, seed)]));
+  for (const surface of STEP_SURFACES) for (const gait of DOG_MOVE_GAITS) {
+    const key = dogMoveKey(surface, gait), make = makeDogMove(surface, gait);
+    for (let i = 0; i < DOG_MOVE_VARIANTS; i++) warming.push(() => cached(key, i, make));
+  }
   if (!warmingScheduled) { warmingScheduled = true; whenIdle(warmSome); }
 }
 
-/** A dog's breath close by, from where its head is (fieldAudio.ts). */
-export function playDogBreath(cue: BreathCue, volume: number, source: SoundDirection): void {
+/** A dog's breath close by, from where its head is (fieldAudio.ts).
+ * With a bird in its mouth the pant passes through a low, closed-mouth filter. */
+export function playDogBreath(cue: BreathCue, volume: number, source: SoundDirection, muffled = false): void {
   const c = ready();
   if (!c || !(volume > .002)) return;
   const direction = c.createPanner();
@@ -674,9 +802,14 @@ export function playDogBreath(cue: BreathCue, volume: number, source: SoundDirec
   const length = Math.hypot(source.x, source.y, source.z), valid = Number.isFinite(length) && length > .001;
   direction.positionX.value = valid ? source.x / length : 0; direction.positionY.value = valid ? source.y / length : 0;
   direction.positionZ.value = valid ? source.z / length : -1;
-  direction.connect(output(c));
+  let muffle: BiquadFilterNode | null = null;
+  if (muffled && cue === 'pant') {
+    muffle = c.createBiquadFilter();
+    muffle.type = 'lowpass'; muffle.frequency.value = CARRY_MUFFLE_HZ; muffle.Q.value = .55;
+    direction.connect(muffle).connect(output(c));
+  } else direction.connect(output(c));
   playSamples(c, variant(`breath|${cue}`, BREATH_VARIANTS, makeBreath(cue)), BREATH_RATE, Math.min(1, volume) * .12, direction,
-    () => direction.disconnect());
+    () => { direction.disconnect(); muffle?.disconnect(); });
 }
 
 /** Each kind of ground has its own loudness under a boot. */
@@ -709,10 +842,17 @@ export function playFootstep(surface: StepSurface | boolean = 'grass', volume = 
 }
 
 let fieldTension = 0;
-/** 0..1: how close the hunter is to walking in on a standing point. The
- * field quiets around them and their own steps carry (fieldAudio.ts). */
+/** 0..1: how close the hunter is to walking in on a standing point. Active
+ * ground/far/quarry calls soften, the bed hushes and the hunter's own steps
+ * carry (fieldAudio.ts). Launch wings, collar cues, breath and shot are not
+ * on this bus and are never ducked. */
 export function setFieldTension(tension: number): void {
   fieldTension = Number.isFinite(tension) ? Math.max(0, Math.min(1, tension)) : 0;
+  const level = 1 - fieldTension * ACTIVE_CALL_DUCK;
+  if (ambientCalls && ctx && Math.abs(level - ambientCallTarget) > .005) {
+    ambientCallTarget = level;
+    ambientCalls.gain.setTargetAtTime(level, ctx.currentTime, .35);
+  }
 }
 
 /** The hunter's own pulse after a bird erupts at their feet: one low lub-dub. */
@@ -723,17 +863,17 @@ export function playHeartbeat(intensity = 1, delay = .16): void {
   tone(52, delay + .19, .12, { volume: .13 * amount, slideTo: 36 });
 }
 
-/** Nearby paws and stems, located at the dog rather than a UI cue. */
-export function playDogMovement(inCover: boolean, volume: number, pan: number): void {
+/** Nearby paws on the ground underfoot, located at the dog rather than a UI cue.
+ * Short deterministic surface/gait phrases replace per-trigger noise synthesis;
+ * the whole one-shot leaves the graph when its buffer ends. */
+export function playDogMovement(surface: StepSurface, gait: DogMoveGait, volume: number, pan: number): void {
   const c = ready();
-  if (!c || volume <= .001) return;
+  if (!c || !(volume > .001)) return;
   const routing = c.createStereoPanner();
-  routing.pan.value = Math.max(-1, Math.min(1, pan));
+  routing.pan.value = Number.isFinite(pan) ? Math.max(-1, Math.min(1, pan)) : 0;
   routing.connect(output(c));
-  noise(0, .045, inCover ? 450 : 1000, 140, volume * .55, routing);
-  noise(.055, .04, inCover ? 380 : 800, 120, volume * .4, routing);
-  // The final sound owns routing cleanup, including when rendering stops.
-  noise(.07, .11, inCover ? 1900 : 700, 420, volume * (inCover ? .7 : .15), routing,
+  const samples = variant(dogMoveKey(surface, gait), DOG_MOVE_VARIANTS, makeDogMove(surface, gait))[0];
+  playSamples(c, [samples], DOG_MOVE_RATE, Math.min(1, volume * dogMoveLevel(surface, gait)), routing,
     () => routing.disconnect());
 }
 
@@ -946,15 +1086,23 @@ function roomImpulse(c: AudioContext): AudioBuffer {
   return impulse;
 }
 
-let musicIn: GainNode | null = null;
-/** The music's way out: dry, and through the room; past the field's dip under a shot. */
+let musicIn: GainNode | null = null, musicGain: GainNode | null = null;
+/** The music's way out: past the field trim and its dip under a shot, into
+ * the master. The user trim sits after both the dry guitar and its room, so
+ * Music to 0 silences the reverb tail with the notes instead of leaving it
+ * ringing out. */
 function musicBus(c: AudioContext): GainNode {
-  if (!musicIn) {
+  if (!musicIn || !musicGain) {
     musicIn = c.createGain();
+    musicGain = c.createGain();
+    musicGain.gain.value = getAudioMix().music;
+    output(c);
+    const destination = master!;
     const room = c.createConvolver(), wet = c.createGain();
     room.buffer = roomImpulse(c); wet.gain.value = .25;
-    musicIn.connect(gunBus(c));
-    musicIn.connect(room).connect(wet).connect(gunBus(c));
+    musicIn.connect(musicGain);
+    musicIn.connect(room).connect(wet).connect(musicGain);
+    musicGain.connect(destination);
   }
   return musicIn;
 }

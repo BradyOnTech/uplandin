@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Uplandin field kit review</title>
+<script>
+(function () {
+  var root = document.documentElement;
+  function hasTheme() {
+    var host = document.querySelector('.exhibit') || root;
+    return getComputedStyle(host).getPropertyValue('--foreground').trim() !== '';
+  }
+  function sync() { root.classList.toggle('standalone', !hasTheme()); }
+  sync();
+  document.addEventListener('DOMContentLoaded', function () { sync(); requestAnimationFrame(sync); });
+  window.addEventListener('load', function () { sync(); requestAnimationFrame(sync); });
+})();
+</script>
+<style>
+  html.standalone { color-scheme: light dark; }
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 100%; background: transparent; }
+  body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+  [hidden] { display: none !important; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .exhibit {
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Times New Roman", serif;
+    --sans: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, Helvetica, Arial, sans-serif;
+    --fg-fallback: #1c261f;
+    --fg-soft-fallback: #505c51;
+    --muted-fallback: #ede8db;
+    --line-fallback: rgba(28, 38, 31, .2);
+    --ink: var(--foreground, var(--fg-fallback));
+    --soft: var(--muted-foreground, var(--foreground, var(--fg-soft-fallback)));
+    --tint: var(--muted, var(--muted-fallback));
+    --line: var(--line-fallback);
+    --active-bg: #22392d;
+    --active-fg: #f8f1e1;
+    --brass-on-glass: #e7bd73;
+
+    position: relative;
+    display: block;
+    width: 100%;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ink);
+    font-family: var(--sans);
+    container: exhibit / inline-size;
+    isolation: isolate;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .exhibit {
+      --fg-fallback: #f2ecde;
+      --fg-soft-fallback: #b9c1b5;
+      --muted-fallback: #1c241f;
+      --line-fallback: rgba(242, 236, 222, .2);
+    }
+  }
+
+  @supports (color: color-mix(in srgb, white, black)) {
+    .exhibit { --line: color-mix(in srgb, var(--ink) 19%, transparent); }
+  }
+
+  /* Scene */
+  .stage {
+    position: relative;
+    display: block;
+    width: 100%;
+    aspect-ratio: 8 / 5;
+    overflow: hidden;
+    border-radius: clamp(10px, 1.4cqw, 18px);
+    background: #17231d;
+    box-shadow: 0 18px 46px rgba(8, 16, 11, .22), 0 2px 7px rgba(8, 16, 11, .14);
+    isolation: isolate;
+    container: stage / inline-size;
+  }
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 4;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 1px rgba(246, 235, 211, .17), inset 0 1px 0 rgba(255, 250, 236, .1);
+    pointer-events: none;
+  }
+  .stage:focus-visible { outline: none; }
+  .stage:focus-visible::after {
+    box-shadow: inset 0 0 0 2px rgba(15, 26, 20, .92), inset 0 0 0 4px #fbf5e8;
+  }
+
+  .shot {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #17231d;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+
+  /* Proposed field kit, drawn only over clean capture */
+  .kit {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    --pad: clamp(8px, 2.2cqw, 30px);
+    color: #f6efe1;
+    pointer-events: none;
+  }
+  .kit:not([hidden]) { animation: kit-settle .18s ease-out both; }
+  @keyframes kit-settle {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+
+  .instrument,
+  .status,
+  .cue {
+    position: absolute;
+    display: inline-flex;
+    align-items: center;
+    margin: 0;
+    border: 1px solid rgba(244, 231, 202, .26);
+    border-radius: clamp(7px, .84cqw, 11px);
+    background: linear-gradient(180deg, rgba(17, 29, 23, .86), rgba(14, 24, 19, .78));
+    box-shadow: 0 6px 20px rgba(4, 10, 7, .28), inset 0 1px 0 rgba(255, 248, 231, .11);
+    -webkit-backdrop-filter: blur(10px) saturate(.84);
+    backdrop-filter: blur(10px) saturate(.84);
+    white-space: nowrap;
+    line-height: 1;
+  }
+
+  /* Compass and wind */
+  .instrument {
+    top: var(--pad);
+    left: var(--pad);
+    gap: clamp(5px, .95cqw, 13px);
+    padding: clamp(5px, .82cqw, 10px) clamp(8px, 1.1cqw, 15px) clamp(5px, .82cqw, 10px) clamp(7px, .95cqw, 13px);
+  }
+  .dial {
+    flex: none;
+    display: block;
+    width: clamp(21px, 3.1cqw, 38px);
+    height: auto;
+    overflow: visible;
+  }
+  .dial-ring { fill: rgba(7, 14, 10, .3); stroke: rgba(245, 233, 208, .38); stroke-width: 1.1; }
+  .dial-inner { fill: none; stroke: rgba(245, 233, 208, .16); stroke-width: .8; }
+  .dial-ticks { fill: none; stroke: rgba(245, 233, 208, .66); stroke-width: 1.35; stroke-linecap: round; }
+  .dial-needle { fill: #e6b96b; }
+  .dial-tail { fill: rgba(245, 233, 208, .38); }
+  .dial-pin { fill: #fbf5e8; stroke: rgba(14, 24, 19, .8); stroke-width: .9; }
+
+  .heading {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .24em;
+    color: #fbf5e8;
+    font-family: var(--serif);
+    font-size: clamp(13px, 1.95cqw, 21px);
+    font-weight: 400;
+    letter-spacing: -.01em;
+    font-variant-numeric: tabular-nums;
+  }
+  .cardinal {
+    font-family: var(--sans);
+    font-size: .68em;
+    font-weight: 700;
+    letter-spacing: .1em;
+    color: var(--brass-on-glass);
+  }
+  .instrument-rule {
+    flex: none;
+    width: 1px;
+    height: clamp(17px, 2.2cqw, 29px);
+    background: rgba(244, 231, 202, .25);
+  }
+  .wind {
+    display: inline-flex;
+    align-items: center;
+    gap: clamp(4px, .45cqw, 6px);
+  }
+  .wind-arrow {
+    flex: none;
+    display: block;
+    width: clamp(13px, 1.55cqw, 21px);
+    height: auto;
+    overflow: visible;
+    fill: none;
+    stroke: #f6efe1;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .wind-arrow.is-point { transform: rotate(8deg); }
+  .wind-arrow.is-search { transform: rotate(158deg); }
+  .wind-copy {
+    display: inline-flex;
+    align-items: baseline;
+    gap: .42em;
+    font-family: var(--sans);
+    font-size: clamp(9.5px, 1.08cqw, 12.5px);
+    font-weight: 700;
+    letter-spacing: .11em;
+    text-transform: uppercase;
+  }
+  .wind-label { color: var(--brass-on-glass); }
+  .wind-value { color: #f6efe1; }
+  @container stage (max-width: 420px) {
+    .wind-label { display: none; }
+  }
+
+  /* Quiet partner line */
+  .status {
+    left: var(--pad);
+    bottom: var(--pad);
+    gap: clamp(5px, .8cqw, 11px);
+    padding: clamp(5px, .68cqw, 9px) clamp(8px, 1.05cqw, 14px);
+  }
+  .state {
+    font-family: var(--serif);
+    font-size: clamp(12px, 1.62cqw, 17.5px);
+    font-weight: 400;
+    letter-spacing: -.005em;
+    color: #fbf5e8;
+  }
+  .status-rule {
+    flex: none;
+    width: 1px;
+    height: clamp(13px, 1.55cqw, 18px);
+    background: rgba(244, 231, 202, .3);
+  }
+  .shells {
+    display: inline-flex;
+    align-items: center;
+    gap: clamp(4px, .42cqw, 6px);
+    font-family: var(--sans);
+    font-size: clamp(9.5px, 1.04cqw, 12px);
+    font-weight: 700;
+    letter-spacing: .11em;
+    text-transform: uppercase;
+    color: #f1e8d4;
+  }
+  .shell-mark {
+    flex: none;
+    display: block;
+    width: clamp(3px, .34cqw, 4.5px);
+    height: clamp(8px, .95cqw, 12px);
+    border-radius: 50% 50% 22% 22% / 32% 32% 16% 16%;
+    background: linear-gradient(180deg, #efcb86, #b7853d);
+    box-shadow: 0 0 0 .5px rgba(12, 20, 15, .35);
+  }
+
+  /* One timely companion cue, set in the open sky corner */
+  .cue {
+    top: var(--pad);
+    right: var(--pad);
+    gap: clamp(6px, .72cqw, 10px);
+    padding: clamp(4px, .55cqw, 7px) clamp(9px, 1.15cqw, 15px) clamp(4px, .55cqw, 7px) clamp(5px, .62cqw, 8px);
+    border-color: rgba(244, 231, 202, .36);
+  }
+  .key {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    min-width: clamp(21px, 2.35cqw, 30px);
+    height: clamp(21px, 2.35cqw, 30px);
+    padding: 0 clamp(4px, .45cqw, 6px);
+    border: 1px solid rgba(246, 235, 211, .52);
+    border-radius: clamp(4px, .46cqw, 6px);
+    background: linear-gradient(180deg, rgba(247, 237, 215, .2), rgba(247, 237, 215, .07));
+    box-shadow: inset 0 1px 0 rgba(255, 250, 238, .22), 0 1px 0 rgba(0, 0, 0, .28);
+    color: #fcf6e9;
+    font: 700 clamp(10.5px, 1.12cqw, 14px)/1 var(--sans);
+  }
+  .cue-text {
+    font-family: var(--serif);
+    font-size: clamp(12px, 1.62cqw, 17.5px);
+    font-weight: 400;
+    letter-spacing: -.005em;
+    color: #fcf6e9;
+  }
+
+  /* Controls and colophon */
+  .deck {
+    display: grid;
+    gap: clamp(8px, .95cqw, 12px);
+    margin-top: clamp(10px, 1.25cqw, 16px);
+  }
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    min-width: 0;
+  }
+  .cluster {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-width: 0;
+  }
+  .cluster-view { margin-left: auto; }
+  .cluster-label {
+    flex: none;
+    font: 700 9.5px/1 var(--sans);
+    letter-spacing: .17em;
+    text-transform: uppercase;
+    color: var(--soft);
+  }
+  .seg {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    padding: 3px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--tint);
+  }
+  .seg button {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 clamp(11px, 1.4cqw, 18px);
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: 500 clamp(13.5px, 1.95cqw, 16.5px)/1 var(--serif);
+    letter-spacing: -.005em;
+    white-space: nowrap;
+    cursor: pointer;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+    transition: background-color .16s ease, color .16s ease, box-shadow .16s ease;
+  }
+  .seg-view button {
+    font-family: var(--sans);
+    font-size: clamp(10px, 1.44cqw, 12.5px);
+    font-weight: 700;
+    letter-spacing: .115em;
+    text-transform: uppercase;
+  }
+  .seg button:hover { background: rgba(190, 146, 73, .16); }
+  .seg button[aria-selected="true"],
+  .seg button[aria-pressed="true"] {
+    background: var(--active-bg);
+    color: var(--active-fg);
+    box-shadow: 0 1px 2px rgba(6, 13, 9, .28), inset 0 0 0 1px rgba(244, 230, 196, .14), inset 0 -2px 0 rgba(222, 178, 102, .74);
+  }
+  .seg button:focus-visible {
+    position: relative;
+    z-index: 2;
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  .caption {
+    margin: 0;
+    color: var(--soft);
+    font: 400 clamp(11px, .9cqw, 12.5px)/1.55 var(--sans);
+    letter-spacing: .004em;
+    text-wrap: pretty;
+  }
+
+  @container exhibit (max-width: 620px) {
+    .controls { align-items: stretch; gap: 8px; }
+    .cluster { width: 100%; gap: 0; }
+    .cluster-view { margin-left: 0; }
+    .cluster-label { display: none; }
+    .seg { width: 100%; }
+    .seg-moments button { flex: 1 1 0; padding: 0 4px; font-size: 14px; }
+    .seg-view button { flex: 1 1 0; padding: 0 8px; font-size: 11px; }
+  }
+
+  @media (max-width: 620px) {
+    .controls { align-items: stretch; gap: 8px; }
+    .cluster { width: 100%; gap: 0; }
+    .cluster-view { margin-left: 0; }
+    .cluster-label { display: none; }
+    .seg { width: 100%; }
+    .seg-moments button { flex: 1 1 0; padding: 0 4px; font-size: 14px; }
+    .seg-view button { flex: 1 1 0; padding: 0 8px; font-size: 11px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kit:not([hidden]) { animation: none !important; }
+    .seg button { transition: none !important; }
+  }
+</style>
+</head>
+<body>
+<main class="exhibit" data-moment="closer" data-view="proposed">
+  <h1 class="sr-only">Uplandin field kit review exhibit</h1>
+
+  <section class="stage" id="stage" role="tabpanel" aria-labelledby="tab-closer" tabindex="0">
+    <img class="shot" data-moment="closer" data-kind="clean"
+      src="walk-in-frames/02-point-look-closer-clean.jpg" width="1440" height="900" draggable="false"
+      alt="Proposed view, Look closer. A liver-and-white German Shorthaired Pointer in side profile holds a rigid point in dry golden grass against a plum thicket, wearing a blaze-orange collar. A restrained field kit overlays the clean capture with compass southeast 121 degrees, wind breezy, On point, 3 shells, and a cue to press W to walk in.">
+    <img class="shot" data-moment="closer" data-kind="hud" hidden
+      src="walk-in-frames/02-point-look-closer-hud.jpg" width="1440" height="900" draggable="false"
+      alt="Current view, Look closer. The original shipped HUD sits over the same side-profile pointing dog at the 30-degree G view. A top-left Quail Fields hunt panel, top-right Pause and Survey buttons, and a bottom control legend surround the dog, which remains clearly visible in profile.">
+    <img class="shot" data-moment="point" data-kind="clean" hidden
+      src="walk-in-frames/01-point-default-clean.jpg" width="1440" height="900" draggable="false"
+      alt="Proposed view, Point. At the default 70-degree view from a chosen side angle, the pointing dog is small near the middle of golden grass and plum cover, with the shotgun in the lower right. A restrained field kit overlays the clean capture with compass southeast 121 degrees, wind breezy, On point, 3 shells, and a cue to press G to look closer.">
+    <img class="shot" data-moment="point" data-kind="hud" hidden
+      src="walk-in-frames/01-point-default-hud.jpg" width="1440" height="900" draggable="false"
+      alt="Current view, Point. The original shipped HUD sits over the default 70-degree side view. A large top-left Quail Fields hunt panel, top-right Pause and Survey buttons, and a bottom control legend carry most of the visual weight while the pointing dog reads small near the center.">
+    <img class="shot" data-moment="search" data-kind="clean" hidden
+      src="walk-in-frames/03-search-casting-clean.jpg" width="1440" height="900" draggable="false"
+      alt="Proposed view, Search. The liver-and-white dog trots across a red-dirt two-track between open ground and plum cover, with the shotgun in the lower right. A restrained field kit overlays the clean capture with compass north 342 degrees, wind breezy, Casting, 3 shells, and a cue to press W to walk on.">
+    <img class="shot" data-moment="search" data-kind="hud" hidden
+      src="walk-in-frames/03-search-casting-hud.jpg" width="1440" height="900" draggable="false"
+      alt="Current view, Search. The original shipped HUD sits over the casting dog on the two-track. A top-left Quail Fields hunt panel shows the hunting state, with top-right Pause and Survey buttons and a bottom control legend.">
+    <img class="shot" data-moment="rise" data-kind="clean" hidden
+      src="walk-in-frames/04-covey-rise-clean.jpg" width="1440" height="900" draggable="false"
+      alt="Proposed view, Rise. Northern bobwhite burst from dry grass in a backlit dust cloud, with birds flying left and right, the sun above, and the shotgun in the lower right. The proposed field kit steps back to a single small strip at bottom left reading Marking and 3 shells. No compass, companion cue, or other overlay appears.">
+    <img class="shot" data-moment="rise" data-kind="hud" hidden
+      src="walk-in-frames/04-covey-rise-hud.jpg" width="1440" height="900" draggable="false"
+      alt="Current view, Rise. The original shipped HUD sits over the flushing bobwhites and backlit dust. A top-left Quail Fields panel carries a two-line covey rise heading, with top-right Pause and Survey buttons and a bottom control legend.">
+
+    <!-- Proposed Guided-kit overlays. Static per moment, never used on Current. -->
+    <div class="kit" data-kit="closer" aria-hidden="true">
+      <div class="instrument">
+        <svg class="dial" viewBox="0 0 48 48" focusable="false">
+          <circle class="dial-ring" cx="24" cy="24" r="21.5"/>
+          <circle class="dial-inner" cx="24" cy="24" r="14.5"/>
+          <path class="dial-ticks" d="M24 4.8v4M37.6 10.4l-2.8 2.8M43.2 24h-4M37.6 37.6l-2.8-2.8M24 43.2v-4M10.4 37.6l2.8-2.8M4.8 24h4M10.4 10.4l2.8 2.8"/>
+          <g transform="rotate(121 24 24)">
+            <path class="dial-tail" d="M24 37.2 21 24h6Z"/>
+            <path class="dial-needle" d="M24 10.2 27 24h-6Z"/>
+          </g>
+          <circle class="dial-pin" cx="24" cy="24" r="2.1"/>
+        </svg>
+        <span class="heading"><span class="cardinal">SE</span><span class="degrees">121°</span></span>
+        <span class="instrument-rule"></span>
+        <span class="wind">
+          <svg class="wind-arrow is-point" viewBox="0 0 24 24" focusable="false"><path d="M3.5 12h16M13.5 5.8 19.7 12l-6.2 6.2"/></svg>
+          <span class="wind-copy"><span class="wind-label">Wind</span><span class="wind-value">Breezy</span></span>
+        </span>
+      </div>
+      <div class="status">
+        <span class="state">On point</span>
+        <span class="status-rule"></span>
+        <span class="shells"><span class="shell-mark"></span>3 shells</span>
+      </div>
+      <div class="cue">
+        <kbd class="key">W</kbd>
+        <span class="cue-text">Walk in</span>
+      </div>
+    </div>
+
+    <div class="kit" data-kit="point" aria-hidden="true" hidden>
+      <div class="instrument">
+        <svg class="dial" viewBox="0 0 48 48" focusable="false">
+          <circle class="dial-ring" cx="24" cy="24" r="21.5"/>
+          <circle class="dial-inner" cx="24" cy="24" r="14.5"/>
+          <path class="dial-ticks" d="M24 4.8v4M37.6 10.4l-2.8 2.8M43.2 24h-4M37.6 37.6l-2.8-2.8M24 43.2v-4M10.4 37.6l2.8-2.8M4.8 24h4M10.4 10.4l2.8 2.8"/>
+          <g transform="rotate(121 24 24)">
+            <path class="dial-tail" d="M24 37.2 21 24h6Z"/>
+            <path class="dial-needle" d="M24 10.2 27 24h-6Z"/>
+          </g>
+          <circle class="dial-pin" cx="24" cy="24" r="2.1"/>
+        </svg>
+        <span class="heading"><span class="cardinal">SE</span><span class="degrees">121°</span></span>
+        <span class="instrument-rule"></span>
+        <span class="wind">
+          <svg class="wind-arrow is-point" viewBox="0 0 24 24" focusable="false"><path d="M3.5 12h16M13.5 5.8 19.7 12l-6.2 6.2"/></svg>
+          <span class="wind-copy"><span class="wind-label">Wind</span><span class="wind-value">Breezy</span></span>
+        </span>
+      </div>
+      <div class="status">
+        <span class="state">On point</span>
+        <span class="status-rule"></span>
+        <span class="shells"><span class="shell-mark"></span>3 shells</span>
+      </div>
+      <div class="cue">
+        <kbd class="key">G</kbd>
+        <span class="cue-text">Hold to look closer</span>
+      </div>
+    </div>
+
+    <div class="kit" data-kit="search" aria-hidden="true" hidden>
+      <div class="instrument">
+        <svg class="dial" viewBox="0 0 48 48" focusable="false">
+          <circle class="dial-ring" cx="24" cy="24" r="21.5"/>
+          <circle class="dial-inner" cx="24" cy="24" r="14.5"/>
+          <path class="dial-ticks" d="M24 4.8v4M37.6 10.4l-2.8 2.8M43.2 24h-4M37.6 37.6l-2.8-2.8M24 43.2v-4M10.4 37.6l2.8-2.8M4.8 24h4M10.4 10.4l2.8 2.8"/>
+          <g transform="rotate(342 24 24)">
+            <path class="dial-tail" d="M24 37.2 21 24h6Z"/>
+            <path class="dial-needle" d="M24 10.2 27 24h-6Z"/>
+          </g>
+          <circle class="dial-pin" cx="24" cy="24" r="2.1"/>
+        </svg>
+        <span class="heading"><span class="cardinal">N</span><span class="degrees">342°</span></span>
+        <span class="instrument-rule"></span>
+        <span class="wind">
+          <svg class="wind-arrow is-search" viewBox="0 0 24 24" focusable="false"><path d="M3.5 12h16M13.5 5.8 19.7 12l-6.2 6.2"/></svg>
+          <span class="wind-copy"><span class="wind-label">Wind</span><span class="wind-value">Breezy</span></span>
+        </span>
+      </div>
+      <div class="status">
+        <span class="state">Casting</span>
+        <span class="status-rule"></span>
+        <span class="shells"><span class="shell-mark"></span>3 shells</span>
+      </div>
+      <div class="cue">
+        <kbd class="key">W</kbd>
+        <span class="cue-text">Walk on</span>
+      </div>
+    </div>
+
+    <div class="kit" data-kit="rise" aria-hidden="true" hidden>
+      <div class="status">
+        <span class="state">Marking</span>
+        <span class="status-rule"></span>
+        <span class="shells"><span class="shell-mark"></span>3 shells</span>
+      </div>
+    </div>
+  </section>
+
+  <div class="deck">
+    <div class="controls">
+      <div class="cluster">
+        <span class="cluster-label" aria-hidden="true">Moment</span>
+        <div class="seg seg-moments" role="tablist" aria-label="Hunt moment">
+          <button type="button" role="tab" id="tab-search" data-moment="search" aria-controls="stage" aria-selected="false" tabindex="-1">Search</button>
+          <button type="button" role="tab" id="tab-point" data-moment="point" aria-controls="stage" aria-selected="false" tabindex="-1">Point</button>
+          <button type="button" role="tab" id="tab-closer" data-moment="closer" aria-controls="stage" aria-selected="true" tabindex="0">Look closer</button>
+          <button type="button" role="tab" id="tab-rise" data-moment="rise" aria-controls="stage" aria-selected="false" tabindex="-1">Rise</button>
+        </div>
+      </div>
+      <div class="cluster cluster-view">
+        <span class="cluster-label" aria-hidden="true">View</span>
+        <div class="seg seg-view" role="group" aria-label="HUD view">
+          <button type="button" data-set-view="current" aria-pressed="false">Current</button>
+          <button type="button" data-set-view="proposed" aria-pressed="true">Proposed</button>
+        </div>
+      </div>
+    </div>
+    <p class="caption">Shipping frames from build 8b93ae3. Proposed is a CSS overlay on the clean capture. Point and Look closer use a chosen side view, not the stock camera. G Look Closer already ships. Search is from a separate run. Clean and HUD shots are about 0.2 s apart. Review exhibit only, not touch controls or live play.</p>
+  </div>
+
+  <p class="sr-only" id="live" role="status" aria-live="polite"></p>
+</main>
+
+<script>
+(function () {
+  var root = document.querySelector('.exhibit');
+  var stage = document.getElementById('stage');
+  var live = document.getElementById('live');
+  var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
+  var viewButtons = Array.prototype.slice.call(root.querySelectorAll('[data-set-view]'));
+  var shots = Array.prototype.slice.call(root.querySelectorAll('.shot'));
+  var kits = Array.prototype.slice.call(root.querySelectorAll('.kit'));
+  var names = { search: 'Search', point: 'Point', closer: 'Look closer', rise: 'Rise' };
+  var state = { moment: 'closer', view: 'proposed' };
+
+  function render(announce) {
+    root.setAttribute('data-moment', state.moment);
+    root.setAttribute('data-view', state.view);
+
+    tabs.forEach(function (tab) {
+      var on = tab.getAttribute('data-moment') === state.moment;
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.tabIndex = on ? 0 : -1;
+      if (on) stage.setAttribute('aria-labelledby', tab.id);
+    });
+
+    viewButtons.forEach(function (btn) {
+      var on = btn.getAttribute('data-set-view') === state.view;
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    });
+
+    shots.forEach(function (img) {
+      var kind = state.view === 'proposed' ? 'clean' : 'hud';
+      var on = img.getAttribute('data-moment') === state.moment && img.getAttribute('data-kind') === kind;
+      img.hidden = !on;
+    });
+
+    kits.forEach(function (kit) {
+      var on = state.view === 'proposed' && kit.getAttribute('data-kit') === state.moment;
+      kit.hidden = !on;
+    });
+
+    if (announce && live) {
+      live.textContent = (state.view === 'proposed'
+        ? 'Proposed overlay on the clean capture. '
+        : 'Shipped HUD capture, untouched. ') + names[state.moment] + '.';
+    }
+  }
+
+  tabs.forEach(function (tab, index) {
+    tab.addEventListener('click', function () {
+      var next = tab.getAttribute('data-moment');
+      if (state.moment === next) return;
+      state.moment = next;
+      render(true);
+    });
+
+    tab.addEventListener('keydown', function (event) {
+      var next = null;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % tabs.length;
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + tabs.length) % tabs.length;
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = tabs.length - 1;
+      if (next === null) return;
+      event.preventDefault();
+      var target = tabs[next];
+      tabs.forEach(function (t) { t.tabIndex = t === target ? 0 : -1; });
+      target.focus();
+      var targetMoment = target.getAttribute('data-moment');
+      if (state.moment !== targetMoment) {
+        state.moment = targetMoment;
+        render(true);
+      }
+    });
+  });
+
+  viewButtons.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var next = btn.getAttribute('data-set-view');
+      if (state.view === next) return;
+      state.view = next;
+      render(true);
+    });
+  });
+
+  render(false);
+})();
+</script>
+</body>
+</html>

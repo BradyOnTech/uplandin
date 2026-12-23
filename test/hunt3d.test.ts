@@ -6,10 +6,12 @@ import { Dog, type DogEnv } from '../src/game/dog';
 import { LandscapeModel } from '../src/game/landscape';
 import { parseDropPointId, resolveThreeHuntArea } from '../src/game/gameplayMode';
 import {
+  DELIVERY_AHEAD_M,
   Hunt3DSystem,
   liveDogBreedId,
   liveMovementScaleForDog,
   liveMovementScaleForGait,
+  planDeliverySpot,
 } from '../src/three/subsystems/hunt3d';
 import { pickBirdAlongRay } from '../src/three/subsystems/birds';
 import { saveQuickConfig } from '../src/game/quick';
@@ -482,13 +484,31 @@ describe('Hunt3DSystem live start', () => {
     expect(sawRetrieving).toBe(true);
     expect(sawCarrying).toBe(true);
     expect(pickupGapM).toBeLessThanOrEqual(.65);
-    expect(deliveryGapM).toBeGreaterThan(.75); expect(deliveryGapM).toBeLessThan(1.35);
+    expect(deliveryGapM).toBeGreaterThan(DELIVERY_AHEAD_M - .45); expect(deliveryGapM).toBeLessThan(DELIVERY_AHEAD_M + .3);
     expect(birdState()).toBe('retrieved');
     expect(Math.hypot(
       hunt.dog().pos.x - hunt.huntState().hunterPos.x,
       hunt.dog().pos.y - hunt.huntState().hunterPos.y,
     )).toBeLessThanOrEqual(6);
     expect(hunt.huntState().dogWork[0].retrieves).toBe(1);
+  });
+
+  it('plans the delivery a stride ahead, stepping to open in-bounds ground only when blocked', () => {
+    const world = { x: 0, y: 0, w: 1200, h: 700 }, hunter = { x: 600, y: 350 };
+    const metres = (a: { x: number; y: number }, b = hunter) => Math.hypot(a.x - b.x, a.y - b.y) * .9144;
+    const open = planDeliverySpot(hunter, 0, 1, world, () => false);
+    expect(metres(open)).toBeCloseTo(DELIVERY_AHEAD_M, 3);
+    expect(open.x).toBeCloseTo(hunter.x, 3); expect(open.y).toBeGreaterThan(hunter.y);
+    // A rock wall ahead: keep the offer a readable distance ahead, never underfoot.
+    const closer = planDeliverySpot(hunter, 0, 1, world, (_x, y) => y > hunter.y + 1.2 / .9144);
+    expect(metres(closer)).toBeGreaterThan(1); expect(metres(closer)).toBeLessThan(1.25);
+    const deflected = planDeliverySpot(hunter, 0, 1, world, (x, y) => Math.abs(x - hunter.x) < .15 && y > hunter.y);
+    expect(metres(deflected)).toBeGreaterThan(1.5); expect(Math.abs(deflected.x - hunter.x)).toBeGreaterThan(.5);
+    // Facing out from the parcel edge: the dog still gets a legal spot inside it.
+    const edgeHunter = { x: world.x + 6, y: 350 };
+    const edge = planDeliverySpot(edgeHunter, -1, 0, world, () => false);
+    expect(edge.x).toBeGreaterThanOrEqual(world.x + 5); expect(edge.x).toBeLessThanOrEqual(world.x + world.w - 5);
+    expect(metres(edge, edgeHunter)).toBeGreaterThan(1);
   });
 
   it('interpolates adjacent fixed dog snapshots for the render frame', () => {

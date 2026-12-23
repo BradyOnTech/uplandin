@@ -31,13 +31,16 @@ const SLOTS = 7;
 /**
  * Slot layout (vec4 each): 0 white balance - 1, saturation - 1; 1 slope - 1,
  * contrast blend; 2 offset, vignette; 3 shadow tint, dither; 4 highlight
- * tint; 5 power - 1; 6 1 / drawing-buffer size, aspect.
+ * tint; 5 power - 1, shade fill; 6 1 / drawing-buffer size, aspect.
  */
 export const GRADE = new Float32Array(SLOTS * 4);
 
 export function gradeUniforms(): Record<string, THREE.IUniform> {
   return { [GRADE_UNIFORM]: { value: GRADE } };
 }
+
+/** The fill is gone by a few times 1 / this scene brightness. */
+const SHADE_FALL = 22;
 
 /** `vec3 uplandGradeDisplay(vec3 linearHdr, float exposure)`: three's ACES
  * Filmic, then the grade; returns display (sRGB) colour. */
@@ -60,7 +63,10 @@ float uplandLuma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
 vec3 uplandGradeDisplay(vec3 color, float exposure) {
   vec4 g0 = ${GRADE_UNIFORM}[0], g1 = ${GRADE_UNIFORM}[1], g2 = ${GRADE_UNIFORM}[2], g3 = ${GRADE_UNIFORM}[3];
   vec4 g4 = ${GRADE_UNIFORM}[4], g5 = ${GRADE_UNIFORM}[5], g6 = ${GRADE_UNIFORM}[6];
-  vec3 s = uplandToDisplay(uplandAces(color * (1.0 + g0.rgb) * exposure / .6));
+  vec3 scene = color * (1.0 + g0.rgb) * exposure;
+  // Fill: open the deep shade ACES would crush, leaving lit ground alone.
+  scene *= 1.0 + g5.a * exp(-uplandLuma(scene) * ${SHADE_FALL.toFixed(1)});
+  vec3 s = uplandToDisplay(uplandAces(scene / .6));
   s = pow(max(s * (1.0 + g1.rgb) + g2.rgb, 0.0), 1.0 + g5.rgb);
   float l = uplandLuma(s);
   s += g3.rgb * (1.0 - smoothstep(0.0, .55, l)) + g4.rgb * smoothstep(.45, 1.0, l);
@@ -113,7 +119,7 @@ export function writeGrade(grade: Grade | null, out: Float32Array = GRADE): void
   set(2, grade.offset, 0, grade.vignette);
   set(3, grade.shadowTint, 0, 1 / 255);
   set(4, grade.highlightTint, 0);
-  set(5, grade.power, 1);
+  set(5, grade.power, 1, grade.fill ?? 0);
 }
 
 /** The drawing buffer the vignette is measured against, in pixels. */
@@ -128,7 +134,8 @@ const toDisplay = (c: number) => c <= .0031308 ? c * 12.92 : Math.pow(c, 1 / 2.4
 /** The grade's GLSL in JavaScript, for tests and colour checks: linear HDR
  * in, display sRGB out, at the frame centre without dither. */
 export function gradeDisplay(color: readonly [number, number, number], exposure: number, g: Float32Array = GRADE): [number, number, number] {
-  const v = color.map((c, i) => c * (1 + g[i]) * exposure / .6);
+  const scene = color.map((c, i) => c * (1 + g[i]) * exposure), fill = 1 + g[23] * Math.exp(-luma(scene) * SHADE_FALL);
+  const v = scene.map(c => c * fill / .6);
   const m = (a: number[], r: number[][]) => [0, 1, 2].map(i => r[0][i] * a[0] + r[1][i] * a[1] + r[2][i] * a[2]);
   const input = m(v, [[.59719, .07600, .02840], [.35458, .90834, .13383], [.04823, .01566, .83777]]);
   const fit = input.map(x => (x * (x + .0245786) - .000090537) / (x * (.983729 * x + .4329510) + .238081));

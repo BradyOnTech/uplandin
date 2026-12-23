@@ -11,6 +11,20 @@ export const STEP_RATE = 22050;
 export type StepSurface = 'dirt' | 'grass' | 'cover' | 'rock' | 'scree' | 'wet' | 'water';
 export const STEP_SURFACES: readonly StepSurface[] = ['dirt', 'grass', 'cover', 'rock', 'scree', 'wet', 'water'];
 
+/** Working-dog gaits that touch the ground; a held point or still dog is silent. */
+export type DogMoveGait = 'track' | 'trot' | 'run';
+export const DOG_MOVE_GAITS: readonly DogMoveGait[] = ['track', 'trot', 'run'];
+export const DOG_MOVE_RATE = 22050;
+export const DOG_MOVE_VARIANTS = 3;
+/** One emitted pair of paw contacts per this much ground, by gait. */
+export const DOG_MOVE_STRIDE: Readonly<Record<DogMoveGait, number>> = { track: .52, trot: .8, run: 1.04 };
+/** Relative working weight; the gait still stays below the collar bell and breath. */
+export const DOG_GAIT_LEVEL: Readonly<Record<DogMoveGait, number>> = { track: .62, trot: .8, run: 1 };
+export const DOG_SURFACE_LEVEL: Readonly<Record<StepSurface, number>> = { dirt: .9, grass: .8, cover: .86, rock: 1, scree: .94, wet: .88, water: .9 };
+export function dogMoveLevel(surface: StepSurface, gait: DogMoveGait): number {
+  return DOG_GAIT_LEVEL[gait] * DOG_SURFACE_LEVEL[surface];
+}
+
 /** What the ground is under a boot, from the land's own classification. A
  * farm lane or canyon track is bare dirt; a prairie two-track stays grass. */
 export function stepSurface(ground: { rockiness: number; vegetation: number; moisture: number }, inCover: boolean, waterDepth: number,
@@ -134,4 +148,98 @@ export function synthesizeStep(surface: StepSurface, seed: number, running = fal
     }
   }
   return normalize(fadeTail(out, rate, .03), .9);
+}
+
+/** A soft paw pad: quieter and higher than a boot, with more ground texture. */
+function dogPad(out: Float32Array, rate: number, at: number, force: number, softness: number, r: Rand): void {
+  const tone = 94 + r() * 24 - (1 - softness) * 12;
+  modes(out, rate, at, [
+    { frequency: tone, decay: .014 + softness * .012, gain: .2 * force },
+    { frequency: tone * 1.9 + r() * 16, decay: .007, gain: .065 * force },
+  ]);
+  hiss(out, rate, at, .018 + softness * .012, 240 + 260 * softness, 2400 - 900 * softness, .28 * force, r,
+    x => Math.exp(-x * (4.2 - softness)));
+}
+
+/** Wet ground releasing a paw: a short, low, upward-tightening squelch, not a chirp. */
+function dogSquelch(out: Float32Array, rate: number, at: number, force: number, r: Rand): void {
+  const first = Math.round(at * rate), count = Math.round(.085 * rate), noise = noiseSource(Math.floor(r() * 1e9));
+  const wet = new Biquad('bandpass', 240, 4.5, rate);
+  for (let n = 0; n < count && first + n < out.length; n++) {
+    const x = n / count;
+    if (n % 16 === 0) wet.tune(230 + 420 * x, 4.5);
+    out[first + n] += wet.run(noise()) * .85 * force * Math.sin(Math.PI * x) ** 2 * Math.min(1, n / (rate * .006));
+  }
+}
+
+/**
+ * A pair of working-dog paw contacts on the ground underfoot: pads land,
+ * then the surface answers (grit, blades, stems, hard nail, skittering
+ * scree, or wet suction). Short, deterministic and below the bell; there
+ * are no tonal chirps or bird-like calls.
+ */
+export function synthesizeDogMovement(surface: StepSurface, gait: DogMoveGait, seed: number): Float32Array {
+  const rate = DOG_MOVE_RATE, out = new Float32Array(Math.ceil(.22 * rate));
+  const gaitSalt = gait === 'run' ? 0x2d4a : gait === 'trot' ? 0x5b71 : 0x7c19;
+  const surfaceSalt = surface === 'dirt' ? 0x11 : surface === 'grass' ? 0x23 : surface === 'cover' ? 0x37
+    : surface === 'rock' ? 0x4d : surface === 'scree' ? 0x63 : surface === 'wet' ? 0x79 : 0x8f;
+  const r0 = noiseSource((seed ^ Math.imul(surfaceSalt, 0x9e3779b1) ^ Math.imul(gaitSalt, 0x85ebca6b)) >>> 0);
+  const r: Rand = () => r0() * .5 + .5;
+  const weight = gait === 'run' ? 1.24 : gait === 'trot' ? .86 : .56;
+  const gap = gait === 'run' ? .05 : gait === 'trot' ? .074 : .094;
+  const first = .012, second = first + gap;
+  const secondForce = weight * (gait === 'run' ? .78 : gait === 'track' ? .62 : .7);
+  const softness = surface === 'rock' ? .08 : surface === 'scree' ? .22 : surface === 'dirt' ? .42 : .82;
+  const damp = surface === 'wet' || surface === 'water';
+
+  if (surface === 'dirt') {
+    dogPad(out, rate, first, weight, softness, r); dogPad(out, rate, second, secondForce, softness, r);
+    hiss(out, rate, first, .055, 900, 3400, .13 * weight, r, x => Math.exp(-x * 4));
+    crackle(out, rate, first + .008, .08, 4, [1300, 3600], .0025, .045 * weight, r);
+  } else if (surface === 'grass') {
+    dogPad(out, rate, first, weight, .85, r); dogPad(out, rate, second, secondForce, .85, r);
+    hiss(out, rate, first, .13, 2000, 6500, .16 * weight, r, x => Math.sin(Math.PI * Math.min(1, x * 2.2)) * Math.exp(-x * 2.4));
+    hiss(out, rate, second, .09, 2400, 6800, .1 * weight, r, x => Math.sin(Math.PI * x) * Math.exp(-x * 2));
+    crackle(out, rate, first + .02, .1, 3, [2400, 6000], .002, .03 * weight, r);
+  } else if (surface === 'cover') {
+    dogPad(out, rate, first, weight * .86, .9, r); dogPad(out, rate, second, secondForce * .86, .9, r);
+    // Stems brush the flanks through both contacts and linger after the paws stop.
+    hiss(out, rate, .005, .21, 1200, 4800, .18 * weight, r, x => Math.sin(Math.PI * x) ** 1.5);
+    crackle(out, rate, first + .012, .15, 6, [1400, 4400], .0035, .045 * weight, r);
+  } else if (surface === 'rock') {
+    dogPad(out, rate, first, weight, softness, r); dogPad(out, rate, second, secondForce, softness, r);
+    // Claws tap the stone over the softer pads; a short sole scuff follows.
+    modes(out, rate, first, [{ frequency: 1900 + r() * 500, decay: .0028, gain: .14 * weight },
+      { frequency: 3300 + r() * 700, decay: .0018, gain: .07 * weight }]);
+    modes(out, rate, second, [{ frequency: 2100 + r() * 500, decay: .0024, gain: .08 * weight }]);
+    hiss(out, rate, first, .006, 2600, 8200, .34 * weight, r, x => 1 - x);
+    hiss(out, rate, second, .04, 2200, 6400, .07 * weight, r, x => Math.exp(-x * 3));
+    crackle(out, rate, second + .01, .09, 2, [2400, 5200], .004, .035 * weight, r);
+  } else if (surface === 'scree') {
+    dogPad(out, rate, first, weight, softness, r); dogPad(out, rate, second, secondForce, softness, r);
+    modes(out, rate, first, [{ frequency: 1700 + r() * 400, decay: .003, gain: .07 * weight }]);
+    modes(out, rate, second, [{ frequency: 1900 + r() * 450, decay: .0026, gain: .05 * weight }]);
+    // Loose stones chatter and scatter after the paw lands.
+    crackle(out, rate, first + .004, .17, 13 + Math.floor(r() * 6), [1200, 4800], .0045, .11 * weight, r);
+    hiss(out, rate, first, .11, 1400, 5000, .09 * weight, r, x => Math.exp(-x * 2.8));
+  } else if (surface === 'water') {
+    dogPad(out, rate, first, weight * .72, .95, r); dogPad(out, rate, second, secondForce * .72, .95, r);
+    modes(out, rate, first, [{ frequency: 150 + r() * 25, decay: .025, gain: .07 * weight }]);
+    hiss(out, rate, first, .13, 900, 5200, .18 * weight, r, x => Math.exp(-x * 4));
+    hiss(out, rate, second, .08, 1200, 6000, .09 * weight, r, x => Math.sin(Math.PI * x) * Math.exp(-x * 2));
+  } else {
+    dogPad(out, rate, first, weight * .92, .98, r); dogPad(out, rate, second, secondForce * .92, .98, r);
+    dogSquelch(out, rate, first + .018, weight * .85, r);
+    dogSquelch(out, rate, second + .012, secondForce * .85, r);
+    hiss(out, rate, first, .055, 120, 900, .12 * weight, r, x => Math.exp(-x * 4));
+  }
+  if (damp) hiss(out, rate, second + .02, .06, 180, 1100, .05 * weight, r, x => Math.exp(-x * 3));
+  // A running dog puts body weight into the first landing without making it a boot thud.
+  if (gait === 'run') modes(out, rate, first, [{ frequency: 60 + r() * 8, decay: .036, gain: .16 * weight }]);
+  // A cautious track is light on its paws: surface scuff stays, deep body thump goes.
+  if (gait === 'track') {
+    const light = new Biquad('highpass', 135, .7, rate);
+    for (let i = 0; i < out.length; i++) out[i] = light.run(out[i]);
+  }
+  return normalize(fadeTail(out, rate, .02), .9);
 }

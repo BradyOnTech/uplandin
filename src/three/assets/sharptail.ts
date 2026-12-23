@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTailFanMorph } from './birdMorphs';
 
 type Point = [number, number, number];
 
@@ -25,6 +26,8 @@ class BirdMesh {
       }
     }
   }
+
+  get vertexCount(): number { return this.positions.length / 3; }
 
   build(): THREE.BufferGeometry {
     const geometry = new THREE.BufferGeometry();
@@ -82,6 +85,7 @@ export function buildSharptailBody(): THREE.BufferGeometry {
   // Graduated tail: pale outer feathers stop short, the two central dark
   // feathers make one narrow point. It is neither a broad grouse fan nor a
   // pheasant streamer. Upper and lower faces have distinct plumage values.
+  const tailStart = mesh.vertexCount;
   for (let feather = -3; feather <= 3; feather++) {
     const outer = Math.abs(feather), rootX = feather * .0061;
     const tipX = feather * .0095;
@@ -93,6 +97,7 @@ export function buildSharptailBody(): THREE.BufferGeometry {
     mesh.face(points.map(([x, y, z]) => [x, y - .0015, z] as Point), outer >= 1 ? BELLY : BUFF, [0, -1, 0]);
   }
   const geometry = mesh.build(); geometry.userData.species = 'sharptail';
+  addTailFanMorph(geometry, { firstVertex: tailStart, rootZ: -.090, spread: .40 });
   return geometry;
 }
 

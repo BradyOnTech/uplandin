@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTailFanMorph, addWingRecoveryMorph } from './birdMorphs';
 import { BirdMesh, birdPatcher, birdRings, facetAngle, type BirdPoint, type BirdSection } from './birdLoft';
 
 // Gray Partridge reference: Cornell Lab, https://www.allaboutbirds.org/guide/Gray_Partridge/id
@@ -86,6 +87,7 @@ export function buildHunBody(): THREE.BufferGeometry {
     BILL, [billRoot[i][0], billRoot[i][1] - .034, .006]);
 
   // Short, slightly rounded tail: brown centre, rufous corners.
+  const tailStart = mesh.positions.length / 3;
   for (let feather = -3; feather <= 3; feather++) {
     const outer = Math.abs(feather), rootX = feather * .0046, tipX = feather * .0076;
     const tipZ = -.128 + outer * .0022, width = .0054;
@@ -94,7 +96,9 @@ export function buildHunBody(): THREE.BufferGeometry {
     mesh.face(points, outer >= 1 ? TAIL : RUMP, [0, 1, 0]);
     mesh.face(points.map(([x, y, z]) => [x, y - .0015, z] as BirdPoint), outer >= 1 ? TAIL : BELLY, [0, -1, 0]);
   }
-  return mesh.build('hun');
+  const geometry = mesh.build('hun');
+  addTailFanMorph(geometry, { firstVertex: tailStart, rootZ: -.082, spread: .36 });
+  return geometry;
 }
 
 /** Rounded partridge wing to the Hun's existing flight span (.15376 at the
@@ -128,7 +132,9 @@ export function buildHunWing(side: -1 | 1): THREE.BufferGeometry {
     mesh.face(points, feather % 2 ? PRIMARY_BAR : PRIMARY, [0, 1, 0]);
     mesh.face(points.map(([px, py, pz]) => [px, py - .0015, pz] as BirdPoint), UNDERWING, [0, -1, 0]);
   }
-  return mesh.build('hun');
+  const wing = mesh.build('hun');
+  addWingRecoveryMorph(wing, side, { hinge: .067, full: .135, fold: .95, lift: .14 });
+  return wing;
 }
 
 /** Sweep folded wings aft against the flanks. */

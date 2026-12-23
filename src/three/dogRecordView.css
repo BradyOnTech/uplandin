@@ -1,0 +1,188 @@
+/* A dog's own field record in the Kennel: totals, milestones and saved field notes.
+   The compact action in the dog panel opens the fixed-page record dialog. */
+.dog-outlook-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 10px; min-width:0; }
+.dog-outlook-head .progress-label { min-width:0; }
+.dog-record-open { display:inline-flex; align-items:center; gap:4px; min-height:44px; padding:2px 0; border:0; border-radius:0; background:transparent; box-shadow:none; color:var(--gold, #dfbf7e); font:600 12px/1.25 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; text-decoration:underline; text-underline-offset:3px; transition:color .15s; }
+.dog-record-open:hover { background:transparent; color:#f3dfae; }
+.dog-record-open:active { scale:1; }
+.dog-record-open-arrow { font-size:13px; }
+.dog-record { display:grid; gap:10px; min-width:0; padding:14px 16px; border-radius:14px; background:var(--card, #ffffff08); border:1px solid var(--card-line, #ffffff17); color:var(--cream, #f1edde); }
+.dog-record-totals-wrap { display:grid; gap:4px; min-width:0; }
+.dog-record-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:0; padding:0 0 10px; border-bottom:1px solid #ffffff14; }
+.dog-record-totals>div { min-width:0; padding:0 12px; border-left:1px solid #ffffff14; }
+.dog-record-totals>div:first-child { padding-left:0; border-left:0; }
+.dog-record-totals dt { margin:0; color:#d8cba4; font-size:10px; line-height:1.35; font-weight:700; letter-spacing:.11em; text-transform:uppercase; }
+.dog-record-totals dd { margin:4px 0 0; color:#f0d69b; font:400 32px/1 var(--menu-serif, Georgia, serif); letter-spacing:-.02em; font-variant-numeric:tabular-nums; }
+.dog-record-totals-note,.dog-record-totals-empty { margin:0; color:var(--muted, #bec9b6); font-size:11.5px; line-height:1.42; overflow-wrap:anywhere; text-wrap:pretty; }
+.dog-record-head { display:flex; align-items:start; justify-content:space-between; gap:12px; min-width:0; }
+.dog-record-head>div { min-width:0; }
+.dog-record-head .eyebrow { margin:0 0 2px; }
+.dog-record-head h3 { margin:0; font:400 22px/1.15 var(--menu-serif, Georgia, serif); letter-spacing:-.02em; color:var(--cream, #f1edde); text-wrap:balance; overflow-wrap:anywhere; }
+.dog-record-count { flex:none; margin-top:2px; }
+.dog-record-timeline { display:grid; gap:8px; margin:0; padding:0; list-style:none; }
+.dog-record-event { display:grid; grid-template-columns:minmax(96px, 142px) minmax(0,1fr); gap:10px; align-items:baseline; min-width:0; }
+.dog-record-when { color:var(--gold, #dfbf7e); font-size:10.5px; line-height:1.35; font-weight:650; letter-spacing:.07em; text-transform:uppercase; }
+.dog-record-event-body { display:grid; gap:2px; min-width:0; }
+.dog-record-event-body strong { font:400 16px/1.25 var(--menu-serif, Georgia, serif); color:var(--cream, #f1edde); overflow-wrap:anywhere; }
+.dog-record-event-detail { font-size:12px; line-height:1.4; color:var(--muted, #bec9b6); overflow-wrap:anywhere; }
+.dog-record-event.is-first .dog-record-event-body strong { color:#f0d69b; }
+.dog-record-event.is-ahead .dog-record-event-body strong { color:#cfd8c4; }
+.dog-record-event.is-earlier .dog-record-event-body strong,
+.dog-record-event.is-last .dog-record-event-body strong { color:#e4d7ba; }
+.dog-record-places { display:grid; gap:6px; padding-top:10px; border-top:1px solid #ffffff12; }
+.dog-record-places h4 { margin:0; font-size:10.5px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; color:#d8cba4; }
+.dog-record-place-list { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:6px; margin:0; padding:0; list-style:none; }
+.dog-record-place-list>li { min-width:0; }
+.dog-record-place { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; min-width:0; padding:7px 10px; border-radius:10px; border:1px solid #ffffff16; background:#ffffff08; color:var(--cream, #f1edde); text-decoration:none; transition:background-color .15s, border-color .15s; }
+a.dog-record-place:hover { background:#ffffff12; border-color:#dfbf7e88; }
+.dog-record-place.is-quiet { opacity:.88; }
+.dog-record-place-copy { display:grid; gap:2px; min-width:0; }
+.dog-record-place strong { font:400 14px/1.2 var(--menu-serif, Georgia, serif); overflow-wrap:anywhere; }
+.dog-record-place small { font-size:10.5px; line-height:1.3; color:var(--muted, #bec9b6); }
+.dog-record-place-arrow { flex:none; color:var(--gold, #dfbf7e); font-size:15px; }
+.dog-record-notes { display:grid; gap:3px; padding-top:8px; border-top:1px solid #ffffff12; }
+.dog-record-own,.dog-record-partners,.dog-record-training,.dog-record-porch-note,.dog-record-scope,.dog-record-more { margin:0; font-size:11.5px; line-height:1.42; color:var(--muted, #bec9b6); overflow-wrap:anywhere; text-wrap:pretty; }
+.dog-record-partners { color:#d3dcc8; }
+.dog-record-training { color:#c4d0ba; }
+.dog-record-porch-note { font-style:italic; color:#d8cba4; }
+.dog-record-scope { color:#aeb9a5; }
+.dog-record-memory { display:grid; gap:6px; min-width:0; padding:12px 14px 11px 16px; border-radius:4px 12px 12px 4px; background:#f1ead9; color:#383d2e; box-shadow:inset 4px 0 #b4a689, 0 2px 8px #0003; }
+.dog-record-memory-copy { display:grid; gap:5px; min-width:0; }
+.dog-record-memory.has-print { grid-template-columns:minmax(0,1fr) 146px; column-gap:14px; align-items:start; }
+.dog-record-memory.has-print .dog-record-memory-copy { grid-column:1; grid-row:1; }
+.dog-record-memory.has-print .dog-record-print { grid-column:2; grid-row:1 / span 2; }
+.dog-record-memory.has-print .dog-record-memory-foot { grid-column:1; grid-row:2; }
+.dog-record-print { display:grid; gap:3px; min-width:0; margin:0; align-self:start; }
+.dog-record-print-image { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; padding:4px 4px 5px; background:#fffdf7; border-radius:2px; box-shadow:0 1px 2px #2b241420, 0 6px 14px #2b241424; transform:rotate(.7deg); }
+.dog-record-print-caption { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:0 8px; min-width:0; color:#75643e; font:italic 400 10.5px/1.3 var(--menu-serif, Georgia, serif); }
+.dog-record-print-label { min-width:0; }
+.dog-record-print-save { display:inline-flex; align-items:center; min-height:40px; color:#5b4a25; font:650 11px/1.2 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; text-decoration:underline; text-decoration-color:#a78b5866; text-underline-offset:2px; white-space:nowrap; }
+.dog-record-print-save:hover { color:#3d321e; }
+.dog-record-print-save:focus-visible { outline-color:#8a6d36; outline-offset:2px; }
+.dog-record-memory-kicker { margin:0; color:#7d5f2f; font-size:10.5px; line-height:1.35; font-weight:700; letter-spacing:.1em; text-transform:uppercase; }
+.dog-record-memory h4 { margin:0; color:#343b2f; font:400 20px/1.15 var(--menu-serif, Georgia, serif); letter-spacing:-.02em; }
+.dog-record-memory-date { margin:0; color:#75643e; font-size:11px; line-height:1.4; font-variant-numeric:tabular-nums; }
+.dog-record-memory-story { margin:3px 0 0; padding-left:10px; border-left:2px solid #b6925566; color:#3c4234; font:italic 400 14px/1.45 Georgia, serif; overflow-wrap:anywhere; text-wrap:pretty; }
+.dog-record-memory-note { margin:0; color:#5d654e; font-size:11.5px; line-height:1.4; overflow-wrap:anywhere; text-wrap:pretty; }
+.dog-record-memory-foot { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:4px 12px; min-width:0; margin-top:2px; }
+.dog-record-memory-foot>* { min-width:0; max-width:100%; }
+.dog-record-memory-meta { color:#6e664a; font-size:11px; line-height:1.4; }
+.dog-record-revisit { display:inline-flex; align-items:center; min-height:44px; max-width:100%; min-width:0; color:#5b4a25; font-size:12px; font-weight:650; line-height:1.3; text-underline-offset:3px; overflow-wrap:anywhere; white-space:normal; }
+.dog-record-revisit:focus-visible { outline-color:#8a6d36; outline-offset:2px; }
+.dog-record-day-list { display:grid; gap:0; margin:0; padding:0; list-style:none; }
+.dog-record-day { display:grid; gap:2px; min-width:0; padding:8px 0; border-bottom:1px solid #ffffff10; }
+.dog-record-day:last-child { border-bottom:0; padding-bottom:0; }
+.dog-record-day.has-print { grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:start; }
+.dog-record-day-copy { display:grid; gap:2px; min-width:0; }
+.dog-record-day-print { display:grid; gap:2px; width:86px; margin:0; align-self:start; }
+.dog-record-day-print .dog-record-print-caption { display:grid; justify-items:start; gap:0; color:#aeb9a5; font:italic 400 9px/1.25 var(--menu-serif, Georgia, serif); }
+.dog-record-day-print .dog-record-print-save { min-height:32px; color:#d8cba4; font-size:10px; }
+.dog-record-day-print .dog-record-print-save:hover { color:#fff5d8; }
+.dog-record-thumb-image { display:block; width:100%; aspect-ratio:16/9; object-fit:cover; padding:2px 2px 3px; background:#fffdf7; border-radius:2px; box-shadow:0 1px 2px #0003; transform:rotate(.5deg); }
+.dog-record-day-head { display:flex; flex-wrap:wrap; align-items:baseline; gap:1px 8px; min-width:0; }
+.dog-record-day-head strong { font:400 15px/1.25 var(--menu-serif, Georgia, serif); color:var(--cream, #f1edde); overflow-wrap:anywhere; }
+.dog-record-day-head>span:not(.dog-record-day-tag) { color:var(--muted, #bec9b6); font-size:10.5px; line-height:1.35; font-variant-numeric:tabular-nums; }
+.dog-record-day-tag { display:inline-flex; padding:1px 6px; border-radius:99px; background:#dfbf7e22; color:var(--gold, #dfbf7e); font-size:9.5px; font-weight:700; letter-spacing:.04em; }
+.dog-record-day-note { margin:0; color:#d6dece; font-size:12px; line-height:1.4; overflow-wrap:anywhere; text-wrap:pretty; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.dog-record-day-meta { color:#aeb9a5; font-size:10.5px; line-height:1.35; }
+.dog-record-more { padding-top:2px; }
+.dog-record-dialog { box-sizing:border-box; width:min(760px, calc(100vw - 32px - env(safe-area-inset-left) - env(safe-area-inset-right))); height:min(680px, calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom))); max-width:none; max-height:none; margin:auto; padding:0; overflow:hidden; border:1px solid #fff3; border-radius:18px; background:var(--menu-forest, #20372d); color:var(--cream, #f1edde); box-shadow:0 24px 80px #0007; }
+.dog-record-dialog::backdrop { background:#0b1c18bb; backdrop-filter:blur(5px); }
+.dog-record-dialog[open] { display:flex; flex-direction:column; }
+.dog-record-dialog>header { flex:none; display:grid; gap:10px; padding:18px 24px 14px; box-shadow:0 1px #ffffff12; }
+.dog-record-dialog-top { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; min-width:0; }
+.dog-record-dialog-title { display:grid; gap:4px; min-width:0; }
+.dog-record-dialog .eyebrow { margin:0 0 3px; }
+.dog-record-dialog h2 { margin:0; font:400 30px/1.1 var(--menu-serif, Georgia, serif); letter-spacing:-.02em; text-wrap:balance; overflow-wrap:anywhere; }
+.dog-record-dialog-meta-row { display:flex; flex-wrap:wrap; align-items:center; gap:2px 10px; min-width:0; }
+.dog-record-dialog-meta { margin:0; color:var(--muted, #bec9b6); font-size:12px; line-height:1.4; }
+.dog-record-dialog-close { flex:none; min-height:44px; min-width:64px; padding:9px 14px; font-size:13px; }
+.dog-record-dialog [hidden] { display:none !important; }
+.dog-record-rename-open { flex:none; min-height:44px; padding:4px 12px; border-color:#ffffff2e; font-size:11.5px; font-weight:650; line-height:1.2; letter-spacing:.02em; color:var(--cream, #f1edde); }
+.dog-record-rename-open:hover { background:#ffffff10; }
+.dog-record-rename { display:grid; gap:6px; min-width:0; padding:10px 12px; border-radius:12px; background:#0e1f184d; border:1px solid #ffffff1a; }
+.dog-record-rename-label { color:#d8cba4; font-size:10.5px; line-height:1.3; font-weight:700; letter-spacing:.11em; text-transform:uppercase; }
+.dog-record-rename-row { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0; }
+.dog-record-rename-row input { flex:1 1 150px; min-width:0; min-height:44px; padding:8px 12px; border-radius:10px; border:1px solid #ffffff2e; background:#0b1b1470; color:var(--cream, #f1edde); font-size:16px; }
+.dog-record-rename-row input:focus-visible { outline:3px solid var(--gold, #dfbf7e); outline-offset:1px; }
+.dog-record-rename-row input[aria-invalid=true] { border-color:#ffb28f; }
+.dog-record-rename-actions { display:flex; flex:none; gap:8px; }
+.dog-record-rename-actions button { min-height:44px; padding:8px 16px; font-size:13px; }
+.dog-record-rename-message { margin:0; color:#ffd0b8; font-size:12px; line-height:1.4; overflow-wrap:anywhere; text-wrap:pretty; }
+.dog-record-rename-status { margin:0; color:var(--gold, #dfbf7e); font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+.dog-record-dialog-body { flex:1; min-height:0; display:grid; gap:12px; align-content:start; padding:16px 24px 12px; overflow:hidden; }
+.dog-record-dialog-body:focus-visible { outline-color:var(--gold, #dfbf7e); outline-offset:-4px; }
+.dog-record-dialog-body.fit-tight { overflow-y:auto; overflow-x:hidden; overscroll-behavior:contain; touch-action:pan-y; scrollbar-width:thin; scrollbar-color:#dfbf7e66 transparent; }
+.dog-record-dialog-body.fit-tight::-webkit-scrollbar { width:8px; }
+.dog-record-dialog-body.fit-tight::-webkit-scrollbar-thumb { background:#dfbf7e55; border-radius:99px; }
+.dog-record-dialog-pager { flex:none; padding:0 24px 14px; --fit-accent:var(--gold, #dfbf7e); }
+.dog-record-dialog .dog-record { background:#ffffff08; }
+.kennel-porch-dog { display:flex; align-items:center; justify-content:space-between; gap:10px; min-width:0; padding:2px 0; }
+.kennel-porch-copy { min-width:0; overflow-wrap:anywhere; }
+.kennel-porch-record { flex:none; min-height:44px; padding:4px 2px; font-size:12px; white-space:nowrap; }
+@media (max-width:650px) {
+  .dog-record { padding:12px 13px; gap:9px; }
+  .dog-record-totals>div { padding:0 10px; }
+  .dog-record-totals dd { font-size:28px; }
+  .dog-record-head h3 { font-size:20px; }
+  .dog-record-event { grid-template-columns:minmax(78px, 108px) minmax(0,1fr); gap:8px; }
+  .dog-record-when { font-size:9.5px; }
+  .dog-record-event-body strong { font-size:15px; }
+  .dog-record-place-list { grid-template-columns:minmax(0,1fr); }
+  .dog-record-memory { padding:11px 12px 10px 14px; }
+  .dog-record-memory.has-print { grid-template-columns:minmax(0,1fr); }
+  .dog-record-memory.has-print .dog-record-memory-copy,
+  .dog-record-memory.has-print .dog-record-print,
+  .dog-record-memory.has-print .dog-record-memory-foot { grid-column:1; grid-row:auto; }
+  .dog-record-print { width:min(100%, 164px); }
+  .dog-record-print-save { min-height:44px; }
+  .dog-record-memory h4 { font-size:19px; }
+  .dog-record-memory-story { font-size:13px; line-height:1.42; }
+  .dog-record-day-print { width:78px; }
+  .dog-record-dialog { width:calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)); height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius:14px; }
+  .dog-record-dialog>header { padding:14px 16px 12px; gap:8px; }
+  .dog-record-dialog h2 { font-size:26px; }
+  .dog-record-rename-row input { flex-basis:120px; }
+  .dog-record-rename-actions { flex:1 1 auto; }
+  .dog-record-rename-actions button { flex:1; padding-inline:12px; }
+  .dog-record-dialog-body { padding:12px 14px 10px; gap:10px; }
+  .dog-record-dialog-pager { padding:0 14px 10px; }
+}
+@media (max-height:760px) and (min-width:651px) {
+  .dog-record { gap:7px; padding:11px 13px; }
+  .dog-record-totals { padding-bottom:8px; }
+  .dog-record-totals dd { font-size:28px; }
+  .dog-record-head h3 { font-size:20px; }
+  .dog-record-timeline { gap:6px; }
+  .dog-record-memory { padding:9px 12px 8px 14px; }
+  .dog-record-memory-story { font-size:13px; line-height:1.4; }
+  .dog-record-day { padding:5px 0; }
+  .dog-record-more { padding-top:0; }
+  .dog-record-dialog { height:min(640px, calc(100dvh - 24px)); }
+  .dog-record-dialog>header { padding:11px 20px 10px; gap:6px; }
+  .dog-record-dialog h2 { font-size:24px; }
+  .dog-record-dialog-title { gap:2px; }
+  .dog-record-rename { padding:7px 10px; gap:4px; }
+  .dog-record-rename-row input { padding-block:6px; }
+  .dog-record-rename-actions button { padding-block:6px; }
+  .dog-record-dialog-body { padding:12px 20px 10px; gap:10px; }
+  .dog-record-dialog-pager { padding:0 20px 5px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root:not([data-reduced-motion="full"]) .dog-record-place,
+  :root:not([data-reduced-motion="full"]) .dog-record-open { transition:none; }
+  :root:not([data-reduced-motion="full"]) .dog-record-open:active { scale:1; }
+}
+:root[data-reduced-motion="reduce"] .dog-record-place,
+:root[data-reduced-motion="reduce"] .dog-record-open { transition:none; }
+:root[data-reduced-motion="reduce"] .dog-record-open:active { scale:1; }
+
+/* Long single-word names (including imported/120-char names) wrap inside the
+   existing Dog step labels instead of spilling past their cards. */
+#prep-dog-panel .progress-label,
+#prep-dog-panel .field-label,
+#prep-dog-panel .choice-head strong,
+#prep-dog-panel .prep-dog-link,
+#prep-dog-panel .training-link,
+#prep-dog-panel .dog-stage-tag strong,
+#launch-detail { overflow-wrap:anywhere; }

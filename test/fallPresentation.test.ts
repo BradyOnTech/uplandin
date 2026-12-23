@@ -4,7 +4,7 @@ import { getSpecies } from '../src/game/species';
 import { BirdsSystem } from '../src/three/subsystems/birds';
 import type { Ctx } from '../src/three/engine';
 import { fallSoundDelay, synthesizeFall } from '../src/three/fallAudio';
-import { fallBall, fallWeight, featherPuffSize, impactSurface, strideLength } from '../src/three/fallPresentation';
+import { COLLAPSE_MS, WING_FOLD_LAG_MS, fallBall, fallTumbleSide, fallWeight, featherPuffSize, impactSurface, strideLength, wingFold } from '../src/three/fallPresentation';
 import { featherTones } from '../src/three/featherDrift';
 import { playFall } from '../src/audio';
 import { CoverEruption } from '../src/three/coverEruption';
@@ -25,6 +25,7 @@ function field(speciesId = 'chukar', options: { height?: number; range?: number;
     mat: THREE.Material; hunt: unknown; terrain: unknown; frozen: boolean; listener?: THREE.Camera; slots: Slot[];
     buildPool(ctx: Ctx): void; buildFeathers(ctx: Ctx): void; applySpeciesAppearance(slot: Slot, species: ReturnType<typeof getSpecies>): void; tickBirds(dtMs: number): void;
     eruption?: CoverEruption; featherGeo?: THREE.BufferGeometry; featherMat?: THREE.PointsMaterial;
+    featherActive?: number; lite?: boolean; reducedMotion?: boolean;
   };
   const range = options.range ?? 30;
   const simBird: Record<string, unknown> = { id: 1, state: 'downed', speciesId, pos: { x: 0, y: -range } };
@@ -157,5 +158,84 @@ describe('fall numbers', () => {
     expect(impactSurface(0, { moisture: .8, vegetation: .9 })).toBe('reeds');
     expect(impactSurface(0, { moisture: .3, vegetation: .9 })).toBe('ground');
     expect(strideLength('ringneck')).toBeGreaterThan(strideLength('bobwhite'));
+  });
+
+  it('folds the far wing after the near one and rolls with the bird\'s crossing direction', () => {
+    expect(wingFold(0, 'left')).toBe(0); expect(wingFold(0, 'right')).toBe(0);
+    const lag = WING_FOLD_LAG_MS / 2;
+    expect(wingFold(lag, 'left')).toBeGreaterThan(0);
+    expect(wingFold(lag, 'right')).toBe(0);
+    expect(wingFold(COLLAPSE_MS / 2, 'left')).toBeGreaterThan(wingFold(COLLAPSE_MS / 2, 'right'));
+    expect(wingFold(COLLAPSE_MS, 'left')).toBe(1); expect(wingFold(COLLAPSE_MS, 'right')).toBe(1);
+    const eye = { x: 0, z: 0 };
+    const leftToRight = fallTumbleSide({ x: 0, z: -30, vxW: 14, vzW: 0 }, eye);
+    const rightToLeft = fallTumbleSide({ x: 0, z: -30, vxW: -14, vzW: 0 }, eye);
+    expect(leftToRight).toBe(-rightToLeft);
+    expect(leftToRight).toBe(1); expect(rightToLeft).toBe(-1);
+    expect(fallTumbleSide({ x: 0, z: -30, vxW: 0, vzW: 0 }, eye)).toBe(1);
+  });
+
+  it('throws fewer, larger, rocking tapered feathers on Lite and under reduced motion', () => {
+    // Puff size stays legible at 35 m on a phone and at 720p desktop.
+    expect(featherPuffSize(35, 1.6, 390).size * 195 / 35).toBeGreaterThanOrEqual(5.9);
+    expect(featherPuffSize(35, 1, 720).size * 360 / 35).toBeGreaterThanOrEqual(5.9);
+    const full = field('hun', { range: 35 });
+    const fi = full.internal as typeof full.internal & {
+      featherTurn: Float32Array; featherRoll: Float32Array; featherShade: Float32Array;
+      featherSize: Float32Array; featherAlpha: Float32Array;
+    };
+    fi.lite = false; fi.reducedMotion = false;
+    full.birds.downBird(1);
+    expect(fi.featherActive).toBe(20);
+    for (const name of ['featherTurn', 'featherRoll', 'featherShade', 'featherSize', 'featherAlpha', 'color']) {
+      expect(fi.featherGeo!.getAttribute(name), name).toBeTruthy();
+    }
+    expect(fi.featherGeo!.drawRange.count).toBe(20);
+    const turn = fi.featherGeo!.getAttribute('featherTurn') as THREE.BufferAttribute;
+    const roll = fi.featherGeo!.getAttribute('featherRoll') as THREE.BufferAttribute;
+    const shade = fi.featherGeo!.getAttribute('featherShade') as THREE.BufferAttribute;
+    const sizeFull = (fi.featherGeo!.getAttribute('featherSize') as THREE.BufferAttribute).getX(0);
+    expect(Array.from({ length: 20 }, (_, i) => roll.getX(i)).every(v => v >= 0 && v <= 1)).toBe(true);
+    expect(Array.from({ length: 20 }, (_, i) => shade.getX(i)).every(v => v > .5 && v < 1.2)).toBe(true);
+    const t0 = turn.getX(0), r0 = roll.getX(0);
+    fi.tickBirds(1000 / 30);
+    expect(turn.getX(0)).not.toBe(t0);
+    expect(roll.getX(0)).not.toBe(r0);
+    full.birds.dispose(full.ctx);
+
+    const lite = field('hun', { range: 35 });
+    lite.birds.downBird(1);
+    expect(lite.internal.featherActive).toBe(12);
+    expect(lite.internal.featherGeo!.drawRange.count).toBe(12);
+    const sizeLite = (lite.internal.featherGeo!.getAttribute('featherSize') as THREE.BufferAttribute).getX(0);
+    expect(sizeLite).toBeGreaterThan(sizeFull);
+    lite.birds.dispose(lite.ctx);
+
+    const reduced = field('hun', { range: 35 });
+    reduced.internal.lite = false; reduced.internal.reducedMotion = true;
+    reduced.birds.downBird(1);
+    expect(reduced.internal.featherActive).toBe(8);
+    expect(reduced.internal.featherGeo!.drawRange.count).toBe(8);
+    reduced.internal.tickBirds(1000 / 30);
+    const rr = reduced.internal.featherGeo!.getAttribute('featherRoll') as THREE.BufferAttribute;
+    expect(Array.from({ length: 8 }, (_, i) => rr.getX(i)).every(v => v >= .5 && v <= 1)).toBe(true);
+    reduced.birds.dispose(reduced.ctx);
+  });
+
+  it('cuts eruption chaff as a tapered, cupped seed/leaf rather than a rectangular card', () => {
+    const eruption = new CoverEruption('high', () => 0, 'quail-fields');
+    const positions = eruption.chaffMesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+    expect(positions.count).toBe(7);
+    const xs = Array.from({ length: positions.count }, (_, i) => positions.getX(i));
+    const absY = Array.from({ length: positions.count }, (_, i) => Math.abs(positions.getY(i)));
+    const absZ = Array.from({ length: positions.count }, (_, i) => Math.abs(positions.getZ(i)));
+    // Full ~1 m length kept for the existing burst speeds and footprint.
+    expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(1, 5);
+    // Base and tip come to a point; the widest shoulders stay well under half-length.
+    expect(absY[0]).toBeLessThan(.005); expect(absY[3]).toBeLessThan(.005);
+    expect(Math.max(...absY)).toBeGreaterThan(.14); expect(Math.max(...absY)).toBeLessThan(.22);
+    // Cupped midrib gives changing light across the flutter instead of a flat card.
+    expect(Math.max(...absZ)).toBeGreaterThan(.03);
+    eruption.dispose();
   });
 });

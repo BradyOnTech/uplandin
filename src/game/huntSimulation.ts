@@ -36,7 +36,9 @@ import { HUNT_CHALLENGES, type HuntChallenge } from './huntChallenge';
 import { huntHabitatAffinity, huntingDoctrine } from './huntDoctrine';
 import { LandscapeModel, type GroundSample } from './landscape';
 import { getSpecies } from './species';
+import { recordHuntRise } from './fieldStory';
 import { PROPERTY_PX_TO_M } from './worldUnits';
+import { advanceWindFront, windFrontStrengthChangeDue } from './windFront';
 
 /** Shared field rules. Both renderers cross this seam. */
 export const HUNT_FLUSH_RADIUS = 22;
@@ -95,6 +97,8 @@ export interface HuntSimulationInput {
   hunterPos: Vec2;
   /** Where a dog presents a retrieved bird: just in front of the hunter. */
   deliveryPos?: Vec2;
+  /** Optional post-give pause (ms) before the dog casts off again. */
+  deliveryPauseMs?: number;
   hunterRunning?: boolean;
   recall?: boolean;
   whistleRange?: number;
@@ -159,6 +163,8 @@ export class HuntSimulation {
   private pointWalkInRevision = 0;
   /** Simulation clock, ms. */
   private clockMs = 0;
+  /** Reused only on the tick a passing front actually changes strength. */
+  private readonly frontHeldBirdIds = new Set<number>();
   /** Second pheasants that break a beat after the first (closeFlush.ts). */
   private readonly startles: { birdId: number; atMs: number }[] = [];
 
@@ -181,6 +187,15 @@ export class HuntSimulation {
     if (!leadDog) return events;
     this.pointWalkInRevision++;
     this.clockMs += Math.max(0, dtMs);
+    if (this.hunt.windFront && !this.hunt.fieldSessionEnded) {
+      if (windFrontStrengthChangeDue(this.hunt.windFront, dtMs)) {
+        this.frontHeldBirdIds.clear();
+        for (const dog of this.dogs) if (dog.pointedBirdId !== null) this.frontHeldBirdIds.add(dog.pointedBirdId);
+        advanceWindFront(this.hunt, dtMs, this.frontHeldBirdIds);
+      } else {
+        advanceWindFront(this.hunt, dtMs);
+      }
+    }
     // The input position is the hunter after this adapter's movement for the
     // tick. Keep this derived from the shared position seam so 2D tap-walk
     // and 3D camera locomotion get the same underfoot behavior without a new
@@ -245,6 +260,7 @@ export class HuntSimulation {
         // otherwise delivers anywhere within a metre of him.
         deliveryRange: spatialEncounter ? (input.deliveryPos ? .22 : 1) / PROPERTY_PX_TO_M : undefined,
         deliveryHoldMs: spatialEncounter ? 900 : undefined,
+        deliveryPauseMs: spatialEncounter ? input.deliveryPauseMs : undefined,
         deliveryPos: spatialEncounter ? input.deliveryPos : undefined,
         recallArriveRange: spatialEncounter ? 1.5 / PROPERTY_PX_TO_M : undefined,
         heelFollowRange: spatialEncounter ? 2 / PROPERTY_PX_TO_M : undefined,
@@ -547,6 +563,14 @@ export class HuntSimulation {
       slopeApproach: this.birdSlopeApproach(bird),
     };
     this.activeRises.set(event.birdId, event);
+    recordHuntRise(this.hunt, {
+      speciesId: bird.speciesId,
+      birdsUp: event.birdIds.length,
+      pointed: pointCredit,
+      pointingSlot: pointCredit ? pointingSlot : null,
+      pos: bird.pos,
+      cause,
+    });
     return event;
   }
 

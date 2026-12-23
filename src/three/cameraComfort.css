@@ -1,0 +1,159 @@
+/* Camera comfort: compact body sharing the existing audio slot, so
+   Pause/Settings keeps its established page grouping and the controls stay
+   reachable in falconry (whose mounted-shot section is hidden). Scoped
+   overrides style only .camera-comfort; no HUD or shared menu rules change. */
+.camera-comfort {
+  --cc-ink: #2f3a28;
+  --cc-muted: #62705a;
+  --cc-accent: #667351;
+  --cc-line: #a6947033;
+  --cc-track: #5d694d36;
+  --cc-thumb: #fbf8ef;
+  --cc-focus: #8a6d36;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  color: var(--cc-ink);
+}
+#field-settings #field-audio-mixer .camera-comfort {
+  margin: 6px 0 0;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fffdf566, #e9e2d124);
+  box-shadow: inset 0 0 0 1px var(--cc-line);
+}
+#field-settings .camera-comfort-heading,
+#field-settings #field-audio-mixer .camera-comfort-heading {
+  margin: 0; color: #7a673f;
+  font: 700 9.5px/1.15 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: .14em; text-transform: uppercase;
+}
+.camera-comfort-rows { display: grid; gap: 2px; min-width: 0; }
+.camera-comfort-grid { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, .82fr); align-items: center; gap: 8px; min-width: 0; }
+.camera-comfort-grid.single { grid-template-columns: minmax(0, 1fr); }
+.camera-comfort-field {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px;
+  min-height: 32px; margin: 0; padding: 0; border: 0; color: var(--cc-ink);
+  font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.camera-comfort-field > span { white-space: nowrap; }
+#field-settings #field-audio-mixer .camera-comfort-field {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 6px;
+  min-height: 32px; margin: 0; padding: 0; border: 0; color: var(--cc-ink);
+  font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.camera-comfort select, #field-settings #field-audio-mixer .camera-comfort select {
+  min-width: 0; width: 100%; min-height: 32px; padding: 4px 7px; border: 1px solid #9b906a45; border-radius: 5px;
+  background: #fbf8ef; color: #33412d; font: 12.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#field-settings #field-audio-mixer .camera-comfort .menu-select-trigger {
+  min-height: 32px; padding: 4px 7px; gap: 6px; border-radius: 5px; font-size: 12.5px;
+  box-shadow: inset 0 0 0 1px #9b906a40, 0 1px 2px #3a301a08;
+}
+#field-settings #field-audio-mixer .camera-comfort .menu-select-trigger:hover:not(:disabled) { background: #fffdf7; }
+#field-settings #field-audio-mixer .camera-comfort .menu-select-chevron { width: 6px; height: 6px; margin: 0 1px 3px 0; }
+.camera-comfort-slider {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) 32px; align-items: center; gap: 5px;
+  min-height: 32px; min-width: 0;
+}
+#field-settings #field-audio-mixer .camera-comfort-slider {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) 32px; align-items: center; gap: 5px;
+  min-height: 32px; min-width: 0;
+}
+.camera-comfort-slider label, #field-settings #field-audio-mixer .camera-comfort-slider label {
+  display: block; min-height: 0; margin: 0; padding: 0; border: 0; white-space: nowrap;
+  color: var(--cc-ink); font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.camera-comfort-value { color: var(--cc-muted); font: 650 11px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; text-align: right; font-variant-numeric: tabular-nums; }
+.camera-comfort input[type=range] {
+  -webkit-appearance: none; appearance: none; width: 100%; min-width: 0; height: 28px; margin: 0; padding: 0;
+  border: 0; border-radius: 6px; background: transparent; cursor: pointer; touch-action: pan-y;
+}
+.camera-comfort input[type=range]::-webkit-slider-runnable-track {
+  height: 4px; border-radius: 99px;
+  background: linear-gradient(90deg, var(--cc-accent) 0 var(--look-fill, 33.33%), var(--cc-track) var(--look-fill, 33.33%) 100%);
+}
+.camera-comfort input[type=range]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: 16px; height: 16px; margin-top: -6px;
+  border: 1px solid #46563a45; border-radius: 50%; background: var(--cc-thumb); box-shadow: 0 1px 3px #141c163d;
+}
+.camera-comfort input[type=range]::-moz-range-track { height: 4px; border-radius: 99px; background: var(--cc-track); }
+.camera-comfort input[type=range]::-moz-range-progress { height: 4px; border-radius: 99px; background: var(--cc-accent); }
+.camera-comfort input[type=range]::-moz-range-thumb {
+  width: 14px; height: 14px; border: 1px solid #46563a45; border-radius: 50%; background: var(--cc-thumb);
+  box-shadow: 0 1px 3px #141c163d;
+}
+.camera-comfort input[type=range]:focus-visible { outline: 2px solid var(--cc-focus); outline-offset: 2px; }
+.camera-comfort-help {
+  margin: 0; color: var(--cc-muted); text-wrap: pretty;
+  font: 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#field-settings #field-audio-mixer .camera-comfort-help {
+  margin: 0; color: var(--cc-muted); text-wrap: pretty;
+  font: 11px/1.3 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.camera-comfort-toggles { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 10px; min-height: 24px; }
+.camera-comfort-motion { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 8px; min-width: 0; }
+/* Quiet link-style reset; neutralizes the global field button chrome so the
+   row keeps its compact height at rest and when the reset is shown. */
+.camera-comfort .camera-comfort-device,
+#field-settings #field-audio-mixer .camera-comfort .camera-comfort-device {
+  display: inline-flex; align-items: center; min-height: 26px; margin: 0; padding: 2px 4px;
+  border: 0; border-radius: 4px; background: none; box-shadow: none; transform: none;
+  color: var(--cc-muted); cursor: pointer; white-space: nowrap;
+  font: 600 10.5px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 2px;
+  transition: none;
+}
+.camera-comfort .camera-comfort-device:hover,
+#field-settings #field-audio-mixer .camera-comfort .camera-comfort-device:hover { background: none; color: var(--cc-ink); }
+.camera-comfort .camera-comfort-device:active,
+#field-settings #field-audio-mixer .camera-comfort .camera-comfort-device:active { transform: none; }
+.camera-comfort .camera-comfort-device:focus-visible,
+#field-settings #field-audio-mixer .camera-comfort .camera-comfort-device:focus-visible { outline: 2px solid var(--cc-focus); outline-offset: 2px; }
+.camera-comfort .camera-comfort-device[hidden],
+#field-settings #field-audio-mixer .camera-comfort .camera-comfort-device[hidden] { display: none; }
+.camera-comfort-check {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 26px; margin: 0; padding: 0; border: 0;
+  color: var(--cc-ink); cursor: pointer; user-select: none;
+  font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+#field-settings #field-audio-mixer .camera-comfort-check {
+  display: inline-flex; align-items: center; gap: 6px; min-height: 26px; margin: 0; padding: 0; border: 0;
+  color: var(--cc-ink); cursor: pointer; user-select: none;
+  font: 650 12px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.camera-comfort-check input[type=checkbox], #field-settings #field-audio-mixer .camera-comfort-check input[type=checkbox] {
+  width: 16px; height: 16px; margin: 0; accent-color: #667351;
+}
+.camera-comfort-check input[type=checkbox]:focus-visible { outline: 2px solid var(--cc-focus); outline-offset: 2px; }
+@media (max-width: 380px) {
+  .camera-comfort-grid { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .camera-comfort-field, #field-settings #field-audio-mixer .camera-comfort-field { grid-template-columns: auto minmax(0, 1fr); }
+  .camera-comfort-toggles { justify-content: flex-start; gap: 0 12px; }
+}
+@media (max-height: 550px) and (min-width: 601px) {
+  #field-settings #field-audio-mixer .camera-comfort { margin-top: 4px; padding: 4px 7px; }
+  #field-settings #field-audio-mixer .camera-comfort-field,
+  #field-settings #field-audio-mixer .camera-comfort-slider { min-height: 34px; }
+  #field-settings #field-audio-mixer .camera-comfort-check { min-height: 30px; }
+  #field-settings #field-audio-mixer .camera-comfort .menu-select-trigger,
+  #field-settings #field-audio-mixer .camera-comfort select { min-height: 34px; }
+}
+/* Finger targets win over the short-landscape desktop compaction. */
+@media (pointer: coarse) {
+  .camera-comfort-field, #field-settings #field-audio-mixer .camera-comfort-field { min-height: 44px; }
+  .camera-comfort-check, #field-settings #field-audio-mixer .camera-comfort-check { min-height: 44px; }
+  .camera-comfort .camera-comfort-device, #field-settings #field-audio-mixer .camera-comfort .camera-comfort-device { min-height: 44px; padding: 6px 4px; }
+  .camera-comfort input[type=range] { height: 40px; }
+  .camera-comfort .menu-select-trigger, #field-settings #field-audio-mixer .camera-comfort .menu-select-trigger { min-height: 44px; }
+  .camera-comfort select, #field-settings #field-audio-mixer .camera-comfort select { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) .camera-comfort * { transition: none !important; }
+}
+:root[data-reduced-motion="reduce"] .camera-comfort * { transition: none !important; }
+@media (forced-colors: active) {
+  #field-settings #field-audio-mixer .camera-comfort { border: 1px solid CanvasText; }
+  .camera-comfort-check input[type=checkbox] { forced-color-adjust: auto; }
+}

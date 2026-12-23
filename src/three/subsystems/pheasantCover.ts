@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
+import { lightThroughLeaves } from '../foliageLight';
 import { PHEASANT_MATERIALS } from '../palette';
 import type { GroundSample, LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
@@ -315,6 +316,8 @@ export class PheasantCoverSystem implements Subsystem {
   private lastTime = 0;
   private windDirection = { value: new THREE.Vector2(1, 0) };
   private windStrength = { value: 1 };
+  /** Displayed wind angle; eased toward the live hunt front each update. */
+  private windAngle = 0;
   constructor(private readonly landscape: LandscapeModel) {}
 
   /** Approximate crown height above the local soil for released stems.
@@ -343,7 +346,10 @@ export class PheasantCoverSystem implements Subsystem {
     }) as EventListener, { signal: this.abort.signal });
     this.hunt = ctx.get<Hunt3DSystem>('hunt3d');
     const hunt = this.hunt.huntState();
-    this.windDirection.value.set(Math.cos(hunt.wind), Math.sin(hunt.wind));
+    // Seed from the launch wind; update() follows the live hunt state as a
+    // passing front turns or eases the field (never an init-time cache).
+    this.windAngle = hunt.wind;
+    this.windDirection.value.set(Math.cos(this.windAngle), Math.sin(this.windAngle));
     this.windStrength.value = hunt.windStrength === 'calm' ? .35 : hunt.windStrength === 'strong' ? 1.7 : 1;
     const geometries = { prairie: habitatGeometry('prairie', lite), cattail: habitatGeometry('cattail', lite), stubble: habitatGeometry('stubble', lite), litter: habitatGeometry('litter', lite) };
     const distant = { prairie: habitatGeometry('prairie', true, true), cattail: habitatGeometry('cattail', true, true) };
@@ -352,6 +358,7 @@ export class PheasantCoverSystem implements Subsystem {
     const material = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8d8061, emissiveIntensity: .085, vertexColors: true, side: THREE.DoubleSide });
     material.onBeforeCompile = shader => {
       writeOcclusionWeight(shader, OCCLUSION_WEIGHT.cover);
+      lightThroughLeaves(shader);
       shader.uniforms.uPheasantWind = this.wind;
       shader.uniforms.uCoverDisturbance = this.disturbances;
       shader.uniforms.uCoverHunter = this.hunterPosition;
@@ -603,6 +610,19 @@ export class PheasantCoverSystem implements Subsystem {
     const dt = Math.max(0, Math.min(.25, ctx.time - this.lastTime));
     this.lastTime = ctx.time;
     this.wind.value = ctx.time;
+    // Live hunt front: direction and strength are read every update so a
+    // passing front's gradual field change moves the same blades smoothly.
+    try {
+      const live = this.hunt.huntState(), k = dt > 0 ? 1 - Math.exp(-dt * 1.6) : 1;
+      if (Number.isFinite(live.wind)) {
+        const turn = Math.atan2(Math.sin(live.wind - this.windAngle), Math.cos(live.wind - this.windAngle));
+        this.windAngle += turn * k;
+        const cx = Math.cos(this.windAngle), cz = Math.sin(this.windAngle);
+        if (Math.abs(cx - this.windDirection.value.x) + Math.abs(cz - this.windDirection.value.y) > 1e-4) this.windDirection.value.set(cx, cz);
+      }
+      const strength = live.windStrength === 'calm' ? .35 : live.windStrength === 'strong' ? 1.7 : 1;
+      this.windStrength.value += (strength - this.windStrength.value) * k;
+    } catch { /* no live hunt on a bare review fixture: keep launch wind */ }
     this.hunterPosition.value.set(ctx.camera.position.x, ctx.camera.position.z);
     for (let slot = 0; slot < this.dogBodies.value.length; slot++) {
       const body = this.dogBodies.value[slot];

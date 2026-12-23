@@ -64,6 +64,9 @@ export interface LookSettings {
     /** Additive tints on the shadows and the highlights, display space. */
     shadowTint: Rgb;
     highlightTint: Rgb;
+    /** How far deep shade is opened before tone mapping (0 none, 1 doubles
+     * the very darkest); sunlit ground is untouched. */
+    fill?: number;
     /** Darkening at the frame corners, 0 to 1. */
     vignette: number;
   };
@@ -78,7 +81,7 @@ export const LOOKS: Record<LookId, LookSettings> = {
     grade: {
       whiteBalance: [1.02, 1, .97], saturation: 1.16, contrast: 1.12,
       slope: [1.02, 1.01, 1], offset: [-.008, -.008, -.006], power: [1, 1, 1],
-      shadowTint: [0, .004, .012], highlightTint: [.012, .006, -.004], vignette: .16,
+      shadowTint: [0, .004, .012], highlightTint: [.012, .006, -.004], fill: .9, vignette: .16,
     },
     byTime: {
       // A high sun already saturates the dry ground; keep it from going orange.

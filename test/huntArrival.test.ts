@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { HUNT_ARRIVAL_DURATION, sampleHuntArrival, type HuntArrivalSite } from '../src/three/huntArrival';
+import {
+  ARRIVAL_DRIFT_DEGREES, ARRIVAL_DRIFT_SECONDS, arrivalCameraPose, arrivalDayLine, arrivalDriftDeg,
+  arrivalKitLine, arrivalRegionLabel, HUNT_ARRIVAL_DURATION, sampleHuntArrival, type HuntArrivalSite,
+} from '../src/three/huntArrival';
 
 const site: HuntArrivalSite = {
   crateFloor: { x: 3, y: 1.3, z: 2 }, boxThreshold: { x: 3, y: 1.3, z: 2.9 },
@@ -67,5 +70,46 @@ describe('seekable dog release timeline', () => {
       expect(frame.crateDoor).toBeGreaterThanOrEqual(0); expect(frame.crateDoor).toBeLessThanOrEqual(1);
       expect(frame.tailgate).toBeGreaterThanOrEqual(0); expect(frame.tailgate).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe('arrival camera, drift and copy', () => {
+  const heightAt = (x: number, z: number) => .07 * x - .04 * z;
+
+  it('places a hunter-height camera beside the tailgate and shares it with the release', () => {
+    const pose = arrivalCameraPose(site, heightAt);
+    const sideX = -Math.sin(site.releaseHeading), sideZ = Math.cos(site.releaseHeading);
+    const x = site.landing.x + sideX * 3.2 + Math.cos(site.releaseHeading) * 2.5;
+    const z = site.landing.z + sideZ * 3.2 + Math.sin(site.releaseHeading) * 2.5;
+    expect(pose.x).toBeCloseTo(x, 10); expect(pose.z).toBeCloseTo(z, 10);
+    const target = { x: (site.crateFloor.x + site.landing.x) * .5, z: (site.crateFloor.z + site.landing.z) * .5, y: site.crateFloor.y + .15 };
+    const yaw = Math.atan2(-(target.x - x), -(target.z - z)) * 180 / Math.PI;
+    const pitch = Math.atan2(target.y - (heightAt(x, z) + 1.68), Math.hypot(target.x - x, target.z - z)) * 180 / Math.PI;
+    expect(pose.yawDeg).toBeCloseTo(yaw, 10); expect(pose.pitchDeg).toBeCloseTo(pitch, 10);
+    expect(arrivalCameraPose(site, heightAt, 1.5).yawDeg).toBeCloseTo(yaw + 1.5, 10);
+  });
+
+  it('eases a drift of at most 1.5 degrees over 12 seconds and stays finite', () => {
+    expect(arrivalDriftDeg(-1)).toBe(0); expect(arrivalDriftDeg(NaN)).toBe(0); expect(arrivalDriftDeg(0)).toBe(0);
+    expect(arrivalDriftDeg(ARRIVAL_DRIFT_SECONDS)).toBeCloseTo(ARRIVAL_DRIFT_DEGREES, 10);
+    expect(arrivalDriftDeg(ARRIVAL_DRIFT_SECONDS * 3)).toBeCloseTo(ARRIVAL_DRIFT_DEGREES, 10);
+    let last = 0;
+    for (let time = 0; time <= ARRIVAL_DRIFT_SECONDS; time += .25) {
+      const value = arrivalDriftDeg(time);
+      expect(value).toBeGreaterThanOrEqual(last); expect(value).toBeLessThanOrEqual(ARRIVAL_DRIFT_DEGREES + 1e-9);
+      last = value;
+    }
+    expect(arrivalDriftDeg(ARRIVAL_DRIFT_SECONDS / 2)).toBeCloseTo(ARRIVAL_DRIFT_DEGREES / 2, 10);
+  });
+
+  it('formats region, day and kit lines from existing state without inventing data', () => {
+    expect(arrivalRegionLabel('SOUTHERN PLAINS')).toBe('Southern Plains');
+    expect(arrivalRegionLabel('ALDER BOTTOMS')).toBe('Alder Bottoms');
+    expect(arrivalDayLine({ entry: 'South Gate', timeOfDay: 'morning', condition: 'mild', windStrength: 'breezy' }))
+      .toBe('South Gate · Morning · Mild · Breezy wind');
+    expect(arrivalDayLine({ entry: 'West Track', timeOfDay: 'lastlight', condition: 'snow', windStrength: 'calm' }))
+      .toBe('West Track · Last light · Snow · Calm wind');
+    expect(arrivalKitLine('German Shorthaired Pointer', 'Remington 870 pump')).toBe('German Shorthaired Pointer · Remington 870 pump');
+    expect(arrivalKitLine('  ', '')).toBe('');
   });
 });

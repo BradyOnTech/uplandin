@@ -1,0 +1,1052 @@
+/* Field-journal menus: pause, arrival and the hunt report.
+   Scoped to #field-overlay and #hunt-summary; loaded after fitPager.css so
+   paging controls read as part of the same paper as the field notes. */
+#field-overlay, #hunt-summary {
+  --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+}
+
+/* ---------- Shared journal details ---------- */
+#field-overlay .field-card {
+  border-radius: 6px 20px 20px 6px;
+  background-color: #f3eddf;
+  box-shadow: 0 3px 10px #0000002e, 0 26px 90px #00000059, inset 5px 0 #b7a787;
+}
+#field-overlay .field-menu-heading {
+  background: radial-gradient(ellipse at 92% 0%, #c9a76a26, transparent 48%), linear-gradient(115deg, #2f3d31, #26352b);
+}
+#field-overlay .field-menu-heading > .eyebrow { color: #d5bd8b; letter-spacing: .17em; }
+#field-overlay #field-title { letter-spacing: -.036em; }
+#field-overlay #field-description { color: #d0d4c3; font-size: 14.5px; line-height: 1.55; max-width: 640px; }
+#field-overlay #field-species { color: #d6bf8e; letter-spacing: .11em; }
+#field-overlay #field-method { color: #bfcbb5; letter-spacing: .07em; }
+
+/* Paging controls: quiet paper-and-ink page turns, never a generic bar. */
+.field-menu-pager:not([hidden]) {
+  display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 6px 32px; background: #ece4d3; box-shadow: 0 -1px #aa987035;
+  --fit-line: #b3a58266; --fit-ink: #4e5b43; --fit-hover: #8a6a3b12;
+  --fit-accent: #806237; --fit-accent-ink: #6d4f28; --fit-dot: #b3a58266;
+}
+.field-menu-pager .fit-nav,
+.hunt-summary-pager .fit-nav { width: 100%; gap: 10px; }
+#field-overlay .field-menu-pager .fit-nav-button,
+#hunt-summary .hunt-summary-pager .fit-nav-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 40px; padding: 6px 14px; border: 1px solid #b3a58270; border-radius: 999px;
+  background: #fbf7ed; color: #4e5b43; box-shadow: 0 1px 2px #3a301a0a;
+  font: 650 12px/1 var(--sans); letter-spacing: .01em;
+}
+#field-overlay .field-menu-pager .fit-nav-button:hover:not(:disabled),
+#hunt-summary .hunt-summary-pager .fit-nav-button:hover:not(:disabled) { background: #fffdf7; color: #34422e; }
+#field-overlay .field-menu-pager .fit-nav-button:disabled,
+#hunt-summary .hunt-summary-pager .fit-nav-button:disabled { opacity: .36; }
+#field-overlay .field-menu-pager .fit-next:not(:disabled),
+#hunt-summary .hunt-summary-pager .fit-next:not(:disabled) {
+  border-color: #b79a6a; background: #f8f0e0; color: #6d4f28;
+}
+#field-overlay .field-menu-pager .fit-dot,
+#hunt-summary .hunt-summary-pager .fit-dot {
+  width: 6px; height: 6px; border-radius: 99px; background: #b8ac9366;
+}
+#field-overlay .field-menu-pager .fit-dot[aria-selected="true"],
+#hunt-summary .hunt-summary-pager .fit-dot[aria-selected="true"] { width: 20px; background: #8a6a3b; }
+
+/* ---------- Pause / arrival: your hunt ---------- */
+#field-overlay #field-panel-hunt {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center;
+  gap: 0; overflow: hidden;
+}
+#field-overlay #field-panel-hunt.fit-tight { overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #b3a486 transparent; }
+.field-hunt-primary {
+  display: grid; grid-template-columns: minmax(0, .93fr) minmax(0, 1.07fr);
+  grid-template-areas: "dog shotgun" "session challenge";
+  gap: 16px clamp(22px, 3vw, 38px); align-items: stretch; min-width: 0;
+}
+.field-hunt-primary > #field-dog { grid-area: dog; }
+.field-hunt-primary > #shotgun-options { grid-area: shotgun; }
+.field-hunt-primary > #challenge-options { grid-area: challenge; }
+.field-hunt-primary > .field-session-strip { grid-area: session; }
+@media (min-width: 601px) {
+  .field-hunt-primary:not(:has(#field-dog:not([hidden]))):has(#shotgun-options:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "shotgun challenge" "session session";
+  }
+  .field-hunt-primary:not(:has(#shotgun-options:not([hidden]))):has(#field-dog:not([hidden])) {
+    grid-template-areas: "dog challenge" "session session";
+  }
+  .field-hunt-primary:not(:has(#shotgun-options:not([hidden]))):not(:has(#field-dog:not([hidden]))) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "challenge" "session";
+  }
+}
+
+/* The chosen dog reads as the journal's lead portrait, not a settings tile. */
+.field-hunt-primary #field-dog {
+  grid-column: auto; grid-template-columns: minmax(84px, 106px) minmax(0, 1fr);
+  grid-template-areas: "portrait copy" "portrait change";
+  grid-template-rows: auto auto; align-content: center; align-items: center;
+  gap: 4px 16px; margin: 0; padding: 10px 14px 10px 10px;
+  border-left: 3px solid #b69a63; border-radius: 3px 14px 14px 3px;
+  background: linear-gradient(135deg, #ece4d3, #e4dac5);
+  box-shadow: inset 0 0 0 1px #a1906c30, 0 1px 2px #3a301a0d;
+}
+.field-hunt-primary .field-dog-portrait {
+  grid-area: portrait; width: 100%; height: 96px; border-radius: 3px 10px 10px 3px;
+  overflow: hidden; background: radial-gradient(ellipse at 50% 78%, #9da580, #56694f 70%, #3a4d3d);
+  box-shadow: inset 0 0 0 1px #ffffff26;
+}
+.field-hunt-primary .field-dog-portrait img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.field-hunt-primary .field-dog-copy { grid-area: copy; align-self: center; min-width: 0; }
+.field-hunt-primary #field-dog .field-section-kicker { margin: 0 0 4px; color: #8b6b3c; font-size: 10px; letter-spacing: .15em; }
+.field-hunt-primary #field-dog-name { margin: 0; color: #33412d; font: 400 clamp(23px, 2.5vw, 31px)/1.06 var(--menu-serif); letter-spacing: -.028em; overflow-wrap: anywhere; }
+.field-hunt-primary #field-dog-detail { margin: 5px 0 0; color: #59654e; font-size: 12.5px; line-height: 1.45; text-wrap: pretty; }
+.field-hunt-primary #field-dog-change {
+  grid-area: change; justify-self: start; align-self: start; min-height: 32px;
+  margin-top: 2px; padding: 5px 10px; border-radius: 5px;
+  color: #6d5129; background: #fbf6ea70; box-shadow: inset 0 0 0 1px #a8815640;
+  font-size: 12px; gap: 6px;
+}
+.field-hunt-primary #field-dog-change:hover { background: #fbf6eacc; }
+
+/* Equipment and encounter read as labeled journal entries. */
+.field-hunt-primary #shotgun-options,
+.field-hunt-primary #challenge-options { margin: 0; padding: 0; min-width: 0; }
+.field-hunt-primary #shotgun-options > .field-section-kicker,
+.field-hunt-primary #challenge-options > .field-section-kicker {
+  margin: 0 0 5px; color: #896a3b; font-size: 10px; letter-spacing: .15em;
+}
+.field-hunt-primary #shotgun-label,
+.field-hunt-primary #challenge-options > label {
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; margin: 0;
+  color: #35422f; font: 400 clamp(20px, 2.1vw, 25px)/1.12 var(--menu-serif); letter-spacing: -.026em;
+}
+.field-hunt-primary #shotgun-label { margin-bottom: 6px; }
+.field-hunt-primary #shotgun-setting,
+.field-hunt-primary #challenge-setting {
+  width: 100%; min-width: 0; min-height: 46px; padding: 9px 11px;
+  border: 1px solid #9b906a4a; border-radius: 6px; background: #fbf7ed; color: #33412d;
+  font: 15px/1.2 var(--sans);
+}
+.field-hunt-primary #shotgun-setting:disabled { opacity: .62; }
+.field-hunt-primary #shotgun-equipped { margin: 7px 0 0; color: #5d6850; font-size: 12.5px; line-height: 1.42; }
+.field-hunt-primary #shotgun-rack {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  min-height: 36px; margin: 6px 0 0; padding: 5px 0; color: #7d5d30;
+  box-shadow: 0 1px #a48c5e33; font-size: 12.5px; text-decoration: none;
+}
+.field-hunt-primary #shotgun-rack:hover { color: #5e4420; }
+.field-hunt-primary #shotgun-status { margin: 5px 0 0; color: #5f6b52; font-size: 12px; line-height: 1.45; }
+.field-hunt-primary #challenge-help { max-width: 46ch; margin: 8px 0 0; color: #5d674f; font-size: 12.5px; line-height: 1.5; }
+
+/* Field journal and End hunt stay in the first page of the spread. */
+.field-hunt-primary > .field-session-strip {
+  grid-column: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  margin: 0; padding: 9px 0 0; border-bottom: 0; border-top: 1px solid #a6947033; min-width: 0;
+}
+.field-hunt-primary #field-journal-open {
+  display: grid; gap: 2px; width: auto; min-width: 0; min-height: 42px; margin: 0; padding: 2px 0; text-align: left;
+  color: #3d4934; background: none; box-shadow: none;
+}
+.field-hunt-primary #field-journal-open .session-action-title {
+  display: flex; align-items: center; gap: 8px; margin: 0; color: #3d4934;
+  font: 400 19px/1.15 var(--menu-serif); letter-spacing: -.015em;
+}
+.field-hunt-primary #field-journal-open .session-action-title i { color: #977240; font-size: 13px; }
+.field-hunt-primary #field-journal-open > span:last-child { display: block; margin: 0; color: #69735d; font-size: 11.5px; line-height: 1.35; }
+.field-hunt-primary #field-journal-open:hover { color: #26341e; background: none; }
+.field-hunt-primary #mobile-hunt-actions #end-hunt {
+  position: static; width: auto; min-width: 96px; min-height: 40px; margin: 0; padding: 9px 14px;
+  border-radius: 5px; color: #7b5234; background: #a972480b; box-shadow: inset 0 0 0 1px #a8815636;
+  font-size: 12px; font-weight: 650;
+}
+.field-hunt-primary #mobile-hunt-actions #end-hunt:hover { background: #a9724817; }
+
+/* ---------- Settings ---------- */
+/* Settings: each top-level section is one dense leaf, never a clipped
+   half-page. The world and sight picture share one leaf; Volume and Camera
+   comfort share another so both new controls stay visible together. */
+#field-settings {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start;
+  gap: 12px; height: 100%; padding: 0; overflow: hidden;
+}
+#field-settings > .assists-panel,
+#field-settings > :not(.assists-panel) { grid-column: 1; grid-row: auto; min-width: 0; }
+#field-settings > #field-world-sight {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr);
+  gap: 0 clamp(18px, 2.7vw, 34px); align-items: start; min-width: 0;
+}
+#field-world-sight > #field-options { display: contents; }
+#field-world-sight .field-settings-group { gap: 0; min-width: 0; }
+#field-world-sight > #field-options > .field-settings-group + .field-settings-group,
+#field-world-sight > #shot-view-options { padding-left: clamp(16px, 2.1vw, 28px); border-left: 1px solid #a6947033; }
+#field-world-sight > #shot-view-options { margin: 0; padding-top: 0; min-width: 0; }
+#field-settings #field-world-sight .field-section-kicker {
+  margin: 0 0 4px; color: #896a3b; font-size: 10px; line-height: 1.3; letter-spacing: .13em;
+}
+#field-settings #field-world-sight h3 {
+  margin: 0 0 7px; color: #3c4532; font: 400 clamp(19px, 1.8vw, 22px)/1.12 var(--menu-serif); letter-spacing: -.02em;
+}
+#field-settings #field-world-sight label,
+#field-settings #field-world-sight #shot-view-options label {
+  display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.45fr); align-items: center;
+  gap: 10px; min-height: 42px; padding: 4px 0; border-bottom: 1px solid #a6947026;
+  font-size: 13px; font-weight: 600; color: #2f3a28;
+}
+#field-settings #field-world-sight :is(select, .menu-select-trigger) {
+  min-height: 38px; padding: 5px 9px; gap: 6px; font-size: 13px;
+}
+#shot-view-help { margin: 6px 0 0; color: #5d6850; font-size: 11.5px; line-height: 1.4; }
+
+#field-settings > .assists-panel { gap: 6px 0; }
+#field-settings > .assists-panel > .sh-locked-note { grid-column: 1; margin: 4px 0 0; }
+#field-settings .assist-row { padding: 4px 0; }
+@media (min-width: 701px) {
+  #field-settings > .assists-panel {
+    display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
+    grid-template-rows: auto auto auto 1fr; column-gap: clamp(22px, 3vw, 36px); align-items: start;
+  }
+  #field-settings > .assists-panel > :not(.assist-rows) { grid-column: 1; }
+  #field-settings > .assists-panel > .assist-rows { grid-column: 2; grid-row: 1 / span 4; }
+}
+
+/* Volume and Camera comfort share one paper leaf, side by side. */
+#field-settings #field-audio-mixer {
+  display: grid; grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr);
+  gap: clamp(12px, 1.8vw, 20px); align-items: start; min-width: 0; margin: 0;
+}
+#field-settings #field-audio-mixer > .audio-mixer { min-width: 0; height: auto; }
+#field-settings #field-audio-mixer .audio-mixer h3 { margin: 0; font-size: 19px; line-height: 1.1; }
+#field-settings #field-audio-mixer > .camera-comfort {
+  min-width: 0; min-height: 0; margin: 0; padding: 10px 12px 9px; align-content: start;
+  border-radius: 10px; background: linear-gradient(180deg, #fffdf566, #e9e2d124);
+  box-shadow: inset 0 0 0 1px #a6947033;
+}
+@media (min-width: 601px) {
+  #field-settings #field-audio-mixer .camera-comfort-grid { grid-template-columns: minmax(0, .98fr) minmax(0, 1.02fr); }
+}
+#field-settings > .touch-sensitivity {
+  margin: 0; padding: 0; border: 0; border-radius: 0; background: none;
+}
+#field-settings > .touch-sensitivity > h3 {
+  margin: 0 0 8px; color: #3c4532; font: 400 22px/1.12 var(--menu-serif); letter-spacing: -.02em;
+}
+#field-settings.fit-tight { overflow-y: auto; overscroll-behavior: contain; padding-right: 4px; scrollbar-width: thin; scrollbar-color: #b3a486 transparent; }
+
+@media (max-width: 740px) {
+  #field-settings > #field-world-sight { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px 18px; }
+  #field-world-sight > #shot-view-options {
+    grid-column: 1 / -1; padding: 12px 0 0; border: 0; border-top: 1px solid #a6947033;
+  }
+  #field-settings #field-audio-mixer { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  #field-settings > #field-world-sight { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  #field-world-sight > #field-options > .field-settings-group + .field-settings-group {
+    padding: 12px 0 0; border: 0; border-top: 1px solid #a6947033;
+  }
+  #field-settings #field-world-sight label,
+  #field-settings #field-world-sight #shot-view-options label { min-height: 44px; font-size: 13px; }
+  #field-settings #field-world-sight :is(select, .menu-select-trigger) { min-height: 42px; font-size: 14px; }
+  #field-settings #field-audio-mixer .camera-comfort-grid { grid-template-columns: minmax(0, 1fr); }
+  #field-settings #field-audio-mixer .camera-comfort-help { font-size: 10.5px; line-height: 1.35; }
+  #field-settings .assists-panel .assist-switch { justify-self: start; }
+  #field-settings > .assists-panel > .sh-locked-note { display: none; }
+  #field-settings > .touch-sensitivity { padding-top: 0; }
+  #field-settings .touch-sensitivity label { align-items: center; gap: 10px; margin: 2px 0 0; font-size: 13px; }
+  #field-settings .touch-sensitivity label:not(:has(select)) { display: flex; justify-content: space-between; align-items: baseline; }
+  #field-settings .touch-sensitivity label:has(select) {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px;
+  }
+  #field-settings .touch-sensitivity input[type=range] { min-height: 44px; margin: 3px 0 9px; }
+  #field-settings .touch-sensitivity .shotgun-sensitivity label:has(select) { margin-top: 4px; }
+  #field-settings .touch-sensitivity .menu-select-trigger,
+  #field-settings .touch-sensitivity select { min-height: 44px; font-size: 14px; }
+  #field-settings #shot-assistance-help { margin: 4px 0 0; font-size: 11px; line-height: 1.35; }
+}
+
+/* ---------- Field guide: controller reference, not a wall of prose ---------- */
+#field-guide .field-section-heading { margin-bottom: 12px; font-size: 24px; }
+.field-guide-baseline {
+  margin: 0 0 7px; padding: 4px 9px; border-left: 2px solid #a5834a; border-radius: 0 5px 5px 0;
+  background: #d1c5a640; color: #4e5b42; font: 500 11.5px/1.38 var(--sans); text-wrap: pretty;
+}
+.field-guide-baseline strong { color: #3d4932; font-weight: 750; }
+#field-guide-preferences { margin: 0; }
+#field-instructions { min-height: 0; }
+#field-instructions.fit-tight {
+  overflow-y: auto; overscroll-behavior: contain; padding-right: 5px;
+  scrollbar-width: thin; scrollbar-color: #b3a486 transparent;
+}
+#field-instructions:focus-visible { outline: 2px solid #a18147; outline-offset: 3px; border-radius: 5px; }
+#field-instructions .field-help-card {
+  display: grid; gap: 7px; padding: 12px 14px 11px;
+  border-left: 3px solid #b69a63; border-radius: 3px 12px 12px 3px;
+  background: linear-gradient(120deg, #ece4d3, #e7decc);
+  box-shadow: inset 0 0 0 1px #a1906c26;
+}
+#field-instructions .field-help-card.desktop-instructions { display: grid; }
+#field-instructions .field-help-card:focus-visible { outline: 2px solid #a18147; outline-offset: 3px; }
+#field-instructions .field-help-card.touch-instructions { display: none; }
+body.touch-controls-active #field-instructions .field-help-card.desktop-instructions { display: none; }
+body.touch-controls-active #field-instructions .field-help-card.touch-instructions { display: grid; }
+.field-help-kicker { margin: 0; color: #896a3b; font: 700 9.5px/1.2 var(--sans); letter-spacing: .15em; text-transform: uppercase; }
+#field-instructions .field-help-card h4 { margin: 0; color: #35422f; font: 400 20px/1.12 var(--menu-serif); letter-spacing: -.02em; }
+.field-help-keys { display: grid; gap: 5px; margin: 0; }
+.field-help-keys > div {
+  display: grid; grid-template-columns: minmax(78px, auto) minmax(0, 1fr); gap: 5px 12px; align-items: baseline;
+  padding-top: 5px; border-top: 1px solid #a6947026;
+}
+.field-help-keys > div:first-child { padding-top: 0; border-top: 0; }
+.field-help-keys dt { display: flex; align-items: center; flex-wrap: wrap; gap: 3px 4px; min-width: 0; color: #48553d; }
+.field-help-keys dd { margin: 0; color: #59654e; font-size: 12.5px; line-height: 1.42; text-wrap: pretty; }
+#field-instructions .field-help-keys kbd {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; min-height: 22px;
+  padding: 2px 6px; border: 1px solid #a99d7e70; border-radius: 4px; background: #fbf7ed;
+  color: #455339; font: 650 10.5px/1 var(--sans); letter-spacing: .02em; box-shadow: 0 1px 0 #a99d7e33;
+}
+.help-mouse { display: inline-flex; align-items: center; color: #48553d; font: 650 11px/1.3 var(--sans); white-space: nowrap; }
+.help-or { margin: 0 1px; color: #8a7c63; font: 500 9px/1 var(--sans); letter-spacing: .08em; text-transform: uppercase; }
+.field-help-small { margin: 1px 0 0; color: #6b765d; font-size: 11.5px; line-height: 1.42; text-wrap: pretty; }
+.field-help-small kbd {
+  display: inline-block; min-height: 18px; padding: 1px 5px; border: 1px solid #a99d7e66;
+  border-radius: 3px; background: #fbf7ed; font: 650 9.5px/1.4 var(--sans);
+}
+#field-instructions .field-help-note {
+  margin: 0; padding: 9px 12px; border-left: 2px solid #b49a63; border-radius: 0 6px 6px 0;
+  background: #d1c5a62e; color: #5d684f; font-size: 12px; line-height: 1.52; text-wrap: pretty;
+}
+#field-instructions .field-tip {
+  margin: 0; padding: 9px 12px; border-left: 2px solid #b49a63; border-radius: 0 6px 6px 0;
+  background: #8a6a3b12; color: #735427; font-size: 12px; line-height: 1.48; opacity: 1;
+}
+#field-instructions .field-help-card + .field-help-card,
+#field-instructions .field-help-card + .field-help-note,
+#field-instructions .field-help-card + .field-tip,
+#field-instructions .field-help-note + .field-help-note,
+#field-instructions .field-help-note + .field-tip,
+#field-instructions .field-tip + .field-tip { margin-top: 9px; }
+#field-instructions > .desktop-instructions:not(.field-help-card),
+#field-instructions > .touch-instructions:not(.field-help-card) { margin: 0 0 10px; line-height: 1.55; }
+#field-instructions > p:not([class]) { margin: 0 0 10px; line-height: 1.55; }
+#field-guide-preferences { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 12px; padding: 8px 0 0; }
+#field-guide-preferences label { flex: 1 1 auto; min-height: 38px; font-size: 12px; }
+#field-guide-repeat { flex: none; min-height: 36px; padding: 7px 12px; border-radius: 5px; background: #e9e1d0; color: #4e5b43; box-shadow: inset 0 0 0 1px #a6947029; font-size: 12px; }
+#field-guide-repeat:hover { background: #f5efe1; color: #34422e; }
+#field-guide-status { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.4; }
+#field-guide-status:empty { display: none; }
+.field-menu-utilities .field-section-heading { margin-bottom: 10px; font-size: 22px; }
+
+/* Desktop Field guide: three reference cards share one spread; notes, habitat
+   tip, tips controls and install/help stay available as secondary matter. */
+@media (min-width: 1001px) and (min-height: 651px) {
+  #field-panel-guide {
+    grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto;
+    gap: 5px; align-items: stretch;
+  }
+  #field-guide { min-height: 0; }
+  #field-guide > .field-section-kicker { margin: 0 0 1px; font-size: 9px; line-height: 1.2; letter-spacing: .15em; }
+  #field-guide > .field-section-heading { margin: 0 0 4px; font-size: 21px; line-height: 1.08; }
+  .field-guide-baseline { margin-bottom: 5px; padding: 3px 8px; font-size: 11px; line-height: 1.34; }
+  #field-guide-preferences { flex-wrap: nowrap; gap: 2px 10px; padding: 4px 0 0; }
+  #field-guide-preferences label { flex: 0 0 auto; min-height: 32px; font-size: 11.5px; gap: 7px; }
+  #field-guide-enabled { width: 18px; height: 18px; }
+  #field-guide-repeat { flex: none; min-height: 32px; padding: 5px 10px; font-size: 11.5px; }
+  #field-guide-status { flex: 0 1 auto; margin: 0; font-size: 11px; line-height: 1.3; }
+
+  #field-instructions {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-flow: row;
+    gap: 8px 10px; align-content: start; align-items: stretch;
+  }
+  #field-instructions > * { min-width: 0; }
+  #field-instructions > .field-help-card,
+  #field-instructions > .field-help-note,
+  #field-instructions > .field-tip { margin: 0; }
+  #field-instructions > .field-help-card + :is(.field-help-card, .field-help-note, .field-tip),
+  #field-instructions > .field-help-note + :is(.field-help-note, .field-tip),
+  #field-instructions > .field-tip + .field-tip { margin-top: 0; }
+  #field-instructions > .desktop-instructions:not(.field-help-card),
+  #field-instructions > .touch-instructions:not(.field-help-card),
+  #field-instructions > p:not(.field-help-note):not(.field-tip) { grid-column: 1 / -1; margin: 0; }
+  #field-instructions .field-help-card { gap: 4px; padding: 9px 11px 8px; align-content: start; border-radius: 3px 10px 10px 3px; }
+  #field-instructions .field-help-card h4 { margin: 0; font-size: 18px; line-height: 1.1; }
+  #field-instructions .field-help-kicker { margin: 0; font-size: 9px; line-height: 1.2; }
+  #field-instructions .field-help-keys { gap: 2px; }
+  #field-instructions .field-help-keys > div {
+    grid-template-columns: minmax(68px, auto) minmax(0, 1fr); gap: 2px 9px; padding-top: 3px;
+  }
+  #field-instructions .field-help-keys dt { line-height: 1.2; }
+  #field-instructions .field-help-keys dd { font-size: 11.5px; line-height: 1.34; }
+  #field-instructions .field-help-keys kbd { min-width: 20px; min-height: 20px; padding: 1px 4px; font-size: 9.5px; }
+  #field-instructions .help-mouse { font-size: 10.5px; }
+  #field-instructions .help-or { font-size: 8.5px; }
+  #field-instructions .field-help-small { margin: 0; font-size: 10.5px; line-height: 1.32; }
+  #field-instructions .field-help-small kbd { min-height: 17px; font-size: 9px; }
+  #field-instructions > .field-help-note,
+  #field-instructions > .field-tip { padding: 7px 10px; font-size: 11px; line-height: 1.4; align-self: start; }
+
+  #field-panel-guide > .field-menu-utilities {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start;
+    gap: 2px 14px; padding-top: 5px; border-top: 1px solid #a6947033; min-width: 0;
+  }
+  #field-panel-guide > .field-menu-utilities > .field-section-kicker { display: none; }
+  #field-panel-guide > .field-menu-utilities > .field-section-heading {
+    margin: 0; font-size: 16px; line-height: 1.15; white-space: nowrap;
+  }
+  #field-panel-guide #offline-status { margin: 0; font-size: 11px; line-height: 1.3; color: #657054; }
+  #field-panel-guide #install-help { margin: 0 0 0 auto; font-size: 11px; line-height: 1.35; }
+  #field-panel-guide #install-help summary { min-height: 30px; padding: 3px 0; font-size: 11.5px; color: #566145; box-shadow: none; }
+  #field-panel-guide #install-help summary::after { font-size: 15px; margin-left: 8px; }
+  #field-panel-guide #install-help[open] { flex-basis: 100%; margin-left: 0; padding-top: 2px; border-top: 1px solid #a6947033; }
+  #field-panel-guide #install-help[open] summary { min-height: 26px; }
+  #field-panel-guide #install-help p { margin: 4px 0 0; font-size: 11px; line-height: 1.4; }
+  #field-panel-guide > .field-menu-utilities > #app-update-panel,
+  #field-panel-guide > .field-menu-utilities > #performance-tools { flex-basis: 100%; margin: 0; }
+}
+
+/* ---------- Hunt report ---------- */
+#hunt-summary {
+  width: min(1000px, calc(100vw - 32px));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  border-radius: 6px 20px 20px 6px; background: #f3eddf; overflow: hidden;
+  box-shadow: 0 3px 10px #0000002e, 0 26px 90px #00000066, inset 5px 0 #b7a787;
+}
+.hunt-summary-heading {
+  flex: none; gap: 20px; align-items: center; padding: 17px 28px 16px;
+  background: radial-gradient(ellipse at 92% 0%, #c9a76a26, transparent 48%), linear-gradient(115deg, #2f3d31, #26352b);
+}
+.report-eyebrow { margin: 0 0 5px; color: #ceb685; font: 650 10.5px/1.3 var(--sans); letter-spacing: .18em; }
+#hunt-summary h2 { margin: 0; color: #f3ecda; font: 400 clamp(28px, 3vw, 36px)/1.05 var(--menu-serif); letter-spacing: -.032em; }
+#summary-journal-open {
+  display: inline-flex; align-items: center; gap: 14px; min-height: 42px; padding: 8px 12px;
+  border: 1px solid #d7d2bc26; border-radius: 5px; background: #ffffff08; color: #d9d9c3; font-size: 12.5px;
+}
+#summary-journal-open span { color: #dcc18d; font-size: 14px; }
+#summary-journal-open:hover { background: #ffffff12; color: #f4eedf; }
+#hunt-summary-content {
+  flex: 0 1 auto; min-height: 0; padding: 20px 28px 21px; overflow: hidden;
+  background: linear-gradient(90deg, #dacdb330, transparent 26px), #f3eddf;
+}
+#hunt-summary-copy { flex: 0 1 auto; min-height: 0; overflow: hidden; color: #4c5943; font-size: 13px; line-height: 1.5; }
+#hunt-summary-copy.fit-tight { overflow-y: auto; overscroll-behavior: contain; padding-right: 5px; scrollbar-width: thin; scrollbar-color: #b3a486 transparent; }
+
+/* One spread: print, place, count and margin note beside the numbers, story and dog. */
+.field-notes-core {
+  display: grid; grid-template-columns: minmax(260px, .82fr) minmax(0, 1.18fr);
+  column-gap: clamp(24px, 3.3vw, 40px); align-items: start;
+}
+.field-notes-ledger { min-width: 0; display: flex; flex-direction: column; align-items: stretch; gap: 9px; }
+.field-notes-ledger .field-notes-hero { display: flex; flex-direction: column; align-items: stretch; gap: 9px; margin: 0; }
+.field-notes-ledger .field-notes-hero-text { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; min-width: 0; }
+.field-notes-ledger .field-notes-hero-text .field-notes-bag { padding-bottom: 0; }
+.field-notes-ledger .field-notes-location {
+  margin: 0; color: #806237; font: 700 10.5px/1.4 var(--sans); letter-spacing: .14em; text-transform: uppercase; text-wrap: pretty;
+}
+.field-notes-ledger .field-notes-bag { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin: 0; padding: 0; }
+.field-notes-ledger .field-notes-bag strong {
+  color: #34422e; font: 400 clamp(58px, 6.1vw, 76px)/.84 var(--menu-serif); letter-spacing: -.06em;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.field-notes-ledger .field-notes-bag span { color: #667158; font: 650 12px/1.3 var(--sans); letter-spacing: .02em; }
+.field-notes-ledger .field-notes-note { margin: 0; max-width: 34ch; color: #6a5a3e; font: italic 400 13.5px/1.45 var(--menu-serif); text-wrap: pretty; }
+
+.field-notes-ledger .tailgate-photo { display: flex; flex-direction: column; gap: 6px; width: 100%; margin: 0; }
+.field-notes-ledger .tailgate-print {
+  display: block; width: 100%; margin: 0; padding: 5px 5px 6px; border: 0; border-radius: 2px;
+  background: #fffdf7; cursor: zoom-in; transform: rotate(-.9deg);
+  box-shadow: 0 1px 2px #2b241420, 0 10px 24px #2b241424;
+}
+.field-notes-ledger .tailgate-print:hover { transform: rotate(-.3deg) translateY(-1px); }
+.field-notes-ledger .tailgate-print img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 1px; }
+.field-notes-ledger .tailgate-print:focus-visible { outline: 2px solid #8a6d36; outline-offset: 4px; }
+.field-notes-ledger .tailgate-photo figcaption { color: #806237; font: italic 400 12.5px/1.35 var(--menu-serif); }
+.field-notes-ledger .tailgate-save { color: #5c4a2b; font: 650 11.5px/1.3 var(--sans); text-decoration: underline; text-decoration-color: #a78b5866; text-underline-offset: 2px; }
+.field-notes-ledger .tailgate-save:hover { color: #3d321e; }
+
+.field-notes-reading { min-width: 0; display: flex; flex-direction: column; gap: 13px; }
+.field-notes-reading > * { margin: 0; min-width: 0; }
+.field-notes-reading .field-notes-stats {
+  display: flex; flex-wrap: wrap; gap: 0; margin: 0; padding: 0 0 11px;
+  border: 0; border-bottom: 1px solid #aa99753d; box-shadow: none;
+}
+.field-notes-reading .field-notes-stats > div {
+  flex: 1 1 auto; min-width: 68px; padding: 0 12px; border-left: 1px solid #aa99753d;
+}
+.field-notes-reading .field-notes-stats > div:first-child { padding-left: 0; border-left: 0; }
+.field-notes-reading .field-notes-stats dt {
+  margin: 0; color: #7d7158; font: 650 9.5px/1.3 var(--sans); letter-spacing: .1em; text-transform: uppercase;
+}
+.field-notes-reading .field-notes-stats dd {
+  margin: 4px 0 0; color: #35432e; font: 400 20px/1.12 var(--menu-serif); letter-spacing: -.015em;
+  overflow-wrap: anywhere; text-wrap: pretty;
+}
+.field-notes-reading .field-notes-story {
+  margin: 0; padding: 10px 0 10px 14px; border-left: 2px solid #b3925b;
+  color: #37442f; font: italic 400 clamp(14.5px, 1.45vw, 16px)/1.46 var(--menu-serif);
+  letter-spacing: -.005em; text-wrap: pretty; overflow-wrap: break-word;
+}
+#hunt-summary .field-notes-reading .field-dog-report {
+  display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 11px 0 0;
+  border: 0; border-top: 1px solid #aa99753d; border-radius: 0; background: none; box-shadow: none;
+}
+#hunt-summary .field-notes-reading .field-dog-report::before {
+  content: "Dog work"; color: #896a3b; font: 700 9.5px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase;
+}
+#hunt-summary .field-notes-reading .dog-report {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 3px 14px;
+  margin: 0; padding: 0; border-radius: 0; background: none; box-shadow: none;
+}
+#hunt-summary .field-notes-reading .dog-report + .dog-report { padding-top: 8px; border-top: 1px solid #aa997526; }
+#hunt-summary .field-notes-reading .dog-report h3 { margin: 0; color: #36432f; font: 400 20px/1.15 var(--menu-serif); letter-spacing: -.015em; overflow-wrap: anywhere; }
+#hunt-summary .field-notes-reading .dog-report-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 13px; margin: 0; padding: 0; }
+#hunt-summary .field-notes-reading .dog-report-stats > div { display: flex; align-items: baseline; gap: 5px; }
+#hunt-summary .field-notes-reading .dog-report-stats dt {
+  margin: 0; color: #7b6f57; font: 650 9px/1.3 var(--sans); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap;
+}
+#hunt-summary .field-notes-reading .dog-report-stats dd { margin: 0; color: #3e4a33; font: 400 17px/1 var(--menu-serif); }
+#hunt-summary .field-notes-reading .dog-report-notes,
+#hunt-summary .field-notes-reading .handler-notes { margin: 1px 0 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.45; }
+#hunt-summary .field-notes-reading .dog-report-notes { grid-column: 1 / -1; color: #58634d; }
+#hunt-summary .field-notes-reading .handler-notes { color: #7a4e28; }
+#hunt-summary .field-notes-reading :is(.dog-report-notes, .handler-notes) li { position: relative; padding-left: 12px; }
+#hunt-summary .field-notes-reading :is(.dog-report-notes, .handler-notes) li::before {
+  content: ""; position: absolute; left: 1px; top: .62em; width: 4px; height: 4px; border-radius: 50%; background: #a68652;
+}
+#hunt-summary .field-notes-reading .handler-notes li::before { background: #9b5e3b; }
+
+/* Optional Home Place verdict: a compact paper slip at the head of the
+   reading column. The summary heading already names the card, so the
+   repeated kicker is dropped and title/counts share one line. */
+#hunt-summary .field-notes-reading .sh-result {
+  gap: 4px; margin: 0; padding: 8px 11px 7px; border-radius: 4px 9px 9px 4px;
+  background: #e9e0cd; box-shadow: inset 3px 0 #9d7b45, inset 0 0 0 1px #a58f652e;
+}
+#hunt-summary .field-notes-reading .sh-result-kicker { display: none; }
+#hunt-summary .field-notes-reading .sh-result-head { gap: 8px; align-items: center; }
+#hunt-summary .field-notes-reading .sh-result-copy {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 10px; row-gap: 1px; align-items: baseline; min-width: 0;
+}
+#hunt-summary .field-notes-reading .sh-result-title {
+  grid-column: 1; grid-row: 1; margin: 0; color: #33402c;
+  font: 400 17px/1.1 var(--menu-serif); letter-spacing: -.02em;
+}
+#hunt-summary .field-notes-reading .sh-result-counts {
+  grid-column: 2; grid-row: 1; justify-self: end; margin: 0; color: #3d4934;
+  font: 400 12.5px/1.15 var(--menu-serif); white-space: nowrap;
+}
+#hunt-summary .field-notes-reading .sh-result-lede {
+  grid-column: 1 / -1; grid-row: 2; margin: 0; color: #515c45; font: 400 10.5px/1.3 var(--sans);
+}
+#hunt-summary .field-notes-reading .sh-result-breakdown {
+  grid-column: 1 / -1; grid-row: 3; margin: 0; color: #656f57;
+  font: 500 9.5px/1.25 var(--sans); font-variant-numeric: tabular-nums;
+}
+#hunt-summary .field-notes-reading .sh-blemishes {
+  grid-column: 1 / -1; grid-row: 4; margin: 1px 0 0; padding-left: 14px; font-size: 10px; line-height: 1.3;
+}
+#hunt-summary .field-notes-reading .sh-seal {
+  width: 52px; height: 52px; box-shadow: inset 0 0 0 2px #e8dfcc, inset 0 0 0 3px #b9955e;
+}
+#hunt-summary .field-notes-reading .sh-seal .sh-seal-kicker { font-size: 6px; }
+#hunt-summary .field-notes-reading .sh-seal strong { margin-top: 1px; font-size: 14px; }
+#hunt-summary .field-notes-reading .sh-seal small { display: none; }
+#hunt-summary .field-notes-reading .sh-result-stamp { padding-top: 4px; }
+#hunt-summary .field-notes-reading .sh-stamp-title { font: 400 13px/1.15 var(--menu-serif); }
+#hunt-summary .field-notes-reading .sh-stamp-line { font-size: 10px; line-height: 1.3; }
+#hunt-summary .field-notes-reading .sh-stamp-note { font-size: 9.5px; line-height: 1.3; }
+#hunt-summary .field-notes-reading .sh-retry { min-height: 44px; margin-top: 3px; padding: 7px 11px; font-size: 10.5px; }
+#hunt-summary .field-notes-reading .sh-result-foot { padding-top: 3px; gap: 2px 10px; align-items: baseline; border-top: 1px solid #a6906330; }
+#hunt-summary .field-notes-reading .sh-result-existing { font: italic 400 10px/1.3 var(--menu-serif); }
+#hunt-summary .field-notes-reading .sh-result-open { font-size: 9.5px; line-height: 1.3; }
+
+/* Career progress pages as its own journal leaf; never split from itself. */
+#hunt-summary .field-notes-career-page { display: block; }
+#hunt-summary .field-notes-career-page .field-notes-career:focus-visible { outline: 2px solid #8a6d36; outline-offset: 6px; border-radius: 4px; }
+#hunt-summary .field-notes-career-page .field-notes-career {
+  max-width: none; margin: 0; padding: 0 0 0 18px; border: 0; border-left: 2px solid #b3925b;
+  border-radius: 0; background: none; box-shadow: none; color: #5b674f;
+}
+#hunt-summary .field-notes-career-page .field-notes-career h3 {
+  margin: 0; color: #34422e; font: 400 clamp(25px, 2.6vw, 32px)/1.1 var(--menu-serif); letter-spacing: -.026em;
+}
+#hunt-summary .field-notes-career-page .field-notes-career p { margin: 7px 0 0; font-size: 12.5px; line-height: 1.5; text-wrap: pretty; }
+#hunt-summary .field-notes-career-page .field-career-award { color: #7d5d2e; font: 650 12px/1.4 var(--sans); letter-spacing: .02em; }
+#hunt-summary .field-notes-career-page .field-notes-career progress { display: block; width: min(420px, 100%); height: 5px; margin: 11px 0 0; accent-color: #7d8a63; }
+#hunt-summary .field-notes-career-page .field-notes-career h4 {
+  margin: 16px 0 6px; color: #85663a; font: 700 9.5px/1.2 var(--sans); letter-spacing: .14em; text-transform: uppercase;
+}
+#hunt-summary .field-notes-career-page .field-notes-career .field-career-unlocks { margin: 0; padding-left: 17px; color: #56624a; font-size: 12.5px; line-height: 1.5; }
+#hunt-summary .field-notes-career-page .field-career-dogs { margin: 13px 0 12px; gap: 9px; }
+#hunt-summary .field-notes-career-page .field-career-dogs dt { color: #4e5b43; font-family: var(--menu-serif); font-size: 16px; }
+#hunt-summary .field-notes-career-page .field-career-dogs dd { color: #5c684f; font-size: 12px; line-height: 1.45; }
+#hunt-summary .field-notes-career-page .field-career-milestone { color: #806237; font-size: 13px; }
+
+/* Advanced material that joins the report pages rather than clipping it. */
+#hunt-summary-copy > #app-update-panel,
+#hunt-summary-copy > #performance-tools {
+  margin: 0; padding: 13px 14px; border-radius: 6px; background: #e9e0ce; color: #58644c; font-size: 12.5px; line-height: 1.5;
+  box-shadow: inset 0 0 0 1px #a1906c26;
+}
+#hunt-summary #app-update-panel button { margin-top: 8px; }
+
+.hunt-summary-pager[hidden] { display: none !important; }
+.hunt-summary-pager:not([hidden]) {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding: 6px 28px; background: #ece4d3; border-top: 1px solid #aa997538;
+  --fit-line: #b3a58270; --fit-ink: #4e5b43; --fit-hover: #8a6a3b12;
+  --fit-accent: #806237; --fit-accent-ink: #6d4f28; --fit-dot: #b3a58266;
+}
+#hunt-summary .hunt-summary-actions {
+  flex: none; justify-content: flex-end; gap: 10px; padding: 13px 28px 15px;
+  background: #e9e0ce; border-top: 1px solid #aa99753d; box-shadow: none;
+}
+#hunt-summary .hunt-summary-actions button { min-height: 44px; padding: 10px 20px; border-radius: 5px; font: 650 12px/1.2 var(--sans); letter-spacing: .01em; }
+#hunt-summary #hunt-again { color: #4f5d43; background: #fbf7ed; box-shadow: inset 0 0 0 1px #aba07f70; }
+#hunt-summary #hunt-again:hover { background: #fffdf7; color: #34422e; }
+#hunt-summary #hunt-menu { color: #f4eedf; background: #37462f; box-shadow: 0 1px 3px #1f2a1b33, inset 0 1px #ffffff1c; }
+#hunt-summary #hunt-menu:hover { background: #465a3d; }
+#hunt-summary .hunt-summary-actions button:focus-visible { outline: 2px solid #8a6d36; outline-offset: 3px; }
+
+/* ---------- Arrival: compact invitation and expanded review ---------- */
+#field-overlay.prepared-arrival:not(.review-expanded) .field-card {
+  border-radius: 6px 18px 18px 6px;
+  background: radial-gradient(ellipse at 95% 0%, #c9a76a1c, transparent 46%), linear-gradient(150deg, #f4eee1, #ece4d3);
+  box-shadow: 0 3px 10px #0000002e, 0 22px 70px #0000004d, inset 5px 0 #b7a787;
+}
+#field-overlay.prepared-arrival:not(.review-expanded) .field-menu-heading {
+  background: radial-gradient(ellipse at 92% 0%, #c9a76a26, transparent 48%), linear-gradient(115deg, #2f3d31, #26352b);
+}
+#field-arrival-review { margin: 14px 0 -2px; padding: 10px 0 6px; font-size: 12.5px; letter-spacing: .01em; }
+#field-overlay.review-expanded #field-arrival-review {
+  flex: none; width: auto; min-height: 36px; margin: 0 0 0 auto; padding: 6px 11px;
+  border: 1px solid #d7c39330; border-radius: 5px; background: #ffffff08; color: #e1cfa7;
+  font-size: 11.5px; white-space: nowrap; align-self: center;
+}
+#field-overlay.review-expanded #field-arrival-review:hover { background: #ffffff12; color: #f4e2ba; }
+#field-overlay.review-expanded #field-arrival-review span { font-size: 15px; line-height: 1; }
+
+/* ---------- Compact landscape (phones on their side, short windows) ---------- */
+@media (max-height: 550px) and (min-width: 741px) {
+  #field-overlay #field-panel-hunt { overflow: hidden; }
+  #field-overlay .field-menu-tabs button { min-height: 44px; padding-block: 8px; }
+  #field-overlay .field-menu-footer { padding-block: 5px; }
+  #field-overlay #enter-field, #field-overlay #field-preparation { min-height: 44px; }
+  .field-hunt-primary {
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.02fr) minmax(0, 1.02fr);
+    grid-template-areas: "dog shotgun challenge" "session session session";
+    gap: 4px 18px;
+  }
+  .field-hunt-primary #field-dog {
+    grid-template-columns: 54px minmax(0, 1fr); gap: 1px 9px; padding: 5px 8px 5px 6px;
+    border-left-width: 2px; border-radius: 2px 9px 9px 2px;
+  }
+  .field-hunt-primary .field-dog-portrait { height: 50px; border-radius: 2px 6px 6px 2px; }
+  .field-hunt-primary #field-dog .field-section-kicker { margin-bottom: 1px; font-size: 8.5px; }
+  .field-hunt-primary #field-dog-name { font-size: 19px; }
+  .field-hunt-primary #field-dog-detail { margin-top: 1px; font-size: 10.5px; line-height: 1.28; }
+  .field-hunt-primary #field-dog-change { min-height: 26px; margin-top: 1px; padding: 2px 7px; font-size: 10.5px; }
+  .field-hunt-primary #shotgun-options {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; align-items: center;
+  }
+  .field-hunt-primary #shotgun-options > .field-section-kicker,
+  .field-hunt-primary #shotgun-options > #shotgun-equipped,
+  .field-hunt-primary #shotgun-options > #shotgun-rack,
+  .field-hunt-primary #shotgun-options > #shotgun-status { grid-column: 1 / -1; }
+  .field-hunt-primary #shotgun-options > .field-section-kicker,
+  .field-hunt-primary #challenge-options > .field-section-kicker { margin-bottom: 0; font-size: 8.5px; letter-spacing: .12em; }
+  .field-hunt-primary #shotgun-label { display: block; margin: 0; font-size: 15.5px; }
+  .field-hunt-primary #challenge-options > label {
+    grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; margin-bottom: 3px; font-size: 15.5px;
+  }
+  .field-hunt-primary #shotgun-setting,
+  .field-hunt-primary #challenge-setting { min-height: 38px; height: 38px; padding: 5px 8px; font-size: 12.5px; border-radius: 5px; }
+  .field-hunt-primary #shotgun-equipped { margin-top: 2px; font-size: 10.5px; line-height: 1.3; }
+  .field-hunt-primary #shotgun-rack { min-height: 26px; margin-top: 0; padding: 2px 0; font-size: 10.5px; }
+  .field-hunt-primary #shotgun-status { margin-top: 2px; font-size: 10.5px; }
+  .field-hunt-primary #challenge-help { margin-top: 3px; font-size: 10.5px; line-height: 1.32; max-width: none; }
+  .field-hunt-primary > .field-session-strip { padding-top: 2px; }
+  .field-hunt-primary #field-journal-open { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 1px 0; }
+  .field-hunt-primary #field-journal-open .session-action-title { font-size: 13.5px; gap: 5px; }
+  .field-hunt-primary #field-journal-open > span:last-child { display: none; }
+  .field-hunt-primary #mobile-hunt-actions #end-hunt { min-height: 44px; padding: 6px 11px; font-size: 11px; }
+  .field-menu-pager:not([hidden]) { padding: 3px 22px; }
+  #field-overlay .field-menu-pager .fit-nav-button { min-height: 40px; padding: 4px 10px; font-size: 11px; }
+  #field-overlay .field-menu-pager .fit-dot[aria-selected="true"] { width: 16px; }
+  #field-guide .field-section-heading, .field-menu-utilities .field-section-heading { margin-bottom: 5px; font-size: 18px; }
+  #field-instructions .field-help-card { gap: 4px; padding: 8px 10px 7px; }
+  #field-instructions .field-help-card h4 { font-size: 16.5px; }
+  .field-help-kicker { font-size: 8.5px; }
+  .field-help-keys { gap: 3px; }
+  .field-help-keys > div { grid-template-columns: minmax(66px, auto) minmax(0, 1fr); gap: 3px 8px; padding-top: 3px; }
+  .field-help-keys dd { font-size: 11px; line-height: 1.34; }
+  #field-instructions .field-help-keys kbd { min-width: 19px; min-height: 19px; padding: 1px 4px; font-size: 9.5px; }
+  .help-mouse { font-size: 10px; }
+  .field-help-small { font-size: 10.5px; line-height: 1.34; }
+  #field-instructions .field-help-note, #field-instructions .field-tip { padding: 6px 9px; font-size: 10.5px; line-height: 1.38; }
+  #field-instructions .field-help-card + :is(.field-help-card, .field-help-note, .field-tip),
+  #field-instructions .field-help-note + :is(.field-help-note, .field-tip),
+  #field-instructions .field-tip + .field-tip { margin-top: 6px; }
+  #field-guide-preferences { padding-top: 4px; gap: 2px 10px; }
+  #field-guide-preferences label { min-height: 32px; font-size: 11px; }
+  #field-guide-repeat { min-height: 30px; padding: 5px 9px; font-size: 11px; }
+
+  /* Compact touch guide: one clear card per page over a full-width baseline,
+     with the tips and install/help controls in a thin secondary row. */
+  #field-panel-guide {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-areas: "baseline baseline" "instructions instructions" "prefs utilities";
+    gap: 2px 12px; align-items: stretch;
+  }
+  #field-guide:not([hidden]) { display: contents; }
+  #field-guide[hidden] { display: none; }
+  #field-guide > .field-section-kicker,
+  #field-guide > .field-section-heading { display: none; }
+  .field-guide-baseline {
+    grid-area: baseline; margin: 0; padding: 1px 7px; font-size: 10px; line-height: 1.28; border-left-width: 2px;
+  }
+  #field-instructions { grid-area: instructions; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  #field-instructions > * { margin-top: 0 !important; }
+  #field-instructions .field-help-card { padding: 5px 9px; gap: 2px; }
+  #field-instructions .field-help-card h4 { font-size: 16.5px; line-height: 1.06; }
+  #field-instructions .field-help-kicker { font-size: 8.5px; }
+  #field-instructions .field-help-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 12px; }
+  #field-instructions .field-help-keys > div {
+    grid-template-columns: minmax(56px, auto) minmax(0, 1fr); gap: 1px 7px; padding-top: 1px; border-top: 0; align-items: start;
+  }
+  #field-instructions .field-help-keys dt { line-height: 1.2; }
+  #field-instructions .field-help-keys dd { font-size: 11px; line-height: 1.25; }
+  #field-instructions .field-help-keys kbd { min-width: 19px; min-height: 19px; padding: 1px 4px; font-size: 9.5px; }
+  #field-instructions .help-mouse { font-size: 10px; }
+  #field-instructions .field-help-small { font-size: 10px; line-height: 1.25; }
+  #field-instructions .field-help-note,
+  #field-instructions .field-tip { padding: 6px 9px; font-size: 10.5px; line-height: 1.35; }
+
+  #field-guide-preferences { grid-area: prefs; padding: 0; gap: 2px 8px; flex-wrap: nowrap; align-items: center; }
+  #field-guide-preferences label { min-height: 30px; font-size: 10.5px; gap: 5px; }
+  #field-guide-enabled { width: 16px; height: 16px; }
+  #field-guide-repeat { min-height: 28px; padding: 3px 8px; font-size: 10.5px; }
+  #field-guide-status { flex: 0 1 auto; margin: 0; font-size: 10px; line-height: 1.25; }
+  #field-panel-guide > .field-menu-utilities {
+    grid-area: utilities; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end;
+    gap: 2px 12px; padding: 0; min-width: 0;
+  }
+  #field-panel-guide > .field-menu-utilities > .field-section-kicker,
+  #field-panel-guide > .field-menu-utilities > .field-section-heading { display: none; }
+  #field-panel-guide #offline-status { margin: 0; font-size: 9.5px; line-height: 1.25; white-space: nowrap; color: #657054; }
+  #field-panel-guide #install-help { margin: 0; font-size: 10px; line-height: 1.3; }
+  #field-panel-guide #install-help summary { min-height: 28px; padding: 2px 0; font-size: 10.5px; color: #566145; box-shadow: none; }
+  #field-panel-guide #install-help summary::after { font-size: 14px; margin-left: 7px; }
+  #field-panel-guide #install-help[open] { flex-basis: 100%; }
+  #field-panel-guide #install-help p { margin: 2px 0 0; font-size: 10px; line-height: 1.35; }
+
+  /* Report: a two-column field report in the short landscape frame. */
+  #hunt-summary { width: min(1020px, calc(100vw - 16px)); max-height: calc(100dvh - 12px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 5px 14px 14px 5px; }
+  .hunt-summary-heading { padding: 8px 20px 7px; }
+  .report-eyebrow { margin-bottom: 2px; font-size: 9px; letter-spacing: .14em; }
+  #hunt-summary h2 { font-size: 24px; }
+  #summary-journal-open { min-height: 44px; padding: 5px 9px; font-size: 11px; gap: 8px; }
+  #hunt-summary-content { padding: 7px 20px 8px; }
+  #hunt-summary .field-notes-core { grid-template-columns: minmax(0, .72fr) minmax(0, 1.28fr); column-gap: 22px; }
+  #hunt-summary .field-notes-ledger { gap: 4px; }
+  #hunt-summary .field-notes-ledger .field-notes-hero { gap: 4px; }
+  #hunt-summary .field-notes-ledger .field-notes-hero-text { gap: 2px; }
+  #hunt-summary .field-notes-ledger .tailgate-photo { gap: 2px; }
+  #hunt-summary .field-notes-ledger .tailgate-print { padding: 3px 3px 4px; transform: none; box-shadow: 0 1px 3px #2b241424; }
+  #hunt-summary .field-notes-ledger .tailgate-photo figcaption { font-size: 10px; line-height: 1.2; }
+  #hunt-summary .field-notes-ledger .field-notes-location { font-size: 8.5px; line-height: 1.25; letter-spacing: .1em; }
+  #hunt-summary .field-notes-ledger .field-notes-bag strong { font-size: 42px; line-height: .82; }
+  #hunt-summary .field-notes-ledger .field-notes-bag span { font-size: 10.5px; }
+  #hunt-summary .field-notes-ledger .field-notes-note { font-size: 11.5px; line-height: 1.28; }
+  #hunt-summary .field-notes-reading { gap: 6px; }
+  #hunt-summary .field-notes-reading .field-notes-stats { padding-bottom: 6px; }
+  #hunt-summary .field-notes-reading .field-notes-stats > div { padding: 0 9px; min-width: 54px; }
+  #hunt-summary .field-notes-reading .field-notes-stats dt { font-size: 8px; letter-spacing: .07em; }
+  #hunt-summary .field-notes-reading .field-notes-stats dd { margin-top: 2px; font-size: 15.5px; line-height: 1.05; }
+  #hunt-summary .field-notes-reading .field-notes-story { padding: 5px 0 5px 9px; font-size: 12px; line-height: 1.37; }
+  #hunt-summary .field-notes-reading .field-dog-report { gap: 3px; padding-top: 5px; }
+  #hunt-summary .field-notes-reading .field-dog-report::before { font-size: 8px; }
+  #hunt-summary .field-notes-reading .dog-report { gap: 1px 9px; }
+  #hunt-summary .field-notes-reading .dog-report h3 { font-size: 15px; }
+  #hunt-summary .field-notes-reading .dog-report-stats { gap: 1px 8px; }
+  #hunt-summary .field-notes-reading .dog-report-stats dt { font-size: 8px; }
+  #hunt-summary .field-notes-reading .dog-report-stats dd { font-size: 14px; }
+  #hunt-summary .field-notes-reading :is(.dog-report-notes, .handler-notes) { margin-top: 0; font-size: 10.5px; line-height: 1.3; }
+  #hunt-summary .field-notes-reading .sh-result { gap: 3px; padding: 6px 9px 5px; }
+  #hunt-summary .field-notes-reading .sh-result-title { font-size: 16px; line-height: 1.08; }
+  #hunt-summary .field-notes-reading .sh-result-counts { font-size: 11.5px; }
+  #hunt-summary .field-notes-reading .sh-result-lede { font-size: 9.5px; line-height: 1.25; }
+  #hunt-summary .field-notes-reading .sh-result-breakdown { font-size: 9px; line-height: 1.2; }
+  #hunt-summary .field-notes-reading .sh-result-foot { padding-top: 2px; }
+  #hunt-summary .field-notes-reading .sh-result-existing { font-size: 9.5px; }
+  #hunt-summary .field-notes-reading .sh-result-open { font-size: 9px; }
+  .hunt-summary-pager:not([hidden]) { padding: 3px 20px; }
+  #hunt-summary .hunt-summary-pager .fit-nav-button { min-height: 40px; padding: 4px 10px; font-size: 11px; }
+  #hunt-summary .hunt-summary-actions { padding: 6px 20px 7px; gap: 8px; }
+  #hunt-summary .hunt-summary-actions button { min-height: 44px; padding: 7px 14px; font-size: 11.5px; }
+  #hunt-summary .field-notes-career-page .field-notes-career { padding-left: 12px; }
+  #hunt-summary .field-notes-career-page .field-notes-career h3 { font-size: 21px; }
+  #hunt-summary .field-notes-career-page .field-notes-career p { margin-top: 4px; font-size: 11px; line-height: 1.35; }
+  #hunt-summary .field-notes-career-page .field-notes-career progress { height: 4px; margin-top: 5px; }
+  #hunt-summary .field-notes-career-page .field-notes-career h4 { margin-top: 8px; }
+  #hunt-summary .field-notes-career-page .field-career-dogs { margin: 7px 0; gap: 5px; }
+
+  /* Settings: every leaf fits one short page. The kit fills both columns,
+     World / Display / Sight share three, Volume and Camera comfort sit side
+     by side, and Touch response becomes a three-column row. */
+  #field-settings > .assists-panel {
+    display: grid; grid-template-columns: minmax(0, .82fr) minmax(0, 1.18fr);
+    grid-template-rows: auto; align-items: center; column-gap: 26px; row-gap: 0;
+  }
+  #field-settings > .assists-panel > .assist-presets { grid-column: 1; grid-row: 1; }
+  #field-settings > .assists-panel > .assist-rows { grid-column: 2; grid-row: 1; border-top: 0; }
+  #field-settings > .assists-panel > .field-section-kicker,
+  #field-settings > .assists-panel > .assists-title,
+  #field-settings > .assists-panel > .assist-note,
+  #field-settings > .assists-panel > .sh-locked-note,
+  #field-settings .assist-row-help { display: none; }
+  #field-settings .assist-row { padding: 1px 0; }
+  #field-settings .assist-segmented { padding: 2px; gap: 3px; }
+  #field-settings .assist-chip { min-height: 28px; padding: 2px 8px; font-size: 11px; }
+  #field-settings .assist-switch { min-height: 28px; }
+
+  #field-settings > #field-world-sight {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, .9fr);
+    column-gap: 22px; align-items: center;
+  }
+  #field-settings #field-world-sight .field-section-kicker { display: none; }
+  #field-settings #field-world-sight h3 { margin: 0 0 4px; font-size: 17px; }
+  #field-settings #field-world-sight label,
+  #field-settings #field-world-sight #shot-view-options label {
+    min-height: 38px; padding: 1px 0; gap: 6px; font-size: 11.5px;
+  }
+  #field-settings #field-world-sight :is(select, .menu-select-trigger) {
+    min-height: 34px; padding: 3px 6px; gap: 4px; font-size: 11px;
+  }
+  #shot-view-help { margin-top: 3px; font-size: 9.5px; line-height: 1.28; }
+
+  #field-settings #field-audio-mixer { gap: 10px; align-items: start; }
+  #field-settings #field-audio-mixer > .audio-mixer { gap: 2px; padding: 5px 10px 4px; border-radius: 8px; }
+  #field-settings #field-audio-mixer .audio-mixer-head { gap: 0 8px; }
+  #field-settings #field-audio-mixer .audio-mixer-kicker { margin-bottom: 1px; font-size: 8px; }
+  #field-settings #field-audio-mixer .audio-mixer.compact h3 { margin: 0; font-size: 17px; line-height: 1.05; }
+  #field-settings #field-audio-mixer .audio-mixer-mute {
+    min-height: 30px; margin: -1px 0; padding: 1px 2px; gap: 5px; font-size: 10.5px;
+  }
+  #field-settings #field-audio-mixer .audio-mixer-switch { width: 30px; height: 18px; }
+  #field-settings #field-audio-mixer .audio-mixer-switch::after { top: 3px; left: 3px; width: 12px; height: 12px; }
+  #field-settings #field-audio-mixer .audio-mixer-mute input:checked + .audio-mixer-switch::after { transform: translateX(12px); }
+  #field-settings #field-audio-mixer .audio-mixer-mute-state { min-width: 1.5em; font-size: 8.5px; }
+  #field-settings #field-audio-mixer .audio-mixer-rows { gap: 0; }
+  #field-settings #field-audio-mixer .audio-mixer-row {
+    grid-template-columns: minmax(0, auto) minmax(0, 1fr) 28px; gap: 7px; min-height: 38px;
+  }
+  #field-settings #field-audio-mixer .audio-mixer-row label { font-size: 10.5px; }
+  #field-settings #field-audio-mixer .audio-mixer-value { font-size: 9.5px; }
+  #field-settings #field-audio-mixer .audio-mixer input[type=range] { height: 38px; }
+
+  #field-settings #field-audio-mixer > .camera-comfort { padding: 7px 10px 6px; border-radius: 8px; }
+  #field-settings #field-audio-mixer .camera-comfort-heading { font-size: 8.5px; }
+  #field-settings #field-audio-mixer .camera-comfort-rows { gap: 0; }
+  #field-settings #field-audio-mixer .camera-comfort-grid { gap: 6px; }
+  #field-settings #field-audio-mixer .camera-comfort-field { min-height: 38px; gap: 5px; font-size: 11px; }
+  #field-settings #field-audio-mixer .camera-comfort-slider { min-height: 38px; gap: 4px; grid-template-columns: auto minmax(0, 1fr) 28px; }
+  #field-settings #field-audio-mixer .camera-comfort-slider label { font-size: 11px; }
+  #field-settings #field-audio-mixer .camera-comfort-value { font-size: 9.5px; }
+  #field-settings #field-audio-mixer .camera-comfort select,
+  #field-settings #field-audio-mixer .camera-comfort .menu-select-trigger {
+    min-height: 34px; padding: 3px 6px; gap: 4px; font-size: 11px;
+  }
+  #field-settings #field-audio-mixer .camera-comfort-slider input[type=range] { height: 38px; }
+  #field-settings #field-audio-mixer .camera-comfort-help { margin-top: 1px; font-size: 9.5px; line-height: 1.25; }
+  #field-settings #field-audio-mixer .camera-comfort-toggles { min-height: 30px; gap: 0 8px; }
+  #field-settings #field-audio-mixer .camera-comfort-check { min-height: 30px; gap: 5px; font-size: 10.5px; }
+  #field-settings #field-audio-mixer .camera-comfort-check input[type=checkbox] { width: 15px; height: 15px; }
+  #field-settings #field-audio-mixer .camera-comfort .camera-comfort-device { min-height: 30px; padding: 2px 4px; font-size: 9.5px; }
+
+  #field-panel-hunt #challenge-options > .sh-lock-note { display: none; }
+
+  body.touch-controls-active #field-settings > .touch-sensitivity {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: "title title title" "lookL swingL assist" "lookR swingR assist" "help help help";
+    column-gap: 22px; row-gap: 2px; align-items: center; padding: 0;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity > .field-section-kicker { display: none; }
+  body.touch-controls-active #field-settings > .touch-sensitivity > h3 {
+    grid-area: title; margin: 0; font-size: 17px;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity > .shotgun-sensitivity { display: contents; }
+  body.touch-controls-active #field-settings > .touch-sensitivity label {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0;
+    color: #2f3a28; font-size: 11.5px; line-height: 1.2;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity label[for="touch-look-sensitivity"] { grid-area: lookL; }
+  body.touch-controls-active #field-settings > .touch-sensitivity #touch-look-sensitivity { grid-area: lookR; }
+  body.touch-controls-active #field-settings > .touch-sensitivity label[for="touch-swing-sensitivity"] { grid-area: swingL; }
+  body.touch-controls-active #field-settings > .touch-sensitivity #touch-swing-sensitivity { grid-area: swingR; }
+  body.touch-controls-active #field-settings > .touch-sensitivity label[for="shot-assistance-setting"] {
+    grid-area: assist; align-self: stretch; display: grid; grid-template-columns: minmax(0, 1fr);
+    align-content: center; gap: 3px;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity .shotgun-sensitivity label:has(select) { margin-top: 0; }
+  body.touch-controls-active #field-settings > .touch-sensitivity input[type=range] {
+    width: 100%; min-height: 44px; height: 44px; margin: 0; accent-color: #8e784c;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity .menu-select-trigger,
+  body.touch-controls-active #field-settings > .touch-sensitivity select {
+    width: 100%; min-height: 44px; padding: 4px 8px; font-size: 11.5px;
+  }
+  body.touch-controls-active #field-settings > .touch-sensitivity #shot-assistance-help {
+    grid-area: help; margin: 0; font-size: 10px; line-height: 1.3;
+  }
+}
+
+/* Finger targets in the short landscape keep generous hit areas where the
+   leaf still has the room (World/Display/Sight and Camera comfort). */
+@media (max-height: 550px) and (min-width: 741px) and (pointer: coarse) {
+  #field-settings #field-world-sight label,
+  #field-settings #field-world-sight #shot-view-options label { min-height: 44px; padding: 2px 0; }
+  #field-settings #field-world-sight :is(select, .menu-select-trigger) { min-height: 38px; font-size: 12px; }
+  #field-settings #field-audio-mixer .camera-comfort-field { min-height: 44px; }
+  #field-settings #field-audio-mixer .camera-comfort-slider { min-height: 44px; }
+  #field-settings #field-audio-mixer .camera-comfort select,
+  #field-settings #field-audio-mixer .camera-comfort .menu-select-trigger { min-height: 40px; }
+  #field-settings #field-audio-mixer .camera-comfort-slider input[type=range] { height: 40px; }
+  #field-settings #field-audio-mixer .camera-comfort-toggles { min-height: 36px; }
+  #field-settings #field-audio-mixer .camera-comfort-check { min-height: 36px; }
+  #field-settings #field-audio-mixer .camera-comfort .camera-comfort-device { min-height: 36px; }
+}
+
+/* ---------- Portrait and narrow screens ---------- */
+@media (max-width: 600px) {
+  #field-overlay .field-card { border-radius: 5px 14px 14px 5px; }
+  #field-panel-hunt #challenge-options > .sh-lock-note { display: none; }
+  #field-overlay .field-menu-heading { padding: 17px 17px 15px; }
+  #field-overlay:not(.prepared-arrival) .field-menu-heading,
+  #field-overlay.review-expanded .field-menu-heading { padding: 13px 16px 11px; column-gap: 14px; row-gap: 2px; }
+  #field-overlay #field-title, #field-overlay:not(.prepared-arrival) #field-title, #field-overlay.review-expanded #field-title { font-size: 27px; }
+  #field-overlay .field-menu-body { padding: 15px 16px; }
+  #field-overlay .field-menu-tabs { padding: 0 14px; gap: 8px; }
+  #field-overlay .field-menu-pager:not([hidden]) { padding: 5px 16px; }
+  #field-overlay .field-menu-pager .fit-nav-button { min-height: 40px; padding: 5px 11px; font-size: 11.5px; }
+  #field-overlay .field-hunt-primary {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "dog" "shotgun" "challenge" "session";
+    gap: 13px;
+  }
+  .field-hunt-primary #field-dog { grid-template-columns: 82px minmax(0, 1fr); padding: 8px 11px 8px 8px; gap: 2px 12px; }
+  .field-hunt-primary .field-dog-portrait { height: 78px; }
+  .field-hunt-primary #field-dog-name { font-size: 25px; }
+  .field-hunt-primary #field-dog-detail { margin-top: 3px; font-size: 12px; }
+  .field-hunt-primary #field-dog-change { min-height: 32px; margin-top: 1px; padding: 4px 8px; font-size: 11.5px; }
+  .field-hunt-primary #shotgun-options {
+    display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 9px; align-items: center;
+  }
+  .field-hunt-primary #shotgun-options > .field-section-kicker,
+  .field-hunt-primary #shotgun-options > #shotgun-equipped,
+  .field-hunt-primary #shotgun-options > #shotgun-rack,
+  .field-hunt-primary #shotgun-options > #shotgun-status { grid-column: 1 / -1; }
+  .field-hunt-primary #shotgun-label, .field-hunt-primary #challenge-options > label { font-size: 22px; }
+  .field-hunt-primary #shotgun-label { margin: 0; }
+  .field-hunt-primary #shotgun-setting, .field-hunt-primary #challenge-setting { min-height: 44px; font-size: 15px; }
+  .field-hunt-primary #shotgun-equipped { font-size: 12px; }
+  .field-hunt-primary #shotgun-rack { min-height: 40px; font-size: 12.5px; }
+  .field-hunt-primary #challenge-help { font-size: 12px; margin-top: 6px; }
+  .field-hunt-primary > .field-session-strip { padding-top: 8px; gap: 10px; }
+  .field-hunt-primary #field-journal-open { min-height: 42px; }
+  .field-hunt-primary #field-journal-open .session-action-title { font-size: 18px; }
+  .field-hunt-primary #field-journal-open > span:last-child { display: block; font-size: 11.5px; }
+  .field-hunt-primary #mobile-hunt-actions #end-hunt { min-height: 42px; padding: 9px 13px; font-size: 12px; }
+  #field-overlay #field-arrival-review { min-height: 42px; margin-top: 11px; font-size: 12.5px; }
+  #field-overlay.review-expanded #field-arrival-review { min-height: 44px; padding: 5px 9px; font-size: 10.5px; }
+  #field-guide .field-section-heading, .field-menu-utilities .field-section-heading { font-size: 22px; margin-bottom: 8px; }
+  #field-instructions .field-help-card { padding: 11px 12px 10px; }
+  #field-instructions .field-help-card h4 { font-size: 19px; }
+  .field-help-keys > div { grid-template-columns: minmax(72px, auto) minmax(0, 1fr); gap: 4px 10px; }
+  .field-help-keys dd { font-size: 12px; line-height: 1.42; }
+  .field-menu-utilities { padding-top: 2px; }
+
+  #field-panel-guide { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; gap: 5px; align-items: stretch; }
+  #field-guide { min-height: 0; }
+  #field-guide > .field-section-kicker { margin: 0 0 1px; font-size: 9.5px; line-height: 1.2; }
+  #field-guide > .field-section-heading { margin: 0 0 4px; font-size: 21px; line-height: 1.08; }
+  .field-guide-baseline { margin-bottom: 5px; padding: 4px 8px; font-size: 11px; line-height: 1.35; }
+  #field-instructions { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+  #field-instructions > * { margin-top: 0 !important; }
+  #field-instructions .field-help-card { padding: 8px 10px 7px; gap: 3px; }
+  #field-instructions .field-help-card h4 { font-size: 18px; }
+  #field-instructions .field-help-kicker { font-size: 8.5px; }
+  #field-instructions .field-help-keys { gap: 2px; }
+  #field-instructions .field-help-keys > div { grid-template-columns: minmax(70px, auto) minmax(0, 1fr); gap: 2px 8px; padding-top: 3px; }
+  #field-instructions .field-help-keys dt { line-height: 1.2; }
+  #field-instructions .field-help-keys dd { font-size: 11.5px; line-height: 1.34; }
+  #field-instructions .field-help-keys kbd { min-width: 20px; min-height: 20px; padding: 1px 4px; font-size: 9.5px; }
+  #field-instructions .help-mouse { font-size: 10.5px; }
+  #field-instructions .field-help-small { font-size: 10.5px; line-height: 1.32; }
+  #field-instructions .field-help-note, #field-instructions .field-tip { padding: 7px 9px; font-size: 11px; line-height: 1.38; }
+  #field-guide-preferences { padding: 4px 0 0; gap: 2px 10px; flex-wrap: wrap; }
+  #field-guide-preferences label { min-height: 32px; font-size: 11.5px; gap: 7px; }
+  #field-guide-enabled { width: 18px; height: 18px; }
+  #field-guide-repeat { min-height: 30px; padding: 5px 9px; font-size: 11px; }
+  #field-guide-status { font-size: 10.5px; }
+  #field-panel-guide > .field-menu-utilities { display: block; padding: 4px 0 0; border-top: 1px solid #a6947033; }
+  .field-menu-utilities .field-section-kicker { margin: 0 0 1px; font-size: 9px; line-height: 1.2; }
+  .field-menu-utilities .field-section-heading { margin: 0 0 2px; font-size: 18px; line-height: 1.1; }
+  #field-panel-guide #offline-status { margin: 2px 0 0; font-size: 10.5px; line-height: 1.35; }
+  #field-panel-guide #install-help { margin: 2px 0 0; font-size: 10.5px; line-height: 1.4; }
+  #field-panel-guide #install-help summary { min-height: 32px; padding: 4px 0; font-size: 11px; }
+  #field-panel-guide #install-help summary::after { font-size: 15px; }
+  #field-panel-guide #install-help p { margin: 3px 0 0; font-size: 10.5px; line-height: 1.4; }
+
+  #hunt-summary { width: calc(100vw - 16px); max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom)); border-radius: 5px 14px 14px 5px; }
+  .hunt-summary-heading { padding: 13px 16px 12px; gap: 10px; }
+  .report-eyebrow { margin-bottom: 3px; font-size: 9.5px; letter-spacing: .13em; }
+  #hunt-summary h2 { font-size: 27px; }
+  #summary-journal-open { min-height: 40px; padding: 6px 8px; font-size: 11.5px; gap: 7px; }
+  #summary-journal-open span { display: none; }
+  #hunt-summary-content { padding: 7px 16px 8px; }
+  #hunt-summary .field-notes-core { grid-template-columns: minmax(0, 1fr); row-gap: 13px; }
+  #hunt-summary .field-notes-ledger .field-notes-bag strong { font-size: 64px; }
+  #hunt-summary .field-notes-reading { gap: 11px; }
+  #hunt-summary .field-notes-reading .field-notes-story { font-size: 15px; line-height: 1.44; padding: 8px 0 8px 12px; }
+  #hunt-summary .field-notes-reading .field-dog-report { padding-top: 9px; }
+  #hunt-summary .field-notes-reading .dog-report { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  #hunt-summary .field-notes-reading .dog-report h3 { font-size: 19px; }
+  #hunt-summary .field-notes-reading .sh-result { padding: 10px 12px 9px; gap: 6px; }
+  #hunt-summary .field-notes-reading .sh-result-copy { display: block; }
+  #hunt-summary .field-notes-reading .sh-result-title { font-size: 20px; }
+  #hunt-summary .field-notes-reading .sh-result-counts { justify-self: start; margin-top: 3px; font-size: 14px; text-align: left; }
+  #hunt-summary .field-notes-reading .sh-result-lede { margin-top: 2px; font-size: 12px; line-height: 1.4; }
+  #hunt-summary .field-notes-reading .sh-result-breakdown { margin-top: 2px; font-size: 10.5px; line-height: 1.35; }
+  #hunt-summary .field-notes-reading .sh-seal { width: 66px; height: 66px; }
+  #hunt-summary .field-notes-reading .sh-seal strong { font-size: 16px; }
+  #hunt-summary .field-notes-reading .sh-result-foot { padding-top: 5px; }
+  #hunt-summary .field-notes-reading .sh-result-existing { font-size: 11px; }
+  #hunt-summary .field-notes-reading .sh-result-open { font-size: 10.5px; }
+  .hunt-summary-pager:not([hidden]) { padding: 5px 16px; }
+  #hunt-summary .hunt-summary-pager .fit-nav-button { min-height: 40px; padding: 5px 12px; font-size: 11.5px; }
+  #hunt-summary .hunt-summary-actions { padding: 10px 16px 12px; gap: 8px; }
+  #hunt-summary .hunt-summary-actions button { flex: 1 1 0; min-height: 44px; padding: 9px 10px; font-size: 12px; }
+  #hunt-summary .field-notes-career-page .field-notes-career { padding-left: 13px; }
+  #hunt-summary .field-notes-career-page .field-notes-career h3 { font-size: 24px; }
+}
+
+@media (min-width: 601px) and (max-width: 700px) {
+  #field-overlay .field-hunt-primary {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "dog" "shotgun" "challenge" "session";
+    gap: 13px;
+  }
+}
+
+@media (max-width: 380px) {
+  #field-overlay .field-menu-tabs button { font-size: 12px; gap: 5px; }
+  #field-overlay .field-menu-tabs button span { font-size: 11px; }
+  .field-help-keys > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) .field-notes-ledger .tailgate-print,
+  :root:not([data-reduced-motion="full"]) .field-notes-ledger .tailgate-print:hover { transform: none; }
+}
+:root[data-reduced-motion="reduce"] .field-notes-ledger .tailgate-print,
+:root[data-reduced-motion="reduce"] .field-notes-ledger .tailgate-print:hover { transform: none; }

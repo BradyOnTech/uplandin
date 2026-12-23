@@ -46,3 +46,11 @@ export function glareStrength(view: Dir3, sun: Dir3, elevationDeg: number): numb
   const angle = Math.acos(Math.min(1, Math.max(-1, cos))) / DEG;
   return low * smooth(GLARE_OUTER_DEG, GLARE_CORE_DEG, angle);
 }
+
+/** How much of the low sun's glare survives an overcast deck (0 clear to 1
+ *  full deck). The sky dome hides the disc under the same deck; a solid
+ *  rain or snow overcast leaves no screen glare for the gun to read. */
+export function weatherGlareScale(overcast: number): number {
+  const clear = Math.max(0, 1 - Math.min(1, Math.max(0, overcast)));
+  return clear * clear * clear;
+}

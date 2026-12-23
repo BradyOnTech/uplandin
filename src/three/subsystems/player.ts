@@ -11,6 +11,7 @@ import { ObstacleIndex } from '../../game/obstacleIndex';
 import { bindMouseLook } from '../mouseLook';
 import { touchMovement, touchSensitivity, opticalLookScale } from '../inputMode';
 import { stepLookCloser } from '../lookCloser';
+import { invertMouseLook, mouseLookSensitivity, onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
 import { HunterBreath, climbCosts, climbSpeedFactor } from '../../game/climbing';
 
 const WALK_SPEED = 2.2;
@@ -31,14 +32,10 @@ export class PlayerSystem implements Subsystem {
   private keys = new Set<string>();
   private yaw = Math.PI;
   private pitch = -0.16;
-  /**
-   * A gentle look the game asks for (bending to take a bird from the dog):
-   * the view eases toward `pitch` and the eye lowers by `stoop`. Any look
-   * input of the player's own releases the pitch at once.
-   */
-  private assist: { pitch: number | null; stoop: number } = { pitch: null, stoop: 0 };
-  private assistOverridden = false;
-  private stoop = 0;
+  /** Camera comfort, kept current through CAMERA_COMFORT_EVENT/media changes. */
+  private mouseSensitivity = 1;
+  private invertMouseY = false;
+  private reducedMotion = false;
   private pos = new THREE.Vector3(0, 0, 40);
   private vel = new THREE.Vector3();
   private bobPhase = 0;
@@ -89,6 +86,18 @@ export class PlayerSystem implements Subsystem {
     ctx.events.addEventListener('touch-sensitivity-change', () => {
       lookSensitivity = touchSensitivity('look'); swingSensitivity = touchSensitivity('swing');
     }, { signal });
+    this.mouseSensitivity = mouseLookSensitivity();
+    this.invertMouseY = invertMouseLook();
+    this.reducedMotion = reducedMotionActive();
+    const syncComfort = () => {
+      this.mouseSensitivity = mouseLookSensitivity();
+      this.invertMouseY = invertMouseLook();
+      const reduced = reducedMotionActive();
+      if (reduced && !this.reducedMotion) this.flinch = undefined;
+      this.reducedMotion = reduced;
+    };
+    const stopComfort = onCameraComfortChange(syncComfort);
+    signal.addEventListener('abort', stopComfort, { once: true });
     const clear = () => {
       const ids = [this.touchMove?.id, this.touchLook?.id];
       this.keys.clear(); this.touchMove = null; this.touchLook = null; this.vel.set(0, 0, 0); this.showStick();
@@ -107,20 +116,12 @@ export class PlayerSystem implements Subsystem {
     // A bird erupting at the hunter's feet makes them flinch: a short jerk of
     // the head, gone before the gun comes up. Real time, never slow motion.
     ctx.events.addEventListener('close-flush', ((event: CustomEvent<{ intensity: number }>) => {
-      if (this.captureMode || ctx.paused) return;
-      if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+      if (this.captureMode || ctx.paused || this.reducedMotion) return;
       const intensity = Math.max(0, Math.min(1, event.detail.intensity));
       this.flinch = { age: 0, pitch: THREE.MathUtils.degToRad(2.6) * intensity, roll: THREE.MathUtils.degToRad(1.1) * intensity * (Math.random() < .5 ? -1 : 1) };
     }) as EventListener, { signal });
-    ctx.events.addEventListener('look-assist', ((event: CustomEvent<{ pitch?: number | null; stoop?: number }>) => {
-      if (this.captureMode) return;
-      this.assist.pitch = typeof event.detail?.pitch === 'number' ? THREE.MathUtils.clamp(event.detail.pitch, -1.2, 1.2) : null;
-      this.assist.stoop = Math.max(0, Math.min(.5, event.detail?.stoop ?? 0));
-      this.assistOverridden = false;
-    }) as EventListener, { signal });
     ctx.events.addEventListener('hunt-touch-look', ((event: CustomEvent<{dx:number;dy:number}>) => {
       if (ctx.paused || this.captureMode) return;
-      this.assistOverridden = true;
       const optics = opticalLookScale(ctx.camera.fov);
       this.yaw -= event.detail.dx * .004 * swingSensitivity * optics;
       this.pitch = THREE.MathUtils.clamp(this.pitch - event.detail.dy * .004 * swingSensitivity * optics, -1.4, 1.4);
@@ -135,23 +136,26 @@ export class PlayerSystem implements Subsystem {
       const look = bindMouseLook(canvas, {
         signal, paused: () => ctx.paused || !!document.body?.classList.contains('touch-controls-active'),
         turn: (dx, dy) => {
-          this.assistOverridden = true;
           const optics = opticalLookScale(ctx.camera.fov);
-          this.yaw -= dx * .0022 * optics;
-          this.pitch = THREE.MathUtils.clamp(this.pitch - dy * .0022 * optics, -1.4, 1.4);
+          this.yaw -= dx * .0022 * optics * this.mouseSensitivity;
+          this.pitch = THREE.MathUtils.clamp(this.pitch - dy * .0022 * optics * this.mouseSensitivity * (this.invertMouseY ? -1 : 1), -1.4, 1.4);
           // Mouse movement and a trigger can arrive in the same frame.
           // Match touch swing: the shot must see the latest camera direction.
           this.place(ctx);
         },
         fallbackChanged: active => {
+          const controls = document.getElementById('controls');
           let hint = document.getElementById('mouse-look-fallback');
           if (!hint && active) {
             hint = document.createElement('div'); hint.id = 'mouse-look-fallback';
             hint.textContent = document.body.classList.contains('training-field') ? 'Drag to look · WASD to walk · Z whoa · X hunt on · C cast · V hunt dead · Q recall'
               : document.body.classList.contains('falconry-hunt') ? 'Drag to look · Space slips the hawk' : 'Drag to look · F toggles aim · Space shoots';
-            document.getElementById('controls')?.append(hint);
+            (controls ?? document.body)?.append(hint);
           }
           if (hint) hint.hidden = !active;
+          // The drag-look notice is operational, not optional coaching: clear
+          // the retired legend's hidden flag only while this fallback is live.
+          if (controls) controls.hidden = !active;
         },
       });
       ctx.events.addEventListener('pause', look.release, { signal });
@@ -184,7 +188,9 @@ export class PlayerSystem implements Subsystem {
           if (this.touchLook) return;
           this.touchLook = { id: event.pointerId, x: event.clientX, y: event.clientY };
         }
-        canvas.setPointerCapture(event.pointerId);
+        // On a touchscreen laptop a finger can land while the mouse is captured,
+        // and the browser refuses to track any other pointer until it is freed.
+        if (!document.pointerLockElement) canvas.setPointerCapture(event.pointerId);
         this.showStick();
       }, { signal });
       canvas.addEventListener('pointermove', (event) => {
@@ -193,7 +199,6 @@ export class PlayerSystem implements Subsystem {
           Object.assign(this.touchMove, touchMovement(event.clientX - this.touchMove.x, event.clientY - this.touchMove.y));
           this.showStick();
         } else if (this.touchLook?.id === event.pointerId) {
-          this.assistOverridden = true;
           this.yaw -= (event.clientX - this.touchLook.x) * 0.004 * lookSensitivity;
           this.pitch = THREE.MathUtils.clamp(this.pitch - (event.clientY - this.touchLook.y) * 0.004 * lookSensitivity, -1.4, 1.4);
           this.touchLook.x = event.clientX; this.touchLook.y = event.clientY;
@@ -249,8 +254,10 @@ export class PlayerSystem implements Subsystem {
   }
   private place(ctx: Ctx): void {
     const ground = ctx.get<TerrainSystem>('terrain').heightAt(this.pos.x, this.pos.z);
-    ctx.camera.position.set(this.pos.x, ground + EYE - this.stoop + this.reviewLift + Math.sin(this.bobPhase) * 0.018, this.pos.z);
-    const kick = this.flinch ? flinchEnvelope(this.flinch.age) : 0;
+    // Reduced motion keeps the eye level while walking and suppresses the flinch.
+    const bob = this.reducedMotion ? 0 : Math.sin(this.bobPhase) * 0.018;
+    ctx.camera.position.set(this.pos.x, ground + EYE + this.reviewLift + bob, this.pos.z);
+    const kick = !this.reducedMotion && this.flinch ? flinchEnvelope(this.flinch.age) : 0;
     ctx.camera.rotation.set(this.pitch + (this.flinch?.pitch ?? 0) * kick, this.yaw, (this.flinch?.roll ?? 0) * kick, 'YXZ');
   }
   private flinch?: { age: number; pitch: number; roll: number };
@@ -263,10 +270,6 @@ export class PlayerSystem implements Subsystem {
     }
     this.waterDepth = this.water?.depthAtWorld(this.pos.x, this.pos.z) ?? 0;
     this.hunt ??= ctx.get<Hunt3DSystem>('hunt3d');
-    if (dt > 0 && !ctx.paused) {
-      if (this.assist.pitch !== null && !this.assistOverridden) this.pitch += (this.assist.pitch - this.pitch) * (1 - Math.exp(-dt * 5.5));
-      this.stoop += (this.assist.stoop - this.stoop) * (1 - Math.exp(-dt * 6.5));
-    }
     if (dt > 0 && !this.captureMode && !ctx.paused && this.hunt.falconry?.phase !== 'picking-up') {
       const f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - (this.touchMove?.dy ?? 0);
       const s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + (this.touchMove?.dx ?? 0);

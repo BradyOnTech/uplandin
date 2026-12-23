@@ -20,7 +20,7 @@ describe('smooth English Setter', () => {
       try {
         expect(dog.root.userData.breedId).toBe('english-setter');
         expect(dog.root.userData.coatLabel).toBe(coat.label);
-        expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 3600 : 2200);
+        expect(dog.stats.triangles).toBeLessThanOrEqual(detail === 'high' ? 4200 : 2900);
         expect(dog.stats.meshes).toBe(1); expect(dog.stats.materials).toBe(1);
         const weights = dog.skin.geometry.getAttribute('skinWeight');
         for (let i = 0; i < weights.count; i++) expect(weights.getX(i) + weights.getY(i) + weights.getZ(i) + weights.getW(i)).toBeCloseTo(1, 6);

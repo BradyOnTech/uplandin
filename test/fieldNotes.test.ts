@@ -31,6 +31,20 @@ describe('Property field notes', () => {
     hunt.doubles = 1;
     expect(fieldNotes(hunt, 1, 5).rows).toContainEqual({ label: 'Doubles', value: '1' });
   });
+  it('exposes the observed story with the real dog name without changing the outcome rows or warning', () => {
+    const hunt = createHunt(getArea('quail-fields'), mulberry32(1), { dropPointId: 'south-gate', wind: 'breezy', condition: 'frost', timeOfDay: 'morning' });
+    hunt.fieldObservations = {
+      rises: [{ speciesId: 'bobwhite', birdsUp: 3, pointed: true, pos: { ...getArea('quail-fields').dropPoints[0].position } }],
+      shotsFired: 0,
+    };
+    hunt.escaped = 3; hunt.dogWork[0].points = 1; hunt.dogWork[0].pointFlushes = 1;
+    const notes = fieldNotes(hunt, 1, 120, ['Mabel']);
+    expect(notes.story.lines).toEqual(['At South Gate on a frosty, breezy morning, Mabel held three bobwhite; no shot was fired.']);
+    expect(notes.story.next).toContain('mount when the covey rises');
+    expect(notes.note).toBe('No birds in the bag this time.');
+    expect(notes.rows).toContainEqual({ label: 'Point flushes', value: '1' });
+    expect(fieldNotes(hunt, 1, 120)).toEqual(fieldNotes(hunt, 1, 120));
+  });
 });
 
 describe('Career field notes', () => {

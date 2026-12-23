@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { GroundSample, LandscapeModel } from '../../game/landscape';
 import type { Ctx, Subsystem } from '../engine';
-import { P, TOD, type TimeOfDay } from '../palette';
+import { P, type TodSpec } from '../palette';
 import { QuailTerrain } from './quailTerrain';
 import { ChukarTerrain } from './chukarTerrain';
 import { PropertyTerrain, type PrairieCanopySurface } from './propertyTerrain';
+import { GroundWeather, groundCloudShade } from './groundWeather';
 
 /*
  * TERRAIN subsystem: the ground under the hunt. Gentle rolling prairie —
@@ -124,7 +125,7 @@ diffuseColor.rgb = mix( diffuseColor.rgb, uCoolTint, gCool );
 // scrolling soft mask — two crossed sines make ~35-55 m dapples that
 // drift with the wind. GrassSystem runs the IDENTICAL formula off the
 // same clock so tufts and ground darken as one mass. Full-cover noon
-// only (uCloudShK gates by cloudAmount and sun height in applyTod).
+// only (uCloudShK gates by cloud amount, sun height and clear-sky fraction).
 float gCs = sin( vWPos.x * 0.085 + uCloudT ) * sin( vWPos.z * 0.058 + 1.7 + uCloudT * 0.73 );
 diffuseColor.rgb *= 1.0 - 0.2 * smoothstep( 0.3, 0.75, gCs ) * uCloudShK;
 `;
@@ -163,6 +164,7 @@ export class TerrainSystem implements Subsystem {
     uWetK: { value: 0 },
     uWetLine: { value: 0 },
   };
+  private readonly weather = new GroundWeather();
 
   constructor(private readonly landscape: LandscapeModel) {
     this.noise = makeNoise(landscape.area.terrain.seed);
@@ -213,8 +215,8 @@ export class TerrainSystem implements Subsystem {
     return mat;
   }
 
-  private applyTod(tod: TimeOfDay): void {
-    const spec = TOD[tod];
+  /** Write one live weather day to the ground-light uniforms (no allocation). */
+  private readonly writeWeather = (spec: TodSpec, overcast: number): void => {
     const az = THREE.MathUtils.degToRad(spec.sunAzimuth);
     this.drench.uSunXZ.value.set(Math.sin(az), Math.cos(az));
     this.drench.uSunTint.value.setHex(spec.groundSunTint);
@@ -226,10 +228,9 @@ export class TerrainSystem implements Subsystem {
     // Cloud dapples only under a committed cumulus deck with the sun high
     // enough that a cloud's shadow lands near the cloud (golden hours
     // throw them out of frame anyway — and their long prop shadows are
-    // the hero there).
-    this.drench.uCloudShK.value =
-      spec.cloudAmount * THREE.MathUtils.clamp((spec.sunElevation - 15) / 20, 0, 1);
-  }
+    // the hero there). A continuous overcast has no clear-sky cumulus.
+    this.drench.uCloudShK.value = groundCloudShade(spec, overcast);
+  };
 
   heightAt(x: number, z: number): number {
     return this.landscape.heightAtWorld(x, z);
@@ -437,8 +438,8 @@ export class TerrainSystem implements Subsystem {
 
     this.buildSkirt(ctx);
 
-    this.applyTod(ctx.timeOfDay);
-    ctx.events.addEventListener('tod', ((e: CustomEvent) => this.applyTod(e.detail)) as EventListener);
+    this.weather.start(this.landscape.area.id, ctx.timeOfDay, this.writeWeather);
+    ctx.events.addEventListener('tod', ((e: CustomEvent) => this.weather.setTod(ctx, e.detail, this.writeWeather)) as EventListener);
   }
 
   /**
@@ -541,11 +542,12 @@ export class TerrainSystem implements Subsystem {
   }
 
   /** One uniform write per frame: the cloud-shade mask drifts with time. */
-  update(ctx: Ctx): void {
+  update(ctx: Ctx, dt = 0): void {
     this.view.x = ctx.camera.position.x; this.view.z = ctx.camera.position.z;
+    if (this.mesh) this.weather.update(ctx, ctx.timeOfDay, dt, this.writeWeather);
     this.quail?.update(ctx);
     this.chukar?.update(ctx);
-    this.property?.update(ctx);
+    this.property?.update(ctx, dt);
     this.drench.uCloudT.value = ctx.time * 0.14;
   }
 

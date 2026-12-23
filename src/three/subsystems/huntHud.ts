@@ -8,8 +8,18 @@ import { nextHuntUrl } from '../../game/huntSeed';
 import { huntingDoctrine } from '../../game/huntDoctrine';
 import { huntAreaAt } from '../../game/huntAreas';
 import { renderFieldNotes } from '../fieldNotes';
+import { addTailgatePrint, organizeFieldReport, type FieldReportLayout } from '../fieldReportView';
+import { renderFalconryResultNotes } from '../falconryResultNotes';
+import { renderSignatureHuntResult } from '../signatureHuntCard';
+import { parseSignatureHuntId, signatureHuntSummary, type SignatureHuntSummary } from '../../game/signatureHunt';
 import { focusedFieldDog } from '../fieldDogFocus';
-import { dogRelativeBearing, dogWorkLabel, fieldCompassHeading, fieldSearchGuidance, pointApproachCue, pheasantPointGuidance, trackingApproachGuidance } from '../dogLocator';
+import { huntAssists, onHuntAssists } from '../assistsRuntime';
+import { dogLiveCallout, type DogFeedbackEvent } from '../dogFeedback';
+import { guideContextKey } from '../fieldGuide';
+import { HANDOFF } from '../handoff';
+import { dogRelativeBearing, fieldSearchGuidance, pheasantPointGuidance, trackingApproachGuidance } from '../dogLocator';
+import { headingView, hudAlert, hudHandoff, hudPhase, hudPhaseCarriesShells, hudTally, locatorView, nearestRotation, windArrowDeg } from '../fieldHudModel';
+import { windFrontHudView } from '../../game/windFront';
 import type { Ctx, Subsystem } from '../engine';
 import type { BirdsSystem } from './birds';
 import type { HunterMark } from '../../game/marks';
@@ -32,6 +42,15 @@ function markNames(mark: HunterMark): [string, string] {
 
 /** Touch hints name buttons; keyboard hints name keys. Safe without a DOM. */
 const touchControlsActive = () => typeof document !== 'undefined' && !!document.body?.classList.contains('touch-controls-active');
+/** The quiet delivery moment lasts through the lift, admire and stow beats.
+ * The bird leaves the hand at the end of stow; the return beat can speak again. */
+const DELIVERY_MOMENT_S = HANDOFF.liftS + HANDOFF.admireS + HANDOFF.stowS;
+/** Ignore pre-entry simulation frames when judging whether the dog has worked. */
+const fieldIsLive = (): boolean => {
+  if (typeof document === 'undefined') return true;
+  const overlay = document.getElementById('field-overlay');
+  return !overlay || (overlay.hidden && !document.body?.classList.contains('hunt-arriving'));
+};
 
 /** DOM presentation adapter for the shared hunt snapshot. */
 export class HuntHudSystem implements Subsystem {
@@ -45,17 +64,18 @@ export class HuntHudSystem implements Subsystem {
   private tally: HTMLElement | null = null;
   private phase: HTMLElement | null = null;
   private beacon: HTMLElement | null = null;
-  private fieldIdentity: HTMLElement | null = null;
-  private fieldMethod: HTMLElement | null = null;
   private heading: HTMLElement | null = null;
-  /** Names the hunt area underfoot on grounds built of named areas. */
-  private place: HTMLElement | null = null;
-  private placeText = '';
-  private placePoint = { x: 0, y: 0 };
+  private headingCardinal: HTMLElement | null = null;
+  private headingDegrees: HTMLElement | null = null;
+  private dialNeedle: SVGElement | null = null;
+  private truckElement: HTMLElement | null = null;
   private truckDirection: HTMLElement | null = null;
   private truckDistance: HTMLElement | null = null;
-  private windDirection: HTMLElement | null = null;
+  private windDirection: SVGElement | null = null;
   private windStrength: HTMLElement | null = null;
+  private windElement: HTMLElement | null = null;
+  private lastDialAngle = NaN;
+  private dogHasWorked = false;
   /** The hunter's latest mark: where he watched a miss go down. */
   private mark: HTMLElement | null = null;
   private markDirection: HTMLElement | null = null;
@@ -65,13 +85,16 @@ export class HuntHudSystem implements Subsystem {
   /** When the latest mark was made (field time), for the cast cue. */
   private markedAt = -Infinity;
   private guidance: HTMLElement | null = null;
+  private guideLine: HTMLElement | null = null;
   private locator: HTMLElement | null = null;
   private dogDirection: HTMLElement | null = null;
   private dogStatus: HTMLElement | null = null;
   private dogDistance: HTMLElement | null = null;
   private summary: HTMLElement | null = null;
   private summaryCopy: HTMLElement | null = null;
+  private summaryReport: FieldReportLayout | null = null;
   private summaryPager: FitPager | null = null;
+  private signatureCard: SignatureHuntSummary | null = null;
   private endButton: HTMLButtonElement | null = null;
   private frozen = false;
   private summaryShown = false;
@@ -80,6 +103,8 @@ export class HuntHudSystem implements Subsystem {
   private lastRetrieved = 0;
   private deliveryNoticeUntil = 0;
   private lastPhase = '';
+  private lastGuideContext = '';
+  private lastGuideText = '';
   private lastEncounter = '';
   private lastBeacon = '';
   private lastDogAngle = NaN;
@@ -94,9 +119,11 @@ export class HuntHudSystem implements Subsystem {
   private dogCallout: HTMLElement | null = null;
   private dogCalloutUntil = 0;
   private milestoneHeld = 0;
+  private calloutTier: number | null = null;
 
   init(ctx: Ctx): void {
     this.frozen = new URLSearchParams(location.search).has('capture');
+    this.signatureCard = signatureHuntSummary(parseSignatureHuntId(location.search));
     this.hunt = ctx.get<Hunt3DSystem>('hunt3d');
     this.birds = ctx.get<BirdsSystem>('birds');
     this.gun = ctx.get<GunSystem>('gun');
@@ -112,6 +139,21 @@ export class HuntHudSystem implements Subsystem {
     this.summary = document.getElementById('hunt-summary');
     this.summaryCopy = document.getElementById('hunt-summary-copy');
     this.endButton = document.getElementById('end-hunt') as HTMLButtonElement | null;
+    this.heading = document.getElementById('field-heading');
+    this.headingCardinal = this.heading?.querySelector<HTMLElement>('.field-cardinal') ?? null;
+    this.headingDegrees = this.heading?.querySelector<HTMLElement>('.field-degrees') ?? null;
+    this.dialNeedle = document.getElementById('field-dial-needle') as unknown as SVGElement | null;
+    this.windDirection = document.getElementById('field-wind-arrow') as unknown as SVGElement | null;
+    this.windStrength = document.getElementById('field-wind-strength');
+    this.windElement = this.windDirection?.parentElement ?? null;
+    this.guidance = document.getElementById('field-guidance');
+    this.guideLine = document.getElementById('first-hunt-guide');
+    this.truckElement = this.beacon?.querySelector<HTMLElement>('.field-truck') ?? null;
+    this.truckDirection = this.beacon?.querySelector<HTMLElement>('.field-truck .field-compass-arrow') ?? null;
+    this.truckDistance = this.beacon?.querySelector<HTMLElement>('.field-truck .field-compass-distance') ?? null;
+    this.mark = this.beacon?.querySelector<HTMLElement>('.field-mark') ?? null;
+    this.markDirection = this.beacon?.querySelector<HTMLElement>('.field-mark .field-compass-arrow') ?? null;
+    this.markDistance = this.beacon?.querySelector<HTMLElement>('.field-mark .field-compass-distance') ?? null;
     if (this.panel) {
       this.panel.hidden = this.frozen;
       // Only encounter changes announce themselves. The compass and distance
@@ -123,79 +165,28 @@ export class HuntHudSystem implements Subsystem {
       const doctrine = huntingDoctrine(area.id);
       this.panel.dataset.area = area.id;
       this.panel.dataset.huntStyle = doctrine.style;
-      this.fieldIdentity = document.createElement('div');
-      this.fieldIdentity.id = 'field-identity';
-      const property = document.createElement('div');
-      property.className = 'field-property';
-      const name = document.createElement('span');
-      name.className = 'field-property-name'; name.textContent = area.name;
-      const entry = document.createElement('span');
-      entry.className = 'field-property-entry'; entry.textContent = `${drop.name} entry`;
-      this.place = entry; this.placeText = entry.textContent;
-      property.append(name, entry);
-      this.heading = document.createElement('span');
-      this.heading.id = 'field-heading'; this.heading.setAttribute('aria-label', 'Heading');
-      this.fieldIdentity.append(property, this.heading);
-      this.panel.prepend(this.fieldIdentity);
-      this.fieldMethod = document.createElement('div');
-      this.fieldMethod.id = 'field-method-live';
-      this.fieldMethod.setAttribute('aria-label', `Hunting method: ${this.hunt.falconry ? 'Goshawk from the fist' : doctrine.method}`);
-      const methodLabel = document.createElement('span');
-      methodLabel.className = 'field-method-label'; methodLabel.textContent = 'METHOD';
-      const methodCopy = document.createElement('span');
-      methodCopy.className = 'field-method-copy'; methodCopy.textContent = this.hunt.falconry ? 'GOSHAWK · FROM THE FIST' : doctrine.method;
-      this.fieldMethod.append(methodLabel, methodCopy);
-      this.panel.append(this.fieldMethod);
-      this.guidance = document.createElement('div'); this.guidance.id = 'field-guidance';
-      this.guidance.textContent = fieldSearchGuidance(area.id);
-      this.panel.append(this.guidance);
+      if (this.truckElement) this.truckElement.title = `Parked at ${drop.name}`;
+      if (this.windElement) this.windElement.title = 'Direction the wind is blowing';
+      if (this.guidance) this.guidance.textContent = fieldSearchGuidance(area.id);
       const landmark = area.landmarks.find(item => item.kind !== 'gate');
       if (landmark) {
         const world = this.hunt.simToWorld(landmark.position.x, landmark.position.y, { x: 0, z: 0 });
         this.mainLandmark = { name: landmark.name, x: world.x, z: world.z };
       }
     }
-    if (this.beacon) {
-      const truck = document.createElement('span'); truck.className = 'field-truck';
-      truck.title = `Parked at ${this.hunt.dropPoint().name}`;
-      const truckLabel = document.createElement('span'); truckLabel.textContent = 'TRUCK';
-      this.truckDirection = document.createElement('span'); this.truckDirection.className = 'field-compass-arrow';
-      this.truckDirection.textContent = '↑'; this.truckDirection.setAttribute('aria-hidden', 'true');
-      this.truckDistance = document.createElement('span'); this.truckDistance.className = 'field-compass-distance';
-      truck.append(truckLabel, this.truckDirection, this.truckDistance);
-      const wind = document.createElement('span'); wind.className = 'field-wind';
-      wind.title = 'Direction the wind is blowing';
-      const windLabel = document.createElement('span'); windLabel.textContent = 'WIND';
-      this.windDirection = document.createElement('span'); this.windDirection.className = 'field-compass-arrow';
-      this.windDirection.textContent = '↑'; this.windDirection.setAttribute('aria-hidden', 'true');
-      this.windStrength = document.createElement('span');
-      wind.append(windLabel, this.windDirection, this.windStrength);
-      // Where he saw a miss go down: an arrow and the yards, while he remembers it.
-      this.mark = document.createElement('span'); this.mark.className = 'field-mark'; this.mark.hidden = true;
-      this.mark.title = 'Where you marked a bird down';
-      const markLabel = document.createElement('span'); markLabel.textContent = 'MARK';
-      this.markDirection = document.createElement('span'); this.markDirection.className = 'field-compass-arrow';
-      this.markDirection.textContent = '↑'; this.markDirection.setAttribute('aria-hidden', 'true');
-      this.markDistance = document.createElement('span'); this.markDistance.className = 'field-compass-distance';
-      this.mark.append(markLabel, this.markDirection, this.markDistance);
-      this.beacon.replaceChildren(truck, this.mark, wind);
-    }
     if (this.summary) this.summary.hidden = true;
     const options = { signal: this.abort.signal };
     // What the dog did with a command, or a moment of its work, for a few seconds.
     this.dogCallout = document.getElementById('dog-callout');
-    ctx.events.addEventListener('dog-feedback', ((event: CustomEvent<string>) => {
-      // A milestone holds the line for its first two seconds.
-      if (!this.dogCallout || this.frozen || this.fieldTime < this.milestoneHeld) return;
-      this.dogCallout.textContent = event.detail;
-      this.dogCallout.classList.remove('milestone');
-      this.dogCallout.hidden = false;
-      this.dogCalloutUntil = this.fieldTime + 2.8;
-    }) as EventListener, options);
+    this.bindCalloutEvents(ctx.events, options);
+    // A kit change must never leave the previous gear's callout on screen.
+    onHuntAssists(() => { if (this.calloutTier !== null) this.dismissGearCallout(); }, this.abort.signal);
     // The tailgate photo arrives once the report is up.
     ctx.events.addEventListener('tailgate-photo', ((event: CustomEvent<{ full: string }>) => {
       if (!this.summaryCopy) return;
-      renderTailgatePhoto(this.summaryCopy, event.detail.full, tailgateFileName(this.hunt.areaConfig().id));
+      const fileName = tailgateFileName(this.hunt.areaConfig().id);
+      if (this.summaryReport) addTailgatePrint(this.summaryReport, event.detail.full, fileName);
+      else renderTailgatePhoto(this.summaryCopy, event.detail.full, fileName);
       this.summaryPager?.refresh();
     }) as EventListener, options);
     // He watched a miss go down: say so, the way a partner would.
@@ -206,20 +197,16 @@ export class HuntHudSystem implements Subsystem {
       this.dogCallout.classList.remove('milestone');
       this.dogCallout.hidden = false;
       this.dogCalloutUntil = this.fieldTime + 3.2;
-    }) as EventListener, options);
-    ctx.events.addEventListener('hunt-milestone', ((event: CustomEvent<string>) => {
-      if (!this.dogCallout || this.frozen) return;
-      this.dogCallout.textContent = event.detail;
-      this.dogCallout.classList.add('milestone');
-      this.dogCallout.hidden = false;
-      this.dogCalloutUntil = this.fieldTime + 4.5;
-      this.milestoneHeld = this.fieldTime + 2;
+      this.calloutTier = null;
     }) as EventListener, options);
     // Graphics may have changed in Pause after this HUD was initialized.
     const preparationHref = () => build3DPreparationHref(location.search, this.hunt.areaConfig().id, this.hunt.dropPoint().id);
     if (isFalconryPractice(location.search) || this.hunt.training) document.getElementById('hunt-again')!.textContent = this.hunt.training ? 'Try this course again' : 'New drill';
     if (this.hunt.training) {
       document.getElementById('hunt-menu')!.textContent = 'Choose another drill';
+      document.getElementById('summary-journal-open')!.hidden = true;
+    } else if (this.signatureCard) {
+      document.getElementById('hunt-again')!.textContent = 'Replay the card';
       document.getElementById('summary-journal-open')!.hidden = true;
     }
     document.getElementById('hunt-again')?.addEventListener('click', () => {
@@ -237,10 +224,73 @@ export class HuntHudSystem implements Subsystem {
     }, options);
   }
 
+  /** A visible first-hunt guide line owns the empty-gun reload instruction.
+   * Read the marker without layout reads so the HUD stays allocation-light. */
+  private guideOwnsReload(): boolean {
+    const line = this.guideLine;
+    return !!line && !line.hidden && line.dataset.cue === 'reload';
+  }
+
+  private dismissGearCallout(): void {
+    if (!this.dogCallout) return;
+    this.dogCallout.hidden = true;
+    this.dogCallout.textContent = '';
+    this.dogCallout.classList.remove('milestone');
+    this.dogCalloutUntil = 0;
+    this.milestoneHeld = 0;
+    this.calloutTier = null;
+  }
+
+  private refreshCalloutGear(): void {
+    if (!this.dogCallout || this.dogCallout.hidden || this.calloutTier === null) return;
+    if (this.calloutTier !== this.hunt.trackingGearTier()) this.dismissGearCallout();
+  }
+
+  private handleDogFeedback(event: CustomEvent<string>): void {
+    // A milestone holds the line for its first two seconds.
+    if (!this.dogCallout || this.frozen || this.fieldTime < this.milestoneHeld) return;
+    this.refreshCalloutGear();
+    const meta = (event as DogFeedbackEvent).dogFeedback;
+    const tier = this.hunt.trackingGearTier();
+    const text = dogLiveCallout(meta, event.detail, tier);
+    if (!text) return;
+    this.dogCallout.textContent = text;
+    this.dogCallout.classList.remove('milestone');
+    this.dogCallout.hidden = false;
+    this.dogCalloutUntil = this.fieldTime + 2.8;
+    this.calloutTier = meta ? tier : null;
+  }
+
+  private handleHuntMilestone(event: CustomEvent<string>): void {
+    if (!this.dogCallout || this.frozen) return;
+    this.refreshCalloutGear();
+    const meta = (event as DogFeedbackEvent).dogFeedback;
+    const tier = this.hunt.trackingGearTier();
+    const text = dogLiveCallout(meta, event.detail, tier);
+    if (!text) return;
+    this.dogCallout.textContent = text;
+    this.dogCallout.classList.add('milestone');
+    this.dogCallout.hidden = false;
+    this.dogCalloutUntil = this.fieldTime + 4.5;
+    this.milestoneHeld = this.fieldTime + 2;
+    this.calloutTier = meta ? tier : null;
+  }
+
+  private bindCalloutEvents(events: EventTarget, options?: AddEventListenerOptions): void {
+    events.addEventListener('dog-feedback', ((event: CustomEvent<string>) => this.handleDogFeedback(event)) as EventListener, options);
+    events.addEventListener('hunt-milestone', ((event: CustomEvent<string>) => this.handleHuntMilestone(event)) as EventListener, options);
+  }
+
   update(ctx: Ctx, dt: number): void {
     if (this.frozen) return;
     this.fieldTime += dt;
-    if (this.dogCallout && !this.dogCallout.hidden && this.fieldTime >= this.dogCalloutUntil) this.dogCallout.hidden = true;
+    const tier = this.hunt.trackingGearTier();
+    this.refreshCalloutGear();
+    if (this.dogCallout && !this.dogCallout.hidden && this.fieldTime >= this.dogCalloutUntil) {
+      this.dogCallout.hidden = true;
+      this.dogCallout.textContent = '';
+      this.calloutTier = null;
+    }
     const hunt = this.hunt.huntState();
     let downOnGround = 0;
     let retrieved = 0;
@@ -249,35 +299,58 @@ export class HuntHudSystem implements Subsystem {
       else if (bird.state === 'retrieved') retrieved++;
     }
 
-    const hawk=this.hunt.falconry;
-    const tally = this.hunt.training ? `TRAINING · REP ${this.hunt.training.snapshot().round}/${this.hunt.training.roundCount}` : hawk ? `Bag ${hawk.recovered} · Flights ${hawk.flights} · Catches ${hawk.catches}` : `Bag ${retrieved} · Down ${downOnGround} · Shells ${this.gun.shellsRemaining()}/${this.gun.shellCapacity()}`;
-    if (retrieved > this.lastRetrieved) this.deliveryNoticeUntil = this.fieldTime + 3;
+    const hawk = this.hunt.falconry;
+    const shells = this.gun.shellsRemaining();
+    const capacity = this.gun.shellCapacity();
+    const reloading = this.gun.isReloading();
+    const trainingSnap = this.hunt.training?.snapshot?.() ?? null;
+    const freshDelivery = retrieved > this.lastRetrieved;
+    if (freshDelivery) this.deliveryNoticeUntil = this.fieldTime + DELIVERY_MOMENT_S;
     this.lastRetrieved = retrieved;
-    if (tally !== this.lastTally) {
-      if (this.tally) this.tally.textContent = tally;
-      this.lastTally = tally;
-    }
 
-    if (this.place) {
-      // The hunt area you're in, as you walk into it; winded after a climb.
-      const point = this.hunt.worldToSim(ctx.camera.position.x, ctx.camera.position.z, this.placePoint);
-      const area = huntAreaAt(this.hunt.areaConfig(), point.x, point.y);
-      const winded = ctx.get<PlayerSystem>('player').breath?.winded() ?? false;
-      const text = `${area ? area.name : `${this.hunt.dropPoint().name} entry`}${winded ? ' · winded' : ''}`;
-      if (text !== this.placeText) { this.place.textContent = text; this.placeText = text; }
-    }
     const dogs = Array.from({ length: this.hunt.dogCount() }, (_, slot) => this.hunt.dog(slot));
     const trackedDog = this.hunt.training ? dogs[0] : focusedFieldDog(dogs);
     if (trackedDog) this.hunt.simToWorld(trackedDog.pos.x, trackedDog.pos.y, this.dogWorld);
+    if (trackedDog && trackedDog.state !== 'heel' && trackedDog.state !== 'recalled' && fieldIsLive()) this.dogHasWorked = true;
     const dogDx = this.dogWorld.x - ctx.camera.position.x;
     const dogDz = this.dogWorld.z - ctx.camera.position.z;
     const dogRange = Math.hypot(dogDx, dogDz);
     const rise = this.birds.isRiseActive();
-    const encounter = rise ? 'rise' : trackedDog?.state === 'pointing' ? 'point'
-      : trackedDog?.state === 'retrieving' ? 'retrieve' : 'search';
-    if (this.panel && encounter !== this.lastEncounter) {
-      this.panel.dataset.encounter = encounter; this.lastEncounter = encounter;
+    const mounted = typeof this.gun.mountProgress === 'function' ? this.gun.mountProgress() > .01 : false;
+    // The quiet handoff begins only as the returning dog reaches the hunter,
+    // not during the whole carry back across the field.
+    const handoff = hudHandoff(trackedDog) && dogRange <= HANDOFF.reachM + 1.2;
+    const alert = hudAlert(rise, mounted);
+    // Encounter is another DOM surface of the same gear contract: Bell stays
+    // in search, Beeper only marks point, GPS may mark point and recovery.
+    const encounter = rise ? 'rise' : trackedDog?.state === 'pointing' && tier >= 1 ? 'point'
+      : trackedDog?.state === 'retrieving' && tier >= 2 ? 'retrieve' : 'search';
+    const trackingGuidance = trackedDog?.state === 'tracking' && tier >= 2
+      ? trackingApproachGuidance(dogRange, hunt.areaId, trackedDog.scentStage, trackedDog.waitingForHandler) : null;
+    const trackingCue = trackingGuidance?.headline ?? null;
+    // Any observable interruption permanently supersedes the delivery beat.
+    // Bell-only (tier 0) does not react to a hidden point; beeper (1) may react
+    // to its point, and GPS (2+) also to every scent-work state regardless of
+    // whether the habitat authored extra guidance copy. Tracking on the very
+    // release frame still lets the delivery moment appear once; persistent
+    // tracking ends it from the next update. A rise or raised gun, a new
+    // handoff, or a new point always wins and never returns afterwards.
+    const trackingInterrupt = tier >= 2 && trackedDog?.state === 'tracking' && !freshDelivery;
+    const deliveryInterrupted = alert !== '' || handoff
+      || (tier >= 1 && trackedDog?.state === 'pointing')
+      || (tier >= 2 && !!trackedDog && (trackedDog.state === 'whoa' || trackedDog.state === 'seeking'
+        || trackedDog.state === 'retrieving' || trackingInterrupt));
+    if (deliveryInterrupted) this.deliveryNoticeUntil = 0;
+    const deliveryNotice = this.fieldTime < this.deliveryNoticeUntil;
+    if (this.panel) {
+      if (encounter !== this.lastEncounter) { this.panel.dataset.encounter = encounter; this.lastEncounter = encounter; }
+      if (this.panel.dataset.alert !== alert) this.panel.dataset.alert = alert;
+      const handoffValue = handoff ? 'true' : 'false';
+      if (this.panel.dataset.handoff !== handoffValue) this.panel.dataset.handoff = handoffValue;
+      const deliveredValue = alert === '' && deliveryNotice ? 'true' : 'false';
+      if (this.panel.dataset.delivered !== deliveredValue) this.panel.dataset.delivered = deliveredValue;
     }
+    const yaw = ctx.camera.rotation.y;
     // A bird on its way to hand holds the hunt open; ending with others down loses them.
     const fetching = dogs.some(dog => dog.carryingBirdId !== null || dog.state === 'retrieving')
       || hunt.birds.some(bird => bird.state === 'downed' && bird.fallPending);
@@ -287,87 +360,86 @@ export class HuntHudSystem implements Subsystem {
       const label = this.hunt.training ? 'End training' : lost > 0 ? `End hunt (leaves ${lost} bird${lost === 1 ? '' : 's'})` : 'End hunt';
       if (this.endButton.textContent !== label) this.endButton.textContent = label;
     }
-    const shells = this.gun.shellsRemaining();
-    const capacity = this.gun.shellCapacity();
-    // What the hunter can know depends on the tracking gear: GPS reads out
-    // the dog's work and distance, a beeper only says it is on point, a bell
-    // says nothing the hunter cannot hear and see.
-    const tier = this.hunt.trackingGearTier();
-    const trackingGuidance = trackedDog?.state === 'tracking' && tier >= 2
-      ? trackingApproachGuidance(dogRange, hunt.areaId, trackedDog.scentStage, trackedDog.waitingForHandler) : null;
-    const trackingCue = trackingGuidance?.headline ?? null;
-    const phase = this.hunt.training?.stage.drill === 'honoring' ? 'MENTOR ON POINT · HOLD YOUR DOG’S BACK'
-      : this.hunt.training && rise ? 'PRACTICE BIRD RISE · KEEP THE DOG STEADY' : hawk ? (hawk.phase === 'fist' ? (trackedDog?.state === 'pointing' ? 'DOG ON POINT · WALK IN FOR THE FLUSH' : trackedDog?.state === 'heel' ? 'HAWK ON FIST · Q SENDS DOG HUNTING' : 'HAWK ON FIST · WORKING COVER') : hawk.phase === 'on-quarry' || hawk.phase === 'settling' ? 'HAWK HAS QUARRY · WALK IN' : hawk.phase === 'picking-up' ? 'PICKING UP ONTO THE FIST' : hawk.phase === 'returning' ? 'HAWK RETURNING' : 'GOSHAWK IN PURSUIT') : this.gun.isReloading()
-      ? `RELOADING · ${shells}/${capacity}`
-      : rise
-        ? `${this.hunt.riseLabel() ?? 'BIRD FLUSH'} · shells ${shells}/${capacity}${shells === 0 ? ' · R RELOAD' : ''}`
-      : trackedDog?.state === 'whoa'
-        ? touchControlsActive() ? 'WHOA · HUNT ON TO RELEASE' : 'WHOA · X HUNT ON · Q WHISTLE IN'
-      : trackedDog?.state === 'seeking'
-        ? 'DOG HUNTING DEAD'
-      : trackedDog?.state === 'retrieving'
-        ? trackedDog.carryingBirdId !== null
-          ? 'DOG RETURNING WITH BIRD'
-          : 'DOG HUNTING DEAD'
-        : trackedDog?.state === 'pointing' && tier >= 1
-          ? tier >= 2 ? pointApproachCue(dogRange, this.player.isRunning(), hunt.areaId) : 'BEEPER · DOG ON POINT'
-          : trackingCue
-            ? trackingCue
-          : this.fieldTime < this.deliveryNoticeUntil
-            ? 'BIRD BROUGHT TO HAND'
-          : shells < capacity
-            ? `SHELLS ${shells}/${capacity} · R RELOAD`
-          : hunt.doubles > 0
-            ? `${hunt.doubles} DOUBLE${hunt.doubles > 1 ? 'S' : ''} · HUNTING`
-            : 'HUNTING';
+    const dogRunning = this.player.isRunning();
+    const touch = touchControlsActive();
+    const reloadCoach = this.guideOwnsReload();
+    const latest = this.birds.latestMark?.() ?? null;
+    // A coaching line describes one observable state. Clear it on the frame
+    // that state changes, before the guide's throttled tick can refresh it.
+    if (this.guideLine) {
+      const guideContext = guideContextKey({
+        areaId: hunt.areaId, rise, mounted, reloading, shells, marked: !!latest, retrieved, tier, touch,
+        dog: trackedDog ? {
+          state: trackedDog.state, carrying: trackedDog.carryingBirdId !== null,
+          scentStage: trackedDog.scentStage, waitingForHandler: !!trackedDog.waitingForHandler,
+          searchAreaChecked: !!trackedDog.searchAreaChecked, allAtHeel: dogs.every(dog => dog.state === 'heel'),
+        } : null,
+      });
+      const guideText = this.guideLine.textContent ?? '';
+      if (this.lastGuideContext && guideContext !== this.lastGuideContext
+        && guideText && guideText === this.lastGuideText) {
+        this.guideLine.hidden = true;
+        this.guideLine.textContent = '';
+        delete this.guideLine.dataset.cue;
+      }
+      this.lastGuideContext = guideContext;
+      this.lastGuideText = this.guideLine.textContent ?? '';
+    }
+    const phaseInput = {
+      training: this.hunt.training ? { drill: this.hunt.training.stage.drill, rise } : null,
+      falconry: hawk ? { phase: hawk.phase, canEnd: hawk.canEnd } : null,
+      rise, riseLabel: this.hunt.riseLabel?.() ?? null, reloading,
+      shells, capacity, dog: trackedDog ?? null, rangeM: dogRange, running: dogRunning, tier,
+      areaId: hunt.areaId, touch, trackingCue,
+      deliveryNotice, doubles: hunt.doubles ?? 0, handoff, reloadCoach,
+    };
+    const phase = hudPhase(phaseInput);
     if (phase !== this.lastPhase) {
       if (this.phase) this.phase.textContent = phase;
       this.lastPhase = phase;
+    }
+    // When the status line is visible and carries the shell count (the
+    // empty-gun fallback or a reload), keep only Bag and Down in the tally.
+    // Aim hides the phase line by CSS, and rise hides the tally, so those
+    // states keep the full tally count.
+    const showTallyShells = !(hudPhaseCarriesShells(phaseInput) && alert === '');
+    const tally = hudTally({
+      training: this.hunt.training && trainingSnap ? { round: trainingSnap.round, roundCount: this.hunt.training.roundCount } : null,
+      falconry: hawk ? { recovered: hawk.recovered, flights: hawk.flights, catches: hawk.catches } : null,
+      retrieved, downOnGround, shells, capacity,
+    }, showTallyShells);
+    if (tally !== this.lastTally) {
+      if (this.tally) this.tally.textContent = tally;
+      this.lastTally = tally;
+    }
+
+    const locator = locatorView({
+      tier, dog: trackedDog, areaId: hunt.areaId, rangeM: dogRange,
+      bearingRad: dogRelativeBearing(dogDx, dogDz, yaw),
+    });
+    if (this.locator) {
+      if (this.locator.hidden === locator.visible) this.locator.hidden = !locator.visible;
+      if (typeof this.locator.classList?.toggle === 'function') {
+        this.locator.classList.toggle('beeper-only', locator.beeperOnly);
+        this.locator.classList.toggle('on-point', locator.visible && locator.onPoint);
+      }
+    }
+    if (this.dogStatus && this.dogStatus.textContent !== locator.status) this.dogStatus.textContent = locator.status;
+    if (this.dogDistance && this.dogDistance.textContent !== locator.distance) this.dogDistance.textContent = locator.distance;
+    if (locator.angleDeg !== null && this.dogDirection && locator.angleDeg !== this.lastDogAngle) {
+      this.dogDirection.textContent = '↑';
+      this.dogDirection.style.transform = `rotate(${locator.angleDeg}deg)`;
+      this.lastDogAngle = locator.angleDeg;
     }
 
     this.hunt.truckWorld(this.truck);
     const dx = this.truck.x - ctx.camera.position.x;
     const dz = this.truck.z - ctx.camera.position.z;
-    const yaw = ctx.camera.rotation.y;
-    const bearing = dogRelativeBearing(dx, dz, yaw);
-    if (this.locator) {
-      const pointing = trackedDog?.state === 'pointing';
-      const shown = tier >= 2 || (tier === 1 && pointing);
-      if (this.locator.hidden === shown) this.locator.hidden = !shown;
-      this.locator.classList.toggle('beeper-only', tier === 1);
-    }
-    if (trackedDog && this.locator && tier >= 2) {
-      const dogBearing = dogRelativeBearing(dogDx, dogDz, yaw);
-      const pointing = trackedDog.state === 'pointing';
-      this.locator.classList.toggle('on-point', pointing);
-      const status = trackedDog.raptorDuty === 'guarding' ? 'DOG GUARDING HAWK' : trackedDog.raptorDuty === 'approaching' ? 'DOG GOING TO HAWK' : dogWorkLabel(trackedDog, hunt.areaId);
-      const distance = `${Math.round(dogRange / .9144)} YD`;
-      // A continuous GPS bearing gives a useful heading when the dog is behind
-      // cover; eight text sectors previously jumped by 45 degrees at a time.
-      const angle = Math.round(dogBearing * 180 / Math.PI);
-      if (this.dogDirection && angle !== this.lastDogAngle) {
-        this.dogDirection.textContent = '↑';
-        this.dogDirection.style.transform = `rotate(${angle}deg)`;
-        this.lastDogAngle = angle;
-      }
-      if (this.dogStatus && this.dogStatus.textContent !== status) this.dogStatus.textContent = status;
-      if (this.dogDistance && this.dogDistance.textContent !== distance) this.dogDistance.textContent = distance;
-    }
-    else if (trackedDog && this.locator && tier === 1 && trackedDog.state === 'pointing') {
-      this.locator.classList.add('on-point');
-      if (this.dogStatus && this.dogStatus.textContent !== 'BEEPER · ON POINT') this.dogStatus.textContent = 'BEEPER · ON POINT';
-      if (this.dogDistance && this.dogDistance.textContent !== '') this.dogDistance.textContent = '';
-    }
-    const truckAngle = Math.round(bearing * 180 / Math.PI);
-    const windBearing = dogRelativeBearing(Math.cos(hunt.wind), Math.sin(hunt.wind), yaw);
-    const windAngle = Math.round(windBearing * 180 / Math.PI);
+    const truckAngle = Math.round(dogRelativeBearing(dx, dz, yaw) * 180 / Math.PI);
     if (this.truckDirection && truckAngle !== this.lastTruckAngle) {
       this.truckDirection.style.transform = `rotate(${truckAngle}deg)`; this.lastTruckAngle = truckAngle;
     }
-    if (this.windDirection && windAngle !== this.lastWindAngle) {
-      this.windDirection.style.transform = `rotate(${windAngle}deg)`; this.lastWindAngle = windAngle;
-    }
-    const latest = this.birds.latestMark?.() ?? null;
+    const truckMeters = Math.hypot(dx, dz);
     if (this.mark) {
       if (this.mark.hidden === !!latest) this.mark.hidden = !latest;
       if (latest) {
@@ -386,52 +458,81 @@ export class HuntHudSystem implements Subsystem {
     }
     if (this.fieldTime >= this.nextNavigationUpdate) {
       this.nextNavigationUpdate = this.fieldTime + .2;
-      const compass = fieldCompassHeading(yaw);
-      const heading = `${compass.cardinal} ${String(compass.degrees).padStart(3, '0')}°`;
-      if (this.heading && this.heading.textContent !== heading) {
-        this.heading.textContent = heading; this.heading.setAttribute('aria-label', `Heading ${heading}`);
+      const heading = headingView(yaw);
+      if (this.heading) {
+        if (this.headingCardinal && this.headingDegrees) {
+          if (this.headingCardinal.textContent !== heading.cardinal) this.headingCardinal.textContent = heading.cardinal;
+          const degrees = `${String(heading.degrees).padStart(3, '0')}°`;
+          if (this.headingDegrees.textContent !== degrees) this.headingDegrees.textContent = degrees;
+        } else if (this.heading.textContent !== heading.label) this.heading.textContent = heading.label;
+        this.heading.setAttribute('aria-label', heading.ariaLabel);
       }
-      const truckMeters = Math.hypot(dx, dz);
+      if (this.dialNeedle) {
+        const turn = nearestRotation(this.lastDialAngle, heading.needleDeg);
+        if (!Number.isFinite(this.lastDialAngle) || Math.abs(turn - this.lastDialAngle) > .05) {
+          this.dialNeedle.style.transform = `rotate(${turn.toFixed(1)}deg)`;
+          this.lastDialAngle = turn;
+        }
+      }
+      const windAngle = Math.round(windArrowDeg(hunt.wind, yaw));
+      if (this.windDirection && windAngle !== this.lastWindAngle) {
+        this.windDirection.style.transform = `rotate(${windAngle}deg)`; this.lastWindAngle = windAngle;
+      }
       const yards = Math.round(truckMeters / .9144);
       const truckText = truckMeters < 8 ? 'HERE' : `${yards} YD`;
-      const windText = hunt.windStrength.toUpperCase();
-      const beacon = `${truckText}/${windText}`;
-      if (beacon !== this.lastBeacon) {
-        if (this.truckDistance) this.truckDistance.textContent = truckText;
-        if (this.windStrength) this.windStrength.textContent = windText;
-        this.lastBeacon = beacon;
-      }
-      if (this.guidance) {
-        const touch = touchControlsActive();
-        let cue = '';
-        if (hawk && !hawk.canEnd) cue = hawk.phase === 'on-quarry' || hawk.phase === 'settling'
-          ? 'The dog waits beside the hawk. Walk in and pick up onto the fist.'
-          : hawk.phase === 'picking-up' ? 'Let your hawk step onto the glove.'
-          : hawk.phase === 'returning' ? 'Let the hawk return before sending the dog hunting.'
-          : 'The dog is coming to heel. Watch the flight, or recall your hawk.';
-        else if (hawk && trackedDog?.state === 'pointing') cue = 'Walk toward the point. Follow the dog’s nose, then face the rise and offer a slip.';
-        else if (!rise && trackedDog?.state === 'pointing' && hunt.areaId === 'pheasant-coverts')
-          cue = pheasantPointGuidance(dogRange, trackedDog.heading);
-        else if (!rise && trackingGuidance) cue = trackingGuidance.detail;
-        else if (!rise && trackedDog?.searchAreaChecked && (trackedDog.state === 'recalled' || trackedDog.state === 'heel'))
-          cue = 'Nearby ground checked. Walk toward fresh cover to continue the search.';
-        else if (!rise && latest && this.fieldTime - this.markedAt < 30 && ['heel', 'quartering', 'recalled', 'whoa'].includes(trackedDog?.state ?? ''))
-          cue = touch ? 'Face your mark and send the dog: Dog ▸ This way.' : 'Face your mark and press C: the dog casts to it.';
-        else if (!rise && trackedDog?.state === 'heel') cue = touch ? 'Whistle again, or Dog ▸ Hunt on, to send the dog hunting.' : 'Whistle again (or X) to send the dog hunting · C casts it the way you face.';
-        else if (!rise && trackedDog?.state === 'pointing' && !trackedDog.steadied) cue = touch ? 'Whoa steadies the dog on point · Dog ▸ Hunt on sends it in to relocate.' : 'Z steadies the dog on point · X sends it in to relocate.';
-        if (!rise && trackedDog?.state === 'quartering' && !(latest && this.fieldTime - this.markedAt < 30)) {
-          if (this.fieldTime < 35) cue = fieldSearchGuidance(hunt.areaId);
-          else if (truckMeters < 14) cue = `${this.hunt.dropPoint().name} · back at the truck`;
-          else if (this.mainLandmark) {
-            const lx = this.mainLandmark.x - ctx.camera.position.x, lz = this.mainLandmark.z - ctx.camera.position.z;
-            const distance = Math.hypot(lx, lz);
-            const relative = dogRelativeBearing(lx, lz, yaw);
-            if (distance < 45) cue = `Near ${this.mainLandmark.name}`;
-            else if (distance < 300 && Math.abs(relative) < .5) cue = `${this.mainLandmark.name} · ${Math.round(distance / .9144)} yd ahead`;
-          }
+      const front = hunt.windFront;
+      const frontView = windFrontHudView(front, front?.elapsedMs ?? 0, hunt.windStrength);
+      const windText = frontView?.text ?? String(hunt.windStrength).toUpperCase();
+      const windTitle = frontView?.title ?? 'Direction the wind is blowing';
+      if (this.truckDistance && this.truckDistance.textContent !== truckText) this.truckDistance.textContent = truckText;
+      if (this.windStrength && this.windStrength.textContent !== windText) this.windStrength.textContent = windText;
+      if (this.windElement && this.windElement.title !== windTitle) this.windElement.title = windTitle;
+    }
+    // The partner line belongs to the current dog/work moment, so it updates
+    // every frame: a stale scent line must drop the frame a point begins.
+    if (this.guidance) {
+      let cue = '';
+      const markedRecently = !!latest && this.fieldTime - this.markedAt < 30;
+      // Bell-only (tier 0) cannot see point or scent work, so its partner
+      // line treats both as ordinary search and never drops merely because
+      // the dog changed state. One partner line. The guided first-hunt line
+      // paints beside this and CSS keeps only one visible; hints-off
+      // (Purist) rests the whole line.
+      const unseenWork = tier === 0 && (trackedDog?.state === 'pointing' || trackedDog?.state === 'tracking');
+      const cueState = unseenWork ? 'quartering' : trackedDog?.state;
+      if (!huntAssists().hints || rise || mounted || handoff) cue = '';
+      else if (hawk && !hawk.canEnd) cue = hawk.phase === 'on-quarry' || hawk.phase === 'settling'
+        ? 'The dog waits beside the hawk. Walk in and pick up onto the fist.'
+        : hawk.phase === 'picking-up' ? 'Let your hawk step onto the glove.'
+        : hawk.phase === 'returning' ? 'Let the hawk return before sending the dog hunting.'
+        : 'The dog is coming to heel. Watch the flight, or recall your hawk.';
+      else if (hawk && trackedDog?.state === 'pointing') cue = 'Walk toward the point. Follow the dog’s nose, then face the rise and offer a slip.';
+      else if (trackedDog?.state === 'pointing' && tier >= 2) {
+        // GPS has earned distance and heading; Bell and Beeper never see them.
+        if (hunt.areaId === 'pheasant-coverts') cue = pheasantPointGuidance(dogRange, trackedDog.heading);
+      } else if (trackedDog?.state === 'pointing' && tier === 1) {
+        // Beeper names only the point: copy stays identical at every range
+        // and heading, with no property approach or direction.
+        cue = 'Walk toward your dog. Ease in and let it hold the point.';
+      } else if (cueState === 'tracking' && tier >= 2) cue = trackingGuidance?.detail ?? fieldSearchGuidance(hunt.areaId);
+      else if (trackedDog?.searchAreaChecked && tier >= 2 && (cueState === 'recalled' || cueState === 'heel'))
+        cue = 'Nearby ground checked. Walk toward fresh cover to continue the search.';
+      else if (markedRecently && ['heel', 'quartering', 'recalled', 'whoa', 'marking'].includes(cueState ?? ''))
+        cue = touch ? 'Face your mark and send the dog: Dog ▸ This way.' : 'Face your mark and press C: the dog casts to it.';
+      else if (cueState === 'heel' && this.dogHasWorked)
+        cue = touch ? 'Whistle again, or Dog ▸ Hunt on, to send the dog hunting.' : 'Whistle again (or X) to send the dog hunting · C casts it the way you face.';
+      else if (cueState === 'quartering' && !markedRecently) {
+        if (this.fieldTime < 35) cue = fieldSearchGuidance(hunt.areaId);
+        else if (truckMeters < 14) cue = `${this.hunt.dropPoint().name} · back at the truck`;
+        else if (this.mainLandmark) {
+          const lx = this.mainLandmark.x - ctx.camera.position.x, lz = this.mainLandmark.z - ctx.camera.position.z;
+          const distance = Math.hypot(lx, lz);
+          const relative = dogRelativeBearing(lx, lz, yaw);
+          if (distance < 45) cue = `Near ${this.mainLandmark.name}`;
+          else if (distance < 300 && Math.abs(relative) < .5) cue = `${this.mainLandmark.name} · ${Math.round(distance / .9144)} yd ahead`;
         }
-        if (this.guidance.textContent !== cue) this.guidance.textContent = cue;
       }
+      if (this.guidance.textContent !== cue) this.guidance.textContent = cue;
     }
 
     const complete = this.hunt.training ? this.hunt.training.complete : huntComplete(hunt) && !rise && (!hawk || hawk.canEnd);
@@ -444,6 +545,7 @@ export class HuntHudSystem implements Subsystem {
       const menu = document.getElementById('hunt-menu');
       if (menu && this.seasonEnded) menu.textContent = 'Return home';
       if (document.pointerLockElement) void document.exitPointerLock();
+      this.summaryReport = null;
       if (this.summaryCopy) {
         const dogWork = hunt.dogWork.slice(0, this.hunt.dogCount());
         const pointFlushes = dogWork.reduce((sum, work) => sum + work.pointFlushes, 0);
@@ -452,21 +554,40 @@ export class HuntHudSystem implements Subsystem {
           renderTrainingResults(this.summaryCopy, this.hunt);
         } else if (hawk) {
           const title=this.summary?.querySelector('h2'); if(title)title.textContent='Falconry field notes';
-          this.summaryCopy.textContent=`Flights ${hawk.flights} · Catches ${hawk.catches} · Recovered ${hawk.recovered} · Unsuccessful flights ${hawk.misses} · Recalls ${hawk.recalls} · Points held ${pointFlushes}`;
+          renderFalconryResultNotes(this.summaryCopy, hunt, hawk, this.hunt.dogName(), this.fieldTime, pointFlushes);
         } else {
           const title = this.summary?.querySelector('h2');
-          if (title) title.textContent = 'Field notes';
-          renderFieldNotes(this.summaryCopy, hunt, this.hunt.dogCount(), this.fieldTime,
+          if (title) title.textContent = this.signatureCard?.title ?? 'Field notes';
+          // The day's print, count, numbers, story and dog work stay one
+          // unsplittable page; only career progress and diagnostics page on.
+          const buffer = document.createElement('div');
+          renderFieldNotes(buffer, hunt, this.hunt.dogCount(), this.fieldTime,
             this.hunt.areaConfig().name, this.hunt.dropPoint().name, careerResult,
             Array.from({ length: this.hunt.dogCount() }, (_, slot) => this.hunt.dogName(slot)));
+          if (this.signatureCard) renderSignatureHuntResult(buffer, {
+            cardId: this.signatureCard.id, hunt, seconds: this.fieldTime,
+          });
+          const report = organizeFieldReport(buffer);
+          if (this.signatureCard) {
+            const cardResult = report.reading.querySelector<HTMLElement>('.sh-result');
+            if (cardResult) report.reading.prepend(cardResult);
+          }
+          this.summaryReport = report;
+          this.summaryCopy.replaceChildren(report.core);
+          if (report.career) this.summaryCopy.append(report.career);
         }
       }
       if (this.summary) this.summary.hidden = false;
       // The field notes fit the card; a long day's notes page, never scroll.
       if (this.summaryCopy && !this.summaryPager && typeof document.createElement === 'function') {
-        const actions = this.summary?.querySelector('.hunt-summary-actions');
-        const nav = document.createElement('div'); nav.className = 'hunt-summary-pager';
-        actions?.prepend(nav);
+        // The report has its own page-turn row between the copy and the fixed
+        // next actions; fall back to the footer only for a page without it.
+        const dedicated = document.getElementById('hunt-summary-pager');
+        const nav = dedicated ?? document.createElement('div');
+        if (!dedicated) {
+          nav.className = 'hunt-summary-pager';
+          this.summary?.querySelector('.hunt-summary-actions')?.prepend(nav);
+        }
         this.summaryPager = fitPages(this.summaryCopy, { nav, key: 'hunt-summary' });
       }
       ctx.events.dispatchEvent(new Event('hunt-complete'));
@@ -486,6 +607,5 @@ export class HuntHudSystem implements Subsystem {
 
   dispose(): void {
     this.abort.abort();
-    this.fieldIdentity?.remove(); this.fieldMethod?.remove(); this.guidance?.remove();
   }
 }

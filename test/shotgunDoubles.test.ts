@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createSportingShotgun } from '../src/three/assets/shotgun';
+import { createSportingShotgun, sportingBores } from '../src/three/assets/shotgun';
 
 const doubles = ['over-under', 'side-by-side'] as const;
 const durationFor = (missing: number) => .55 + missing * .38;
@@ -51,13 +51,19 @@ describe('distinct sporting doubles', () => {
       const wrist = loading.visible ? loading.localToWorld(new THREE.Vector3(-.035, -.035, .053))
         : model.root.getObjectByName('Left glove and canvas cuff')!.localToWorld(new THREE.Vector3(0, -.075, -.168));
       expect(sleeve.localToWorld(new THREE.Vector3()).distanceTo(wrist)).toBeLessThan(1e-8);
-      // The complete far cap, not merely its center, must remain behind the
+      // The complete far ring, not merely its center, must remain behind the
       // camera. This catches the floating capped stump from the field captures.
       const positions = sleeve.geometry.attributes.position;
-      for (let i = 10; i < 20; i++) {
+      let farZ = -Infinity;
+      for (let i = 0; i < positions.count; i++) farZ = Math.max(farZ, positions.getZ(i));
+      let farVertices = 0;
+      for (let i = 0; i < positions.count; i++) {
+        if (positions.getZ(i) < farZ - 1e-6) continue;
+        farVertices++;
         const point = sleeve.localToWorld(new THREE.Vector3().fromBufferAttribute(positions, i));
         expect(point.z).toBeGreaterThan(.02);
       }
+      expect(farVertices).toBeGreaterThanOrEqual(8);
     }
     model.dispose();
   });
@@ -76,7 +82,15 @@ describe('distinct sporting doubles', () => {
       model.update(0, 0, 0, 0, 0); model.root.updateMatrixWorld(true);
       const support = model.root.getObjectByName('Support forearm') as THREE.Mesh;
       const positions = support.geometry.attributes.position;
-      for (let i = 10; i < 20; i++) expect(support.localToWorld(new THREE.Vector3().fromBufferAttribute(positions, i)).z).toBeGreaterThan(.02);
+      let farZ = -Infinity;
+      for (let i = 0; i < positions.count; i++) farZ = Math.max(farZ, positions.getZ(i));
+      let farVertices = 0;
+      for (let i = 0; i < positions.count; i++) {
+        if (positions.getZ(i) < farZ - 1e-6) continue;
+        farVertices++;
+        expect(support.localToWorld(new THREE.Vector3().fromBufferAttribute(positions, i)).z).toBeGreaterThan(.02);
+      }
+      expect(farVertices).toBeGreaterThanOrEqual(8);
       // The trigger hand's sleeve runs on to an elbow behind the camera.
       const right = model.root.getObjectByName('Right glove and canvas cuff')!;
       const cuff = right.children.find(child => child instanceof THREE.Mesh && (child.material as THREE.MeshStandardMaterial).color.getHex() === 0x414b3d) as THREE.Mesh;
@@ -165,6 +179,30 @@ describe('distinct sporting doubles', () => {
       expect(loading.visible).toBe(false);
       expect(rounds.every(round => !round.visible)).toBe(true);
       expect(model.root.getObjectByName('Left glove and canvas cuff')!.position.length()).toBe(0);
+      model.dispose();
+    }
+  });
+
+  it.each(doubles)('%s fills only the empty chamber in barrel order under an explicit reload plan', action => {
+    const duration = durationFor(2), bores = sportingBores(action);
+    const smooth = (n: number) => n * n * (3 - 2 * n);
+    for (const chambers of [['fired', 'loaded'], ['loaded', 'fired']] as const) {
+      const model = createSportingShotgun(action);
+      const fill = chambers[0] === 'loaded' ? 1 : 0;
+      const loading = model.root.getObjectByName('Loading grip')!, shell = model.root.getObjectByName('Visible loading shell')!;
+      const rounds = [1, 2].map(i => model.root.getObjectByName(`Chamber round ${i}`)!);
+      const closeStart = duration - .24, perShell = closeStart - .34;
+      const insertAt = .55, elapsed = .34 + perShell * insertAt;
+      model.update(elapsed, duration, 2, 0, 0, { chambers, loading: 1 });
+      const insert = smooth(insertAt / .68), bore = bores[fill];
+      expect(loading.visible).toBe(true); expect(shell.visible).toBe(true);
+      expect(loading.position.x).toBeCloseTo(bore.x - .045 * (1 - insert), 8);
+      expect(loading.position.y).toBeCloseTo(bore.y - .018 * (1 - insert), 8);
+      expect(loading.position.z).toBeCloseTo(-.075 - .075 * insert, 8);
+      // The preloaded chamber stays seated; the fired chamber is empty until seated.
+      expect(rounds[1 - fill].visible).toBe(true); expect(rounds[fill].visible).toBe(false);
+      model.update(.34 + perShell * .9, duration, 2, 0, 0, { chambers, loading: 1 });
+      expect(shell.visible).toBe(false); expect(rounds[fill].visible).toBe(true);
       model.dispose();
     }
   });

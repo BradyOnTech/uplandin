@@ -27,22 +27,30 @@ export function particleKind(condition: Condition): ParticleKind {
 const VERTEX = /* glsl */`
 attribute float aSeed;
 uniform vec3 uCamera;
-uniform vec2 uWind;
-uniform float uWindSpeed;
+uniform vec2 uWindTravel;
 uniform float uTime;
 uniform float uKind;
 uniform float uSize;
 uniform vec3 uBox;
 varying float vFade;
 varying float vSeed;
+varying float vSpin;
 void main() {
   vec3 p = position;
   float t = uTime;
-  vec3 drift;
-  if (uKind < .5) drift = vec3(uWind * uWindSpeed * .35, -9.0);             // rain
-  else if (uKind < 1.5) drift = vec3(uWind * uWindSpeed * .55, -1.1);       // snow
-  else drift = vec3(uWind * uWindSpeed * 1.15, .15 * sin(t * 1.7 + aSeed * 40.0)); // chaff
-  vec3 moved = p + vec3(drift.x, drift.z, drift.y) * t;
+  // Wind travel is integrated in JavaScript so a passing front turning the
+  // wind changes only the velocity of the particles, never their position.
+  vec2 wind = uWindTravel * (uKind < .5 ? .35 : uKind < 1.5 ? .55 : 1.15);
+  vec3 moved;
+  vSpin = aSeed * 6.2831853 + t * (.35 + aSeed * .65);
+  if (uKind < .5) moved = p + vec3(wind.x, -9.0 * t, wind.y);             // rain
+  else if (uKind < 1.5) moved = p + vec3(wind.x, -1.1 * t, wind.y);       // snow
+  else {
+    // Chaff skims and flutters rather than streaking with a growing sine.
+    float phase = aSeed * 37.0;
+    vec2 flutter = vec2(sin(t * 1.15 + phase), cos(t * .9 + phase * 1.3)) * .26;
+    moved = p + vec3(wind.x + flutter.x, .16 * sin(t * 1.3 + phase), wind.y + flutter.y);
+  }
   if (uKind > .5) moved.xz += vec2(sin(t * .9 + aSeed * 31.0), cos(t * .7 + aSeed * 17.0)) * (uKind < 1.5 ? .6 : .25);
   // Wrap inside the box round the hunter.
   vec3 local = mod(moved - uCamera + uBox * .5, uBox) - uBox * .5;
@@ -62,15 +70,31 @@ uniform vec3 uColor;
 uniform float uOpacity;
 varying float vFade;
 varying float vSeed;
+varying float vSpin;
 void main() {
   vec2 q = gl_PointCoord - .5;
   float a;
+  vec3 col = uColor;
   if (uKind < .5) a = (1.0 - smoothstep(.012, .045, abs(q.x))) * (1.0 - smoothstep(.25, .5, abs(q.y)));    // a fine streak
   else if (uKind < 1.5) a = 1.0 - smoothstep(.2, .5, length(q));                                            // a flake
-  else a = (1.0 - smoothstep(.12, .3, abs(q.y + q.x * (vSeed - .5)))) * (1.0 - smoothstep(.25, .45, abs(q.x))); // a fleck
+  else {
+    // A tumbling, tapered grass fleck with a soft edge and a lit side —
+    // never a solid rectangular point sprite.
+    float cs = cos(vSpin), sn = sin(vSpin);
+    vec2 p = vec2(cs * q.x - sn * q.y, sn * q.x + cs * q.y);
+    float along = p.y / .42;
+    float taper = max(0.0, 1.0 - along * along);
+    float x = p.x + p.y * p.y * (vSeed - .5) * 1.2;
+    float halfW = .075 * pow(taper, .72) + .012;
+    float edge = 1.0 - smoothstep(halfW * .35, halfW, abs(x));
+    float tips = 1.0 - smoothstep(.82, 1.0, abs(along));
+    a = edge * tips;
+    float lit = smoothstep(-halfW, halfW, x);
+    col = uColor * mix(.74, 1.28, lit) * mix(.88, 1.08, vSeed);
+  }
   a *= vFade * uOpacity;
   if (a < .02) discard;
-  gl_FragColor = vec4(uColor, a);
+  gl_FragColor = vec4(col, a);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }`;
@@ -100,9 +124,9 @@ export function createWeatherParticles(condition: Condition, quality: Quality, s
   const material = new THREE.ShaderMaterial({
     vertexShader: VERTEX, fragmentShader: FRAGMENT, transparent: true, depthWrite: false, fog: false,
     uniforms: {
-      uCamera: { value: new THREE.Vector3() }, uWind: { value: new THREE.Vector2(1, 0) }, uWindSpeed: { value: 0 },
+      uCamera: { value: new THREE.Vector3() }, uWindTravel: { value: new THREE.Vector2() },
       uTime: { value: 0 }, uKind: { value: kind === 'rain' ? 0 : kind === 'snow' ? 1 : 2 },
-      uSize: { value: kind === 'rain' ? 90 : kind === 'snow' ? 34 : 30 }, uBox: { value: new THREE.Vector3(BOX.x, BOX.y, BOX.z) },
+      uSize: { value: kind === 'rain' ? 90 : kind === 'snow' ? 34 : 32 }, uBox: { value: new THREE.Vector3(BOX.x, BOX.y, BOX.z) },
       uColor: { value: color.clone() }, uOpacity: { value: kind === 'rain' ? .34 : kind === 'snow' ? .9 : .85 },
       ...gradeUniforms(),
     },
@@ -112,13 +136,24 @@ export function createWeatherParticles(condition: Condition, quality: Quality, s
   points.frustumCulled = false;
   points.renderOrder = 20;
   const u = material.uniforms;
+  const windTravel = new THREE.Vector2();
+  let lastTime = 0;
   return {
     points, kind, count,
     update(camera, wind, time, light) {
       (u.uCamera.value as THREE.Vector3).copy(camera);
-      (u.uWind.value as THREE.Vector2).set(wind.x, wind.z);
-      // Chaff only flies when there is wind to carry it.
-      u.uWindSpeed.value = 2 + 9 * wind.strength;
+      const dt = time - lastTime;
+      if (dt > 0) {
+        const speed = 2 + 9 * wind.strength;
+        windTravel.x += wind.x * speed * dt;
+        windTravel.y += wind.z * speed * dt;
+        lastTime = time;
+      } else if (dt < 0) {
+        // A reset or new hunt clock restarts wind travel without a jump.
+        windTravel.set(0, 0);
+        lastTime = time;
+      }
+      (u.uWindTravel.value as THREE.Vector2).copy(windTravel);
       u.uTime.value = time;
       (u.uColor.value as THREE.Color).copy(color).multiply(light);
       if (kind === 'chaff') u.uOpacity.value = .85 * Math.min(1, wind.strength * 1.6);

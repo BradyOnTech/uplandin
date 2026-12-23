@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Engine, type Ctx } from '../src/three/engine';
 import { HuntArrivalController } from '../src/three/huntArrivalController';
-import type { HuntArrivalFrame, HuntArrivalSite } from '../src/three/huntArrival';
+import { ARRIVAL_DRIFT_DEGREES, ARRIVAL_REST_SECONDS, arrivalCameraPose, type HuntArrivalFrame, type HuntArrivalSite } from '../src/three/huntArrival';
 
 // Exercise the real Engine pause/render-only contract without a GPU/context.
 vi.mock('three', async original => {
@@ -57,7 +57,9 @@ function fixture({ brace = false, reducedMotion = false, supported = true, hasSi
   const documentStub = Object.assign(new EventTarget(), { body, createElement: (tag: string) => new ElementStub(tag) });
   vi.stubGlobal('document', documentStub);
   vi.stubGlobal('window', Object.assign(new EventTarget(), { innerWidth: 844, innerHeight: 390, devicePixelRatio: 1 }));
-  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reducedMotion })));
+  let reduced = reducedMotion;
+  vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: reduced })));
+  const setReduced = (value: boolean) => { reduced = value; };
   let now = 1000, id = 0;
   const pending = new Map<number, FrameRequestCallback>();
   vi.spyOn(performance, 'now').mockImplementation(() => now);
@@ -99,7 +101,7 @@ function fixture({ brace = false, reducedMotion = false, supported = true, hasSi
   const done = vi.fn(() => engine.pause(false));
   cleanups.push(() => { controller.dispose(); engine.dispose(); });
   return { controller, engine, step, pending, request, cancel, tick, presentation, release, hinges, setPose,
-    gunHidden, actors, body, panel, skip, done, original };
+    gunHidden, actors, body, panel, skip, done, original, setReduced };
 }
 
 type Fixture = ReturnType<typeof fixture>;
@@ -206,5 +208,127 @@ describe('hunt arrival controller lifetime', () => {
     expect(f.engine.ctx.paused).toBe(false); expect(f.controller.active).toBe(false);
     expect(f.release).not.toHaveBeenCalled(); expect(f.request).not.toHaveBeenCalled();
     expect(f.done).not.toHaveBeenCalled(); expect(f.panel.hidden).toBe(true);
+  });
+});
+
+describe('arrival card presentation before the release', () => {
+  it('poses the shared tailgate camera, drifts slowly without touching the hunt, then hands off without a cut', () => {
+    const f = fixture();
+    const base = arrivalCameraPose(site, heightAt);
+    expect(f.controller.present()).toBe(true);
+    expect(f.controller.present()).toBe(false);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(true);
+    expect(f.engine.ctx.camera.position.x).toBeCloseTo(base.x, 10);
+    expect(f.engine.ctx.camera.position.z).toBeCloseTo(base.z, 10);
+    expect(f.engine.ctx.camera.rotation.y * 180 / Math.PI).toBeCloseTo(base.yawDeg, 10);
+    expect(f.engine.ctx.camera.rotation.x * 180 / Math.PI).toBeCloseTo(base.pitchDeg, 10);
+    expect(f.engine.ctx.paused).toBe(true);
+    expect(f.pending.size).toBe(1);
+    // Half the drift window is the eased midpoint; the hunt clock, fixed
+    // updates and release stay untouched while only presentation renders.
+    for (let i = 0; i < 360; i++) f.step();
+    const mid = f.engine.ctx.camera.rotation.y * 180 / Math.PI;
+    expect(mid - base.yawDeg).toBeGreaterThan(0.5);
+    expect(mid - base.yawDeg).toBeLessThan(ARRIVAL_DRIFT_DEGREES);
+    expect(f.tick).not.toHaveBeenCalled(); expect(f.engine.ctx.time).toBe(42);
+    expect(f.release).not.toHaveBeenCalled();
+    expect(f.presentation.mock.calls.every(([, dt]) => dt === 0)).toBe(true);
+    const beforeEnter = f.engine.ctx.camera.rotation.y * 180 / Math.PI;
+    expect(f.controller.start(f.done)).toBe(true);
+    expect(f.engine.ctx.camera.rotation.y * 180 / Math.PI).toBeCloseTo(beforeEnter, 10);
+    expect(f.setPose).toHaveBeenCalledWith(f.engine.ctx, base.x, base.z, beforeEnter, base.pitchDeg);
+    for (let i = 0; i < 360 && f.controller.active; i++) f.step();
+    expectFinalHandoff(f);
+    expect(f.done).toHaveBeenCalledOnce();
+  });
+
+  it('keeps every dog in the box behind the card, and gives them back when it closes without a release', () => {
+    const f = fixture({ brace: true });
+    f.controller.present();
+    for (let i = 0; i < 30; i++) f.step();
+    for (const actor of f.actors) {
+      const pose = actor.setArrivalPose.mock.lastCall![0]!;
+      expect(Math.hypot(pose.x - site.crateFloor.x, pose.z - site.crateFloor.z)).toBeLessThan(.5);
+      expect(pose.y).toBeCloseTo(site.crateFloor.y, 1);
+    }
+    f.controller.finish(false);
+    for (const actor of f.actors) expect(actor.setArrivalPose.mock.lastCall![0]).toBeNull();
+    expect(f.release).not.toHaveBeenCalled();
+  });
+
+  it('reaches at most the eased 1.5 degree drift and stops requesting frames once the picture rests', () => {
+    const f = fixture();
+    f.controller.present();
+    const base = arrivalCameraPose(site, heightAt);
+    for (let i = 0; i < 60 * (ARRIVAL_REST_SECONDS + 1); i++) {
+      if (!f.pending.size) break;
+      f.step();
+    }
+    expect(f.pending.size).toBe(0);
+    const yaw = f.engine.ctx.camera.rotation.y * 180 / Math.PI;
+    expect(yaw - base.yawDeg).toBeCloseTo(ARRIVAL_DRIFT_DEGREES, 6);
+    f.controller.finish(false);
+    expect(f.setPose).toHaveBeenLastCalledWith(f.engine.ctx, f.original.x, f.original.z, f.original.yaw, f.original.pitch);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(false);
+    expect(f.release).not.toHaveBeenCalled();
+  });
+
+  it('shows the card over the normal field pose and restores the gun when there is no arrival site', () => {
+    const f = fixture({ hasSite: false });
+    const before = { x: f.engine.ctx.camera.position.x, z: f.engine.ctx.camera.position.z,
+      yaw: f.engine.ctx.camera.rotation.y, pitch: f.engine.ctx.camera.rotation.x };
+    expect(f.controller.present()).toBe(true);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(true);
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.engine.ctx.camera.position.x).toBe(before.x); expect(f.engine.ctx.camera.position.z).toBe(before.z);
+    expect(f.engine.ctx.camera.rotation.y).toBe(before.yaw); expect(f.engine.ctx.camera.rotation.x).toBe(before.pitch);
+    expect(f.controller.start(f.done)).toBe(false);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(false);
+    expect(f.setPose).toHaveBeenLastCalledWith(f.engine.ctx, f.original.x, f.original.z, f.original.yaw, f.original.pitch);
+    expect(f.release).not.toHaveBeenCalled(); expect(f.done).not.toHaveBeenCalled();
+    expect(f.pending.size).toBe(0);
+  });
+
+  it('keeps the arrival camera still and skips drift under reduced motion, then restores on exit', () => {
+    const f = fixture({ reducedMotion: true });
+    const base = arrivalCameraPose(site, heightAt);
+    expect(f.controller.present()).toBe(true);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(true);
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.engine.ctx.camera.rotation.y * 180 / Math.PI).toBeCloseTo(base.yawDeg, 10);
+    expect(f.controller.start(f.done)).toBe(true);
+    expectFinalHandoff(f);
+    expect(f.request).not.toHaveBeenCalled();
+    expect(f.done).toHaveBeenCalledOnce();
+  });
+
+  it('stops and resets drift if reduced motion turns on while the card is open', () => {
+    const f = fixture();
+    f.controller.present();
+    const base = arrivalCameraPose(site, heightAt);
+    for (let i = 0; i < 60; i++) f.step();
+    expect(f.engine.ctx.camera.rotation.y * 180 / Math.PI - base.yawDeg).toBeGreaterThan(0);
+    f.setReduced(true);
+    f.step();
+    expect(f.pending.size).toBe(0);
+    expect(f.engine.ctx.camera.rotation.y * 180 / Math.PI).toBeCloseTo(base.yawDeg, 10);
+    f.controller.finish(false);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(false);
+    expect(f.release).not.toHaveBeenCalled();
+  });
+
+  it('restores the gun and authored pose when the presentation is interrupted or disposed', () => {
+    const f = fixture();
+    f.controller.present(); f.step();
+    f.controller.finish(false);
+    expect(f.setPose).toHaveBeenLastCalledWith(f.engine.ctx, f.original.x, f.original.z, f.original.yaw, f.original.pitch);
+    expect(f.gunHidden).toHaveBeenLastCalledWith(false);
+    expect(f.pending.size).toBe(0);
+    expect(f.release).not.toHaveBeenCalled();
+    f.controller.present();
+    f.controller.dispose();
+    expect(f.gunHidden).toHaveBeenLastCalledWith(false);
+    expect(f.body.children).toHaveLength(0);
+    expect(f.pending.size).toBe(0);
   });
 });

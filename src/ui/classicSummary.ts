@@ -2,6 +2,7 @@ import type { HuntState } from '../game/state';
 import type { CareerHuntResult } from '../game/huntResults';
 import { getArea, getDropPoint } from '../game/areas';
 import { careerFieldNotes } from '../three/fieldNotes';
+import { buildFieldStory, fieldStoryText } from '../game/fieldStory';
 import './classicSummary.css';
 
 /** A read-only report of the completed hunt, never a second settlement. The
@@ -11,11 +12,16 @@ export function classicSummaryNotes(hunt: HuntState, dogCount: number, career: C
   const retrieved = hunt.birds.filter(bird => bird.state === 'retrieved').length;
   const uncollected = hunt.birds.filter(bird => bird.state === 'downed' || bird.state === 'carried').length;
   const points = hunt.dogWork.slice(0, dogCount).reduce((sum, work) => sum + work.pointFlushes, 0);
+  const story = buildFieldStory(hunt, {
+    dogNames: career?.dogAwards.map((award) => award.name) ?? [],
+    career,
+  });
   return {
     property: area.name,
     entry: getDropPoint(area, hunt.dropPointId).name,
     retrieved,
     mode: career ? 'Career hunt' : 'Quick Hunt',
+    story,
     rows: [
       { label: 'Birds downed', value: hunt.downed },
       { label: 'Point flushes', value: points },
@@ -94,7 +100,10 @@ export function openClassicSummary(options: ClassicSummaryOptions): { dispose():
     const pair = document.createElement('div'); pair.append(text('dt', label), text('dd', String(value))); stats.append(pair);
   }
   outcome.append(bag, stats);
-  content.append(outcome, text('p', notes.note, 'classic-summary-note'));
+  const storyText = [fieldStoryText(notes.story), notes.story.next].filter(Boolean).join(' ');
+  content.append(outcome);
+  if (storyText) content.append(text('p', storyText, 'classic-summary-story'));
+  content.append(text('p', notes.note, 'classic-summary-note'));
   if (notes.uncollected) content.append(text('p', notes.uncollected, 'classic-summary-warning'));
   if (notes.warning) content.append(text('p', notes.warning, 'classic-summary-warning'));
 

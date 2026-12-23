@@ -6,20 +6,83 @@ const CACHE = `${PREFIX}${BUILD}`;
 const ART_CACHE = `uplandin-art-v2-${encodeURIComponent(new URL(SCOPE).pathname)}`;
 const MENU_ART = new URL('art/menus3d/', SCOPE).href;
 const READY = new URL('__offline-ready__', SCOPE).href;
+const FILES = new URL('__offline-files__', SCOPE).href;
 const ACTIVE = new URL('__offline-active__', SCOPE).href;
+
+async function readManifest() {
+  const response = await fetch(new URL('precache.json', SCOPE), { cache: 'no-store' });
+  if (!response.ok) throw new Error('Offline manifest unavailable');
+  const manifest = await response.json();
+  if (!manifest || manifest.build !== BUILD) throw new Error('Offline manifest belongs to a different build');
+  if (!Array.isArray(manifest.files) || !manifest.files.length
+    || manifest.files.some(file => typeof file !== 'string' || !file)
+    || new Set(manifest.files).size !== manifest.files.length) {
+    throw new Error('Offline manifest files are invalid');
+  }
+  return manifest;
+}
+
+const fileUrl = file => new URL(file, SCOPE).href;
+
+async function allCached(cache, files) {
+  const present = new Set((await cache.keys()).map(request => request.url));
+  return files.every(file => present.has(fileUrl(file)));
+}
+
+async function markReady(cache, manifest) {
+  await cache.put(FILES, new Response(JSON.stringify({ build: BUILD, files: manifest.files })));
+  await cache.put(READY, new Response(JSON.stringify({ build: BUILD, files: manifest.files.length })));
+}
+
+async function isOfflineReady(cache) {
+  if (!(await cache.match(READY))) return false;
+  const marker = await cache.match(FILES);
+  if (!marker) return false;
+  try {
+    const saved = await marker.json();
+    if (!saved || saved.build !== BUILD || !Array.isArray(saved.files) || !saved.files.length) return false;
+    return await allCached(cache, saved.files);
+  } catch {
+    return false;
+  }
+}
+
+const precacheRequests = manifest =>
+  manifest.files.map(file => new Request(fileUrl(file), { cache: 'reload' }));
+
+/* A browser refuses to open a page from a response that was redirected, so one
+   saved as it came would lock the player out until the cache was cleared. A
+   redirect inside the game is saved as a plain copy. One that leaves the game,
+   such as a Wi-Fi sign-in page, is not the game and is never saved. */
+const strayed = response => response.redirected && !response.url.startsWith(SCOPE);
+
+async function unredirected(response) {
+  if (!response.redirected) return response;
+  return new Response(await response.blob(), {
+    status: response.status, statusText: response.statusText, headers: response.headers,
+  });
+}
+
+async function precache(cache, manifest) {
+  await cache.addAll(precacheRequests(manifest));
+  for (const file of manifest.files) {
+    const saved = await cache.match(fileUrl(file));
+    if (!saved?.redirected) continue;
+    if (strayed(saved)) throw new Error('Offline install was redirected away from the game');
+    await cache.put(fileUrl(file), await unredirected(saved));
+  }
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil((async () => {
-    const response = await fetch(new URL('precache.json', SCOPE), { cache: 'no-store' });
-    if (!response.ok) throw new Error('Offline manifest unavailable');
-    const manifest = await response.json();
-    if (manifest.build !== BUILD || !Array.isArray(manifest.files) || !manifest.files.length) {
-      throw new Error('Offline manifest belongs to a different build');
-    }
+    const manifest = await readManifest();
     const cache = await caches.open(CACHE);
     try {
-      await cache.addAll(manifest.files.map(file => new Request(new URL(file, SCOPE), { cache: 'reload' })));
-      await cache.put(READY, new Response(JSON.stringify({ build: BUILD })));
+      await precache(cache, manifest);
+      // A cache implementation cannot report ready until every listed file is
+      // physically present; an incomplete stage is discarded whole.
+      if (!(await allCached(cache, manifest.files))) throw new Error('Offline install incomplete');
+      await markReady(cache, manifest);
     } catch (error) {
       await caches.delete(CACHE);
       throw error;
@@ -74,9 +137,22 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('message', (event) => {
   if (event.data?.type === 'offline-status') {
     event.waitUntil((async () => {
-      const cache = await caches.open(CACHE);
-      const ready = Boolean(await cache.match(READY));
+      const ready = await isOfflineReady(await caches.open(CACHE));
       event.source?.postMessage({ type: ready ? 'offline-ready' : 'offline-unavailable', build: BUILD });
+    })());
+  }
+  if (event.data?.type === 'retry-offline-install') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(CACHE);
+      try {
+        const manifest = await readManifest();
+        await precache(cache, manifest);
+        if (!(await allCached(cache, manifest.files))) throw new Error('Offline install incomplete');
+        await markReady(cache, manifest);
+        event.source?.postMessage({ type: 'offline-ready', build: BUILD });
+      } catch {
+        event.source?.postMessage({ type: 'offline-unavailable', build: BUILD });
+      }
     })());
   }
   if (event.data?.type === 'apply-offline-update') {
@@ -87,7 +163,7 @@ self.addEventListener('message', (event) => {
         event.source?.postMessage({ type: 'offline-update-blocked', reason: 'other-tabs' });
         return;
       }
-      if (!(await (await caches.open(CACHE)).match(READY))) {
+      if (!(await isOfflineReady(await caches.open(CACHE)))) {
         event.source.postMessage({ type: 'offline-update-blocked', reason: 'incomplete' });
         return;
       }
@@ -113,10 +189,11 @@ self.addEventListener('fetch', (event) => {
     const key = navigation ? new URL(url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname, url.origin).href : request;
     const cached = await cache.match(key);
     if (cached && publicArt) {
-      event.waitUntil(fetch(request).then(response => response.ok ? cache.put(key, response) : undefined).catch(() => undefined));
+      event.waitUntil(fetch(request).then(response => response.ok && !strayed(response) ? cache.put(key, response) : undefined).catch(() => undefined));
       return cached;
     }
-    if (cached) return cached;
+    // An earlier worker may have saved a redirected page as it came.
+    if (cached) return navigation ? unredirected(cached) : cached;
     // Content-hashed lazy chunks may belong to a tab loaded just before an
     // update. Never mix HTML or mutable public assets across shell versions.
     if (!navigation && /\/assets\/[^/]+-[\w-]+\.(?:js|css)$/.test(url.pathname)) {
@@ -127,7 +204,10 @@ self.addEventListener('fetch', (event) => {
       }
     }
     const fresh = await fetch(request);
-    if (fresh.ok) event.waitUntil(cache.put(key, fresh.clone()));
+    if (fresh.ok && !strayed(fresh)) {
+      const copy = fresh.clone();
+      event.waitUntil(unredirected(copy).then(plain => cache.put(key, plain)));
+    }
     return fresh;
   })());
 });

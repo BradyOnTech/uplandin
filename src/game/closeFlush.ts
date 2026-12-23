@@ -1,3 +1,5 @@
+import { getSpecies } from './species';
+
 /**
  * The close flush: the bird that goes up under the hunter's boots. How
  * "explosive" a rise is depends on the distance between the hunter and the
@@ -61,7 +63,9 @@ export const TIGHT_COVEY_NERVE_SCALE = .4;
  * many of the covey hold back, from a 0..1 roll. Never all of a small covey.
  */
 export function heldSingles(speciesId: string, coveySize: number, roll: number, tight: boolean): number {
-  if (coveySize < 4) return 0;
+  // A small covey below four never splits, and holding a bird may not take
+  // today's covey below its species' authored minimum rise.
+  if (coveySize < 4 || coveySize <= getSpecies(speciesId).coveyMin) return 0;
   const chance = (speciesId === 'chukar' ? .32 : speciesId === 'bobwhite' ? .3 : speciesId === 'hun' ? .25
     : speciesId === 'sharptail' ? .18 : speciesId === 'prairie-chicken' ? .12 : 0) * (tight ? 1.4 : 1);
   if (roll >= chance) return 0;

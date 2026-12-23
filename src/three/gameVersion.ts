@@ -25,6 +25,10 @@ export function versionText(build: Pick<GameBuild, 'version' | 'commit'>): strin
   return `Version ${build.version} · ${build.commit}`;
 }
 
+export function isBuildId(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{16}$/.test(value);
+}
+
 /** 2026-10-03 as a reader says it: October 3, 2026. */
 export function releaseDay(date: string): string {
   const [year, month, day] = date.split('-').map(Number);
@@ -121,6 +125,25 @@ export async function fetchPublishedVersion(page: string = location.href, reques
   try {
     const response = await request(new URL('version.json', page), { cache: 'no-store' });
     return response.ok ? parsePublishedVersion(await response.json()) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The validated build id from /precache.json, never from a cache; null if unavailable or malformed. */
+export function parsePublishedBuild(value: unknown): string | null {
+  const manifest = value as { build?: unknown; files?: unknown } | null;
+  if (!manifest || typeof manifest !== 'object' || !isBuildId(manifest.build)) return null;
+  if (!Array.isArray(manifest.files) || !manifest.files.length
+    || manifest.files.some(file => typeof file !== 'string' || !file)
+    || new Set(manifest.files).size !== manifest.files.length) return null;
+  return manifest.build;
+}
+
+export async function fetchPublishedBuild(page: string = location.href, request: typeof fetch = fetch): Promise<string | null> {
+  try {
+    const response = await request(new URL('precache.json', page), { cache: 'no-store' });
+    return response.ok ? parsePublishedBuild(await response.json()) : null;
   } catch {
     return null;
   }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTailFanMorph, addWingRecoveryMorph } from './birdMorphs';
 
 type Point = [number, number, number];
 
@@ -163,6 +164,7 @@ export function buildChukarBody(): THREE.BufferGeometry {
 
   // The square, chestnut-edged tail is short; central feathers do not make
   // the long sharp point that identifies the neighboring prairie grouse.
+  const tailStart = mesh.positions.length / 3;
   for (let feather = -3; feather <= 3; feather++) {
     const outer = Math.abs(feather), rootX = feather * .0047, tipX = feather * .0074;
     const tipZ = -.141 + outer * .0013, width = .0052;
@@ -171,7 +173,9 @@ export function buildChukarBody(): THREE.BufferGeometry {
     mesh.face(points, outer >= 2 ? TAIL : BACK, [0, 1, 0]);
     mesh.face(points.map(([x, y, z]) => [x, y - .0015, z] as Point), outer >= 2 ? TAIL : BELLY, [0, -1, 0]);
   }
-  return mesh.build();
+  const geometry = mesh.build();
+  addTailFanMorph(geometry, { firstVertex: tailStart, rootZ: -.086, spread: .36 });
+  return geometry;
 }
 
 /** Rounded flight wing retains the previous .15872 m shoulder-to-tip
@@ -205,7 +209,12 @@ export function buildChukarWing(side: -1 | 1): THREE.BufferGeometry {
     mesh.face(points, PRIMARY, [0, 1, 0]);
     mesh.face(points.map(([px, py, pz]) => [px, py - .0015, pz] as Point), UNDERWING, [0, -1, 0]);
   }
-  return mesh.build();
+  return finishWing(mesh.build(), side);
+}
+
+function finishWing(geometry: THREE.BufferGeometry, side: -1 | 1): THREE.BufferGeometry {
+  addWingRecoveryMorph(geometry, side, { hinge: 0.070, full: 0.140, fold: 0.95, lift: 0.14 });
+  return geometry;
 }
 
 /** Sweep folded wings aft against the flanks instead of standing vertically. */

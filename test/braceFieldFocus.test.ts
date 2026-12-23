@@ -66,7 +66,7 @@ describe('brace field focus', () => {
     const { nodes, line } = render([dog('quartering', -9), dog('retrieving', 18)]);
     expectSecondaryRecovery(nodes);
     expect(nodes.dogStatus.textContent).toBe('DOG HUNTING DEAD');
-    expect(nodes.phase.textContent).toBe('DOG HUNTING DEAD');
+    expect(nodes.phase.textContent).toBe('');
     expect(line.hidden).toBe(false);
     expect(line.textContent).toContain('hunting the fallen bird');
   });
@@ -75,7 +75,7 @@ describe('brace field focus', () => {
     const { nodes, line } = render([dog('retrieving', -9), dog('retrieving', 18, 3)]);
     expectSecondaryRecovery(nodes);
     expect(nodes.dogStatus.textContent).toBe('DOG RETURNING');
-    expect(nodes.phase.textContent).toBe('DOG RETURNING WITH BIRD');
+    expect(nodes.phase.textContent).toBe('');
     expect(line.textContent).toContain('bring the bird to hand');
   });
 
@@ -84,7 +84,7 @@ describe('brace field focus', () => {
     expect(nodes.dogDirection.style.transform).toBe('rotate(-90deg)');
     expect(nodes.dogDistance.textContent).toBe('10 YD');
     expect(nodes.panel.dataset.encounter).toBe('point');
-    expect(nodes.phase.textContent).toMatch(/^ON POINT/);
+    expect(nodes.phase.textContent).toBe('Watch the cover');
     expect(nodes.dogStatus.textContent).toBe('DOG ON POINT');
     expect(line.textContent).toContain('Walk toward your dog');
     expect(nodes.tally.textContent).toContain('Down 2');

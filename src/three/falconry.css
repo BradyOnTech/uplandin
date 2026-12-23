@@ -49,3 +49,9 @@ body.touch-controls-active.falconry-hunt #touch-look-guide { left:47%;bottom:196
   body.touch-controls-active.falconry-hunt #touch-controls { bottom:354px; }
   body.touch-controls-active.falconry-hunt #touch-look-guide { left:auto;right:25px;bottom:270px; }
 }
+@media (prefers-reduced-motion: reduce) {
+  :root:not([data-reduced-motion="full"]) .falconry-actions button { transition: none; }
+  :root:not([data-reduced-motion="full"]) .falconry-actions button:active { transform: none; }
+}
+:root[data-reduced-motion="reduce"] .falconry-actions button { transition: none; }
+:root[data-reduced-motion="reduce"] .falconry-actions button:active { transform: none; }

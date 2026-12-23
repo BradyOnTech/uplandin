@@ -1,7 +1,9 @@
 import { areaBirdCount, getDropPoint, type AreaConfig } from './areas';
 import { spawnBirds, type Bird } from './birds';
 import { conditionMults, rollCondition, type Condition } from './conditions';
+import { planDayCharacter } from './dayCharacter';
 import { timeNerveMult, type HuntTime } from './timeOfDay';
+import type { WindFront } from './windFront';
 import type { QuickConfig } from './quick';
 import type { SpeciesShare } from './species';
 import type { RNG, Vec2 } from './types';
@@ -56,6 +58,27 @@ export interface ShotSafety {
   dogInLine: number;
 }
 
+/** One rise as it happened, kept for the field note rather than rule decisions. */
+export interface FieldRiseObservation {
+  speciesId: string;
+  /** Birds that actually left the cover in this rise. */
+  birdsUp: number;
+  /** The rise was credited to a pointing dog. */
+  pointed: boolean;
+  /** Slot that owned the credited point; absent on older observations. */
+  pointingSlot?: number | null;
+  /** Where the rise began, in property coordinates. */
+  pos: Vec2;
+  cause?: string;
+}
+
+/** Observed moments the post-hunt note may speak from. Optional for old fixtures. */
+export interface FieldObservations {
+  rises?: FieldRiseObservation[];
+  /** Shells fired; absent when the renderer does not record shots. */
+  shotsFired?: number;
+}
+
 export interface HuntState {
   huntingMethod?: 'shotgun' | 'goshawk';
   areaId: string;
@@ -64,9 +87,11 @@ export interface HuntState {
   /** Start/current positions per dog slot (a brace is two dogs). */
   dogsPos: Vec2[];
   hunterPos: Vec2;
-  /** Direction the wind blows toward (radians, screen coords) — constant for a hunt. */
+  /** Direction the wind blows toward (radians, screen coords); eased by a passing front when present. */
   wind: number;
   windStrength: WindStrength;
+  /** Forecasted passing front for ordinary eligible hunts; current wind stays canonical. */
+  windFront?: WindFront;
   /** The day's weather — frost mornings are the good days. */
   condition: Condition;
   /** The hour afield; early birds sit tight near the roost. */
@@ -95,6 +120,8 @@ export interface HuntState {
   preserve?: boolean;
   /** Set on Quick Hunt runs: the picked setup. Career is never touched. */
   quick?: QuickConfig;
+  /** Actual rises and shots seen this hunt, for the field note. */
+  fieldObservations?: FieldObservations;
 }
 
 export interface HuntOptions {
@@ -120,6 +147,10 @@ export interface HuntOptions {
   educatedMult?: number;
   /** Plan covey species so a mixed property shows its whole mix. */
   mixedCoveys?: boolean;
+  /** Hunt seed for the independent day-character stream. Omitted keeps the
+   * neutral day so direct callers and scripted Training/Card routes retain
+   * their existing spawns. */
+  daySeed?: number;
 }
 
 /** The hunt's day: the wind's strength, then the condition, rolled from the
@@ -137,6 +168,9 @@ export function rollHuntDay(
 export function createHunt(area: AreaConfig, rng: RNG = Math.random, opts: HuntOptions = {}): HuntState {
   const w = area.world;
   const { wind: windStrength, condition } = rollHuntDay(area, rng, opts);
+  const dayCharacter = opts.daySeed === undefined ? undefined : planDayCharacter(opts.daySeed, {
+    areaId: area.id, windStrength, condition,
+  });
   const drop = getDropPoint(area, opts.dropPointId);
   const side = { x: -Math.sin(drop.heading), y: Math.cos(drop.heading) };
   const forward = { x: Math.cos(drop.heading), y: Math.sin(drop.heading) };
@@ -169,6 +203,7 @@ export function createHunt(area: AreaConfig, rng: RNG = Math.random, opts: HuntO
         openingAnchor,
         coveyAnchors: opts.coveyAnchors,
         mixedCoveys: opts.mixedCoveys,
+        dayCharacter,
       },
       opts.birdRng ?? rng,
     ),

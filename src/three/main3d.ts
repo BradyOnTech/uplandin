@@ -1,4 +1,7 @@
 import './field.css';
+import { bindReducedMotionRoot } from './cameraComfort';
+
+bindReducedMotionRoot();
 
 // Keep the loading interface available even when graphics creation fails before
 // the engine and its lifecycle interface can be constructed.

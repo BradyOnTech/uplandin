@@ -8,9 +8,11 @@ import { enableOfflineHunts, prepareInstalledHuntUrl } from './offline';
 import { createPerformanceCapture, type PerformanceCapture } from './performanceCapture';
 import { shotAssistancePreference, shotSightPicture, touchSensitivity, usesTouchControls } from './inputMode';
 import { prepareHuntUrl } from '../game/huntSeed';
+import { canonicalSignatureHuntUrl } from '../game/signatureHunt';
 import { FieldInterface, preferredQuality } from './fieldInterface';
 import { FieldAudioSystem } from './subsystems/fieldAudio';
 import { Engine } from './engine';
+import { startFirstUsePrewarm } from './firstUsePrewarm';
 import { PostEffects, supportsScreenEffects } from './postEffects';
 import { DEFAULT_LOOK, fieldLook, fieldScreenEffects, lookAt, LOOK_IDS, LOOKS, resolveLook, type LookId } from './looks';
 import { writeGrade } from './grade';
@@ -33,6 +35,7 @@ import { HuntHudSystem } from './subsystems/huntHud';
 import { SunGlareSystem } from './subsystems/sunGlareVeil';
 import { FieldMapSystem } from './subsystems/fieldMap';
 import { LandmarksSystem } from './subsystems/landmarks';
+import { mouseLookFallbackActive } from './mouseLook';
 import { LandscapeModel } from '../game/landscape';
 import { createLandscapeVisuals } from './landscapeVisuals';
 import {
@@ -59,6 +62,11 @@ if (isFalconryPractice(location.search)) {
   if (!url.searchParams.has('tod')) url.searchParams.set('tod', 'morning');
   history.replaceState(null, '', url);
 }
+// Authored replay cards own their seed, light, kit and dog range. Pin those
+// URL parameters before boot reads raw `tod`, `assists`, `range` or rolls a
+// fresh seed for the visit.
+const cardLaunch = canonicalSignatureHuntUrl(location.href);
+if (cardLaunch && cardLaunch.href !== location.href) history.replaceState(null, '', cardLaunch);
 const seeded = prepareHuntUrl(location.href);
 if (seeded.href !== location.href) history.replaceState(null, '', seeded);
 const params = new URLSearchParams(location.search);
@@ -85,6 +93,8 @@ const engine = new Engine(canvas, quality);
 // and `?look=golden|natural` shows another look; either one lets L cycle
 // the looks and the plain render for comparison in motion.
 let fieldEffects: PostEffects | null = null;
+let screenEffectsActive = false;
+const warmupLifetime = new AbortController();
 {
   const lookParam = params.get('look');
   const comparing = lookParam === 'off' || resolveLook(lookParam) !== null;
@@ -94,7 +104,9 @@ let fieldEffects: PostEffects | null = null;
     writeGrade(current === 'off' ? null : lookAt(LOOKS[current], engine.ctx.timeOfDay, launchArea.id).grade);
     if (!effects) return;
     if (current !== 'off') effects.setLook(LOOKS[current]);
-    engine.setPipeline(fieldScreenEffects(current === 'off' ? null : current, quality) ? effects : null);
+    const active = fieldScreenEffects(current === 'off' ? null : current, quality) ? effects : null;
+    screenEffectsActive = active !== null;
+    engine.setPipeline(active);
   };
   if (effects) {
     effects.setDebug(Number(params.get('lookdebug')) || 0);
@@ -187,7 +199,9 @@ const coatPicker = document.getElementById('dog-coat') as HTMLSelectElement | nu
 const coatLabel = document.getElementById('dog-coat-label');
 const coatPanel = document.getElementById('dog-appearance') as HTMLElement | null;
 const controls = document.getElementById('controls') as HTMLElement | null;
-const applyHints = () => { if (controls) controls.hidden = params.has('capture') || !huntAssists().hints; };
+const applyHints = () => {
+  if (controls) controls.hidden = params.has('capture') || (!huntAssists().hints && !mouseLookFallbackActive(controls));
+};
 applyHints(); onHuntAssists(applyHints);
 if (coatPicker && coatPanel) {
   coatPanel.hidden = !params.has('dev') || params.has('capture') || launch !== null;
@@ -405,6 +419,19 @@ engine.start(fieldInterface.loading).then((started) => {
       });
     }
     window.__ready3d = true;
+    // Prime first-use effect programs after the arrival frame is ready. The
+    // helper defers its work to the next task and never adds to the scene.
+    startFirstUsePrewarm({
+      renderer: engine.ctx.renderer,
+      camera: engine.ctx.camera,
+      scene: engine.ctx.scene,
+      targets: () => [
+        ...engine.ctx.get<BirdsSystem>('birds').firstUsePrewarmTargets(),
+        ...engine.ctx.get<GunSystem>('gun').firstUsePrewarmTargets(),
+      ],
+      renderTarget: screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null,
+      signal: warmupLifetime.signal,
+    });
   }));
  }).catch((error) => fieldInterface.failed(error));
 
@@ -431,4 +458,4 @@ function readTelemetry() {
 bindFieldPageLifecycle(window, () => {
   fieldInterface.pause();
   if (!engine.ctx.paused) engine.pause(true);
-}, () => { fieldInterface.dispose(); engine.dispose(); });
+}, () => { warmupLifetime.abort(); fieldInterface.dispose(); engine.dispose(); });

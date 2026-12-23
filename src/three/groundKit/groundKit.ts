@@ -2,13 +2,17 @@ import type * as THREE from 'three';
 import type { AreaConfig } from '../../game/areas';
 import type { LandscapeModel } from '../../game/landscape';
 import type { Quality } from '../engine';
-import { coverHash, CoverSiteIndex, type CoverSite } from './coverMap';
+import { coverHash, CoverSiteIndex, type CoverMap, type CoverSite } from './coverMap';
 import { coverMapFor, farCoverMapFor, hasCoverRecipe, QUAIL_COMMUNITY, QUAIL_SITE, SHARPTAIL_COMMUNITY } from './coverRecipes';
 import type { WoodySpecies } from './woodyKit';
 import {
   CATTAIL_PALETTE, CoverColorField, DEFAULT_PALETTE_STYLE, QUAIL_PALETTE, SHARPTAIL_PALETTE, type CoverPalette, type PaletteStyle,
 } from './coverPalette';
 import { coverSurfaceDeclarations, coverSurfaceFragment, coverSurfaceUniforms, type CoverSurfaceUniforms } from './coverSurface';
+import { groundDetailStyle } from './groundDetail';
+import { buildRootContactField } from './rootContact';
+import { PROPERTY_PX_TO_M } from '../../game/worldUnits';
+import { quailTrackDistanceAt } from '../subsystems/quailTracks';
 
 /**
  * THE SHARED GROUND KIT: one cover map feeding three distance bands.
@@ -25,7 +29,7 @@ export type CoverStyle = 'masses' | 'bare';
 const STYLES: readonly CoverStyle[] = ['masses', 'bare'];
 
 /** Grounds that are on the kit unless a review asks for the old stack. */
-const KIT_GROUNDS: ReadonlySet<string> = new Set(['sharptail-prairie', 'quail-fields']);
+const KIT_GROUNDS: ReadonlySet<string> = new Set(['sharptail-prairie', 'quail-fields', 'pheasant-coverts']);
 
 const PALETTES: Readonly<Record<string, CoverPalette | undefined>> = {
   'sharptail-prairie': SHARPTAIL_PALETTE,
@@ -86,7 +90,8 @@ export interface GroundWoody {
  * at the heads of draws; buckbrush colonies with a little rose on the lee
  * slopes and in side hollows; wild rose and snowberry on the fence line.
  *
- * Quail: sand plum thickets in the covey headquarters, shinnery oak mottes
+ * Quail: sand plum thickets in the covey headquarters, waist to head high so
+ * a standing hunter sees over most of them to the dog, shinnery oak mottes
  * (with the odd plum) on the sand between; lone sand sage on the sandy
  * swells, mesquite low and spreading over the upland pastures, a rounded
  * hackberry here and there, and hackberry, elm and cottonwood on the creek.
@@ -111,10 +116,10 @@ const WOODY: Readonly<Record<string, GroundWoody | undefined>> = {
   },
   'quail-fields': {
     shrubs: {
-      [QUAIL_COMMUNITY.shrub.plum]: [{ species: 'sand-plum', weight: 1, height: [1.1, 2.7] }],
+      [QUAIL_COMMUNITY.shrub.plum]: [{ species: 'sand-plum', weight: 1, height: [.85, 1.7] }],
       [QUAIL_COMMUNITY.shrub.shinnery]: [
         { species: 'shinnery', weight: .86, height: [.65, 1.35] },
-        { species: 'sand-plum', weight: .14, height: [1.0, 1.7] },
+        { species: 'sand-plum', weight: .14, height: [.9, 1.45] },
       ],
     },
     sites: {
@@ -230,6 +235,27 @@ export function groundKitPaint(landscape: LandscapeModel): ((x: number, y: numbe
   };
 }
 
+const rootContacts = new WeakMap<CoverMap, Uint8Array>();
+
+/**
+ * Quail Fields' root-contact field, baked once from the same lone-site
+ * roots the kit plants. Other grounds return undefined so their floor and
+ * sampler paths stay untouched.
+ */
+export function groundKitRootContact(landscape: LandscapeModel, map: CoverMap = coverMapFor(landscape)!): Uint8Array | undefined {
+  if (landscape.area.id !== 'quail-fields') return undefined;
+  let contact = rootContacts.get(map);
+  if (!contact) {
+    const woody = WOODY[landscape.area.id], world = landscape.area.world;
+    if (!woody) return undefined;
+    contact = buildRootContactField(map, woody, siteWoody,
+      (x, y) => x >= world.x && y >= world.y && x <= world.x + world.w && y <= world.y + world.h,
+      (x, y) => quailTrackDistanceAt(landscape.area, x, y, 16) * PROPERTY_PX_TO_M);
+    rootContacts.set(map, contact);
+  }
+  return contact;
+}
+
 const surfaces = new WeakMap<AreaConfig, { key: string; surface: GroundKitSurface }>();
 
 /**
@@ -246,7 +272,8 @@ export function groundKitSurface(landscape: LandscapeModel, quality: Quality): G
   saved?.surface.uniforms.uCoverFloor?.value.dispose();
   const field = groundKitColors(landscape)!, floors = !!field.floor;
   const surface = {
-    uniforms: coverSurfaceUniforms(field, KIT_FLOOR_BAND[quality]),
+    uniforms: coverSurfaceUniforms(field, KIT_FLOOR_BAND[quality], groundDetailStyle(landscape.area.id),
+      floors ? groundKitRootContact(landscape, field.map) : undefined),
     declarations: coverSurfaceDeclarations(floors),
     fragment: coverSurfaceFragment(floors),
   };

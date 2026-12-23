@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
+import { lightThroughLeaves } from '../foliageLight';
 import type { LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
 import { mulberry32 } from '../../game/math';
@@ -58,6 +59,7 @@ function turfMaterial(): THREE.MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
       'vec3 normal = normalize( vNormal );\nvec3 nonPerturbedNormal = normal;');
     writeOcclusionWeight(shader, OCCLUSION_WEIGHT.grass);
+    lightThroughLeaves(shader);
   };
   return material;
 }

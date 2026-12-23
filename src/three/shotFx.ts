@@ -7,7 +7,9 @@ import { sportingBores } from './assets/shotgun';
  * the world, and a bright fibre-optic bead for shooting without the ring.
  * Purely cosmetic; nothing here reads or changes the hunt.
  */
-const FLASH_S = .055;
+const FLASH_S = .068;
+const REDUCED_FLASH_S = .045;
+const RING_S = .085;
 const SMOKE_S = .9;
 
 function radialTexture(inner: string, outer: string): THREE.CanvasTexture | null {
@@ -44,7 +46,12 @@ function flashGeometry(): THREE.BufferGeometry {
 export class ShotFx {
   private flash: THREE.Mesh;
   private glow: THREE.Mesh;
+  private ring: THREE.Mesh;
   private flashAge = Infinity;
+  private flashLife = FLASH_S;
+  private ringAge = Infinity;
+  private ringBase = .09;
+  private ringAlpha = .4;
   private smoke: THREE.Sprite;
   private smokeAge = Infinity;
   private smokeDrift = new THREE.Vector3();
@@ -56,9 +63,12 @@ export class ShotFx {
       blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
     this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radialTexture('rgba(255,214,140,1)', 'rgba(255,160,60,0)'),
       transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }));
-    this.flash.renderOrder = this.glow.renderOrder = 1000;
-    this.flash.visible = this.glow.visible = false;
-    this.flash.frustumCulled = this.glow.frustumCulled = false;
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(.62, 1, 24),
+      new THREE.MeshBasicMaterial({ color: 0xffd38a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
+        depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
+    this.flash.renderOrder = this.glow.renderOrder = this.ring.renderOrder = 1000;
+    this.flash.visible = this.glow.visible = this.ring.visible = false;
+    this.flash.frustumCulled = this.glow.frustumCulled = this.ring.frustumCulled = false;
     this.smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture('rgba(222,220,212,.9)', 'rgba(222,220,212,0)'),
       transparent: true, opacity: 0, depthWrite: false }));
     this.smoke.visible = false;
@@ -73,7 +83,7 @@ export class ShotFx {
   /** Follow a newly equipped viewmodel. */
   attach(gunRoot: THREE.Object3D, beadLocal: THREE.Vector3): void {
     this.gunRoot = gunRoot; this.beadLocal = beadLocal;
-    gunRoot.add(this.flash, this.glow, this.bead);
+    gunRoot.add(this.flash, this.glow, this.ring, this.bead);
     this.bead.position.copy(beadLocal).add(new THREE.Vector3(0, .0009, 0));
   }
 
@@ -83,13 +93,19 @@ export class ShotFx {
   fire(bore: { x: number; y: number }, windX: number, windZ: number, reducedMotion: boolean): void {
     this.flash.position.set(bore.x, bore.y, this.beadLocal.z - .03);
     this.glow.position.copy(this.flash.position);
-    this.flash.rotation.z = Math.random() * Math.PI;
-    const scale = reducedMotion ? .034 : .05 + Math.random() * .016;
-    this.flash.scale.setScalar(scale); this.glow.scale.setScalar(scale * 2.6);
-    this.flashAge = 0;
-    (this.flash.material as THREE.MeshBasicMaterial).opacity = 1;
-    (this.glow.material as THREE.MeshBasicMaterial).opacity = .7;
-    this.flash.visible = this.glow.visible = true;
+    this.ring.position.set(bore.x, bore.y, this.beadLocal.z - .025);
+    this.flash.rotation.z = reducedMotion ? 0 : Math.random() * Math.PI;
+    const scale = reducedMotion ? .032 : .052 + Math.random() * .014;
+    this.flash.scale.setScalar(scale); this.glow.scale.setScalar(scale * 2.5);
+    this.flashLife = reducedMotion ? REDUCED_FLASH_S : FLASH_S;
+    this.flashAge = 0; this.ringAge = 0;
+    this.ringBase = reducedMotion ? .058 : .098;
+    this.ringAlpha = reducedMotion ? .2 : .46;
+    this.ring.scale.setScalar(this.ringBase * .72);
+    (this.flash.material as THREE.MeshBasicMaterial).opacity = reducedMotion ? .8 : .96;
+    (this.glow.material as THREE.MeshBasicMaterial).opacity = reducedMotion ? .42 : .68;
+    (this.ring.material as THREE.MeshBasicMaterial).opacity = this.ringAlpha;
+    this.flash.visible = this.glow.visible = this.ring.visible = true;
     this.gunRoot.updateWorldMatrix(true, false);
     this.muzzleWorld.copy(this.flash.position).applyMatrix4(this.gunRoot.matrixWorld);
     this.smoke.position.copy(this.muzzleWorld);
@@ -99,12 +115,19 @@ export class ShotFx {
   }
 
   update(dt: number): void {
-    if (this.flashAge < FLASH_S) {
+    if (this.flashAge < this.flashLife) {
       this.flashAge += dt;
-      const k = 1 - Math.min(1, this.flashAge / FLASH_S);
-      (this.flash.material as THREE.MeshBasicMaterial).opacity = k;
-      (this.glow.material as THREE.MeshBasicMaterial).opacity = k * .7;
-      if (this.flashAge >= FLASH_S) this.flash.visible = this.glow.visible = false;
+      const k = 1 - Math.min(1, this.flashAge / this.flashLife);
+      (this.flash.material as THREE.MeshBasicMaterial).opacity = k * .96;
+      (this.glow.material as THREE.MeshBasicMaterial).opacity = k * .68;
+      if (this.flashAge >= this.flashLife) this.flash.visible = this.glow.visible = false;
+    }
+    if (this.ringAge < RING_S) {
+      this.ringAge += dt;
+      const t = Math.min(1, this.ringAge / RING_S);
+      this.ring.scale.setScalar(this.ringBase * (.72 + .5 * t));
+      (this.ring.material as THREE.MeshBasicMaterial).opacity = this.ringAlpha * Math.pow(1 - t, 1.6);
+      if (t >= 1) this.ring.visible = false;
     }
     if (this.smokeAge < SMOKE_S) {
       this.smokeAge += dt;
@@ -116,9 +139,16 @@ export class ShotFx {
     }
   }
 
+  /** Hidden shot-effect objects whose materials should compile ahead of the first shot. */
+  firstUsePrewarmTargets(): THREE.Object3D[] {
+    return [this.flash, this.glow, this.ring, this.smoke, this.bead];
+  }
+
   dispose(): void {
-    this.flash.removeFromParent(); this.glow.removeFromParent(); this.bead.removeFromParent(); this.smoke.removeFromParent();
-    for (const mesh of [this.flash, this.glow, this.bead]) { mesh.geometry.dispose(); (mesh.material as THREE.MeshBasicMaterial).map?.dispose(); (mesh.material as THREE.Material).dispose(); }
+    this.flash.removeFromParent(); this.glow.removeFromParent(); this.ring.removeFromParent(); this.bead.removeFromParent(); this.smoke.removeFromParent();
+    for (const mesh of [this.flash, this.glow, this.ring, this.bead]) {
+      mesh.geometry.dispose(); (mesh.material as THREE.MeshBasicMaterial).map?.dispose(); (mesh.material as THREE.Material).dispose();
+    }
     (this.smoke.material as THREE.SpriteMaterial).map?.dispose(); this.smoke.material.dispose();
   }
 }

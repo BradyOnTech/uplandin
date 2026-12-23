@@ -14,12 +14,21 @@ export function randomHuntSeed(): number {
     : Math.floor(Math.random() * 0x100000000);
 }
 
-/** Stable independent streams prevent population changes from rerolling wind. */
+/** Independent streams keep each field-day trait and the population stable
+ * against changes to the day character or bird spawning. */
+export const DAY_CHARACTER_STREAM = 0xda7c0de;
+
 export function huntStreamSeed(seed: number, stream: number): number {
   let value = (seed ^ stream) >>> 0;
   value = Math.imul(value ^ (value >>> 16), 0x7feb352d);
   value = Math.imul(value ^ (value >>> 15), 0x846ca68b);
   return (value ^ (value >>> 16)) >>> 0;
+}
+
+/** Stable stream for the field character of a hunt seed. Ground identity is
+ * mixed by the day module so one URL seed reads differently on each property. */
+export function dayCharacterStreamSeed(seed: number): number {
+  return huntStreamSeed(seed >>> 0, DAY_CHARACTER_STREAM);
 }
 
 export function prepareHuntUrl(href: string, freshSeed: () => number = randomHuntSeed): URL {

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { CoverMap } from './coverMap';
 import type { CoverColorField } from './coverPalette';
 import { KIT_SHEEN_GLSL } from './kitShader';
+import { GROUND_DETAIL_GLSL, groundDetailStyle, groundReliefFragment, type GroundDetailStyle } from './groundDetail';
 
 /**
  * THE FAR BAND: the cover map painted into the terrain itself. One RGBA
@@ -11,6 +12,12 @@ import { KIT_SHEEN_GLSL } from './kitShader';
  * distance it turns to the canopy colour, reaching it just where the middle
  * band's masses dither out, so the mosaic carries to the horizon on every
  * tier with no ring and no extra draw.
+ *
+ * On grounds with their own floor map (Quail's red sand), that map's RGB
+ * carries the floor colour and its otherwise-unused alpha carries the
+ * Quail-only root-contact field. That reuses the existing floor sample, so
+ * contact shade adds no sampler, fetch, draw or texture; non-floor grounds
+ * keep their shader and sampler count unchanged.
  */
 
 /** Shared uniforms the kit system drives each frame (wind, clock). */
@@ -25,16 +32,24 @@ export interface CoverSurfaceUniforms {
   uKitTime: { value: number };
   uKitWind: { value: THREE.Vector2 };
   uKitWindStrength: { value: number };
+  /** Per-ground tactile detail: grain, dry litter, pebbles, broad mottle. */
+  uGroundDetail: { value: THREE.Vector4 };
+  /** Dry-stem accent colour for this ground (linear RGB). */
+  uGroundTint: { value: THREE.Color };
   [key: string]: { value: unknown } | undefined;
 }
 
 /** Darkness of the floor beneath a full canopy, near the hunter. */
-const FLOOR_SHADE = .74;
-/** How far the floor leans toward cured litter (warm grey-brown thatch). */
+const FLOOR_SHADE = .84;
+/** How far the floor leans toward cured litter (pale straw thatch). */
 const LITTER_MIX = .42;
-const LITTER = new THREE.Color(0x6e6452);
+const LITTER = new THREE.Color(0x87775a);
 
-export function coverSurfaceTexture(field: CoverColorField, source: 'canopy' | 'floor' = 'canopy'): THREE.DataTexture {
+/**
+ * `rootContact` is one byte per cover cell, packed into the floor map's
+ * unused alpha (0 where no contact). Canopy alpha stays cover density.
+ */
+export function coverSurfaceTexture(field: CoverColorField, source: 'canopy' | 'floor' = 'canopy', rootContact?: Uint8Array): THREE.DataTexture {
   const { map } = field, color = new THREE.Color(), rgb = source === 'floor' && field.floor ? field.floor : field.rgb;
   const data = new Uint8Array(map.cols * map.rows * 4);
   for (let i = 0; i < map.cols * map.rows; i++) {
@@ -42,7 +57,7 @@ export function coverSurfaceTexture(field: CoverColorField, source: 'canopy' | '
     data[i * 4] = Math.round(color.r * 255);
     data[i * 4 + 1] = Math.round(color.g * 255);
     data[i * 4 + 2] = Math.round(color.b * 255);
-    data[i * 4 + 3] = map.density[i];
+    data[i * 4 + 3] = source === 'floor' ? rootContact?.[i] ?? 0 : map.density[i];
   }
   const texture = new THREE.DataTexture(data, map.cols, map.rows);
   texture.name = source === 'floor' ? 'Ground kit floor map' : 'Ground kit cover map';
@@ -55,16 +70,18 @@ export function coverSurfaceTexture(field: CoverColorField, source: 'canopy' | '
   return texture;
 }
 
-export function coverSurfaceUniforms(field: CoverColorField, band: readonly [number, number]): CoverSurfaceUniforms {
+export function coverSurfaceUniforms(field: CoverColorField, band: readonly [number, number], style: GroundDetailStyle = groundDetailStyle(''), rootContact?: Uint8Array): CoverSurfaceUniforms {
   const map: CoverMap = field.map;
   return {
     uCoverMap: { value: coverSurfaceTexture(field) },
-    ...(field.floor ? { uCoverFloor: { value: coverSurfaceTexture(field, 'floor') } } : {}),
+    ...(field.floor ? { uCoverFloor: { value: coverSurfaceTexture(field, 'floor', rootContact) } } : {}),
     uCoverRect: { value: new THREE.Vector4(map.x0, map.y0, map.cols * map.cell, map.rows * map.cell) },
     uCoverBand: { value: new THREE.Vector2(band[0], band[1]) },
     uKitTime: { value: 0 },
     uKitWind: { value: new THREE.Vector2(1, 0) },
     uKitWindStrength: { value: 0 },
+    uGroundDetail: { value: new THREE.Vector4(style.grain, style.litter, style.pebbles, style.mottle) },
+    uGroundTint: { value: new THREE.Color(style.tint) },
   };
 }
 
@@ -76,7 +93,10 @@ uniform vec2 uCoverBand;
 uniform float uKitTime;
 uniform vec2 uKitWind;
 uniform float uKitWindStrength;
+uniform vec4 uGroundDetail;
+uniform vec3 uGroundTint;
 ${KIT_SHEEN_GLSL}
+${GROUND_DETAIL_GLSL}
 float coverThatchHash(vec2 p) {
   uvec2 cell = uvec2(ivec2(floor(p)) + 65536);
   uint h = (cell.x * 374761393u) ^ (cell.y * 668265263u);
@@ -111,9 +131,10 @@ float coverInside = smoothstep(0.0, .04, min(coverEdge.x, coverEdge.y));
 float coverDistance = distance(vPropertyWorld.xz, cameraPosition.xz);
 float coverCanopy = smoothstep(uCoverBand.x, uCoverBand.y, coverDistance);
 // Under the grass near the hunter: cured litter and thatch, the plants'
-// own colour sunk toward a warm grey-brown, broken at two small scales.
+// own colour sunk toward pale straw, broken at two small scales.
 // Each scale fades as it shrinks below a pixel, so it never ripples.
-${floors ? `vec3 coverFloor = texture2D(uCoverFloor, coverUV).rgb;`
+${floors ? `vec4 coverFloorSample = texture2D(uCoverFloor, coverUV);
+vec3 coverFloor = coverFloorSample.rgb;`
     : `vec3 coverFloor = mix(coverTexel.rgb * mix(1.0, ${FLOOR_SHADE.toFixed(2)}, coverTexel.a), vec3(${LITTER.r.toFixed(4)}, ${LITTER.g.toFixed(4)}, ${LITTER.b.toFixed(4)}), ${LITTER_MIX.toFixed(2)} * coverTexel.a);`}
 vec2 thatchWorld = vPropertyWorld.xz * mat2(.8, -.6, .6, .8);
 float thatchSpan = max(fwidth(thatchWorld).x, fwidth(thatchWorld).y);
@@ -128,5 +149,21 @@ vec3 coverColor = mix(coverFloor, coverTexel.rgb, coverCanopy);
 // The wind's sheen rolls across the far sward as well as the near plants.
 coverColor *= 1.0 + kitSheen(vPropertyWorld.xz, uKitWind, uKitWindStrength, uKitTime) * .10 * coverCanopy * coverTexel.a;
 // Cells the kit leaves alone (density 0) keep the ground's own paint.
-diffuseColor.rgb = mix(diffuseColor.rgb, coverColor, coverInside * smoothstep(.02, .1, coverTexel.a));
-`;
+vec3 coverBase = mix(diffuseColor.rgb, coverColor, coverInside * smoothstep(.02, .1, coverTexel.a));
+${floors ? `// Root-contact shade rides the floor map's unused alpha (Quail only):
+// a broad, soft pool with a tighter core at the lone woody roots that place
+// the kit's sage, mesquite and upland trees, broken by existing ground
+// noise so it reads as shaded earth rather than a coin. Applied before the
+// ground detail pass; no extra sampler or fetch.
+float coverRootContact = coverFloorSample.a * coverInside;
+float coverRootBreak = gdNoise(vPropertyWorld.xz * .53 + vec2(7.1, 23.9), 47.0);
+float coverRootFade = 1.0 - smoothstep(90.0, 180.0, coverDistance);
+coverRootContact *= mix(1.0, .78 + .22 * coverRootBreak, coverRootFade);
+coverBase *= mix(vec3(1.0), vec3(0.58, 0.63, 0.71), min(1.0, coverRootContact));` : ''}
+// One shared, pixel-filtered ground-detail pass on the finished terrain
+// colour: earth grain, short wind-laid litter, small stones, broad mottles
+// and a subtle worn fringe where cover density thins. No extra texture read
+// or material variant; solid ground only, never the plant instances over it.
+vec2 detailP = vPropertyWorld.xz - uPropertyFloorOrigin;
+diffuseColor.rgb = groundDetail(coverBase, detailP, coverDistance, fwidth(detailP), coverTexel.a, uGroundTint, uGroundDetail);
+${groundReliefFragment('coverDistance', 'uGroundDetail.x')}`;

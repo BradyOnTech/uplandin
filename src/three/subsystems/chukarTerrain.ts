@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { riverMaterial } from '../riverLight';
-import { CHUKAR_RIVER_HALF_WIDTH, CHUKAR_RIVER_LEVEL, chukarRiverY } from '../../game/chukarCanyon';
+import { CHUKAR_RIVER_HALF_WIDTH, CHUKAR_RIVER_LEVEL, CHUKAR_WALL, chukarRiverY } from '../../game/chukarCanyon';
 import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
 import { valueNoise } from '../../game/featureLandform';
 import { PROPERTY_PX_TO_M, type LandscapeModel } from '../../game/landscape';
@@ -14,14 +14,17 @@ import { buildQuailTerrainGeometry } from './quailTerrain';
 import { QUAIL_TERRAIN_TILE, drawnQuailGroundHeight, quailGroundTiles, quailGroundUsesNear } from './quailGroundGeometry';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chukarPlantGroupAt } from './chukarSurface';
+import { GROUND_DETAIL_GLSL, groundDetailStyle, groundReliefFragment } from '../groundKit/groundDetail';
 
 /** Ground colour comes from the land's habitat: bleached cheat on the sunny
  * slopes, tawny bluebunch on the shaded ones, silver sage in the draws and on
  * the flat, grey talus under dark basalt, green along the spring seam. */
 const earth = new THREE.Color(0x9c8a6c), dust = new THREE.Color(0xb9aa8a);
-const cheat = new THREE.Color(0xbfa983), bunch = new THREE.Color(0x9f9272), sage = new THREE.Color(0x8b8f83);
-const talus = new THREE.Color(0x7c766e), basalt = new THREE.Color(0x4f4944), seep = new THREE.Color(0x6b7f48);
-const shade = new THREE.Color(0x7d8178), gravel = new THREE.Color(0x9d968a), sageDot = new THREE.Color(0x7f8476), grazed = new THREE.Color(0xb39d70);
+const cheat = new THREE.Color(0xc8ad76), bunch = new THREE.Color(0x9b8c66), sage = new THREE.Color(0x848b79);
+/** A dusty, cooler shelf between risers; the bench must read apart from the cheat slope. */
+const bench = new THREE.Color(0x9f9783);
+const talus = new THREE.Color(0x6e6860), basalt = new THREE.Color(0x574f44), seep = new THREE.Color(0x6b7f48);
+const shade = new THREE.Color(0x747a70), gravel = new THREE.Color(0x9d968a), sageDot = new THREE.Color(0x798276), grazed = new THREE.Color(0xb7a06c);
 const dots = valueNoise(7757);
 const sample = {height:0,slope:0,gradeX:0,gradeZ:0,rockiness:0,vegetation:0,moisture:0};
 const ground: ChukarGround = { cover: 'cheat', sage: 0, cheat: 0, bunchgrass: 0, talus: 0, rimrock: 0, seep: 0, s: 0, band: '', draw: 0, crest: 0, southness: 0 };
@@ -29,10 +32,14 @@ const ground: ChukarGround = { cover: 'cheat', sage: 0, cheat: 0, bunchgrass: 0,
 /** World-anchored scree detail, filtered before individual chips become subpixel. */
 function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: LandscapeModel,texture:THREE.Texture): void {
   const origin = landscape.worldToProperty(0, 0, { x: 0, y: 0 });
-  material.customProgramCacheKey = () => 'chukar-filtered-mineral-root-beds-v6';
+  const style = groundDetailStyle('chukar-ridge');
+  const detail = { uGroundDetail: { value: new THREE.Vector4(style.grain, style.litter, style.pebbles, style.mottle) },
+    uGroundTint: { value: new THREE.Color(style.tint) } };
+  material.customProgramCacheKey = () => 'chukar-filtered-mineral-root-beds-v10';
   material.onBeforeCompile = shader => {
     shader.uniforms.uScreeOrigin = { value: new THREE.Vector2(origin.x * PROPERTY_PX_TO_M, origin.y * PROPERTY_PX_TO_M) };
     shader.uniforms.uChukarEarth={value:texture};
+    Object.assign(shader.uniforms, detail);
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec2 vScreeGround; varying float vRockFace; varying float vRockHeight;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvec3 screeWorld=(modelMatrix * vec4(transformed, 1.)).xyz;vScreeGround=screeWorld.xz;vRockHeight=screeWorld.y;vRockFace=1.-smoothstep(.45,.86,normal.y);');
@@ -43,6 +50,9 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
         varying float vRockHeight;
         uniform vec2 uScreeOrigin;
         uniform sampler2D uChukarEarth;
+        uniform vec4 uGroundDetail;
+        uniform vec3 uGroundTint;
+        ${GROUND_DETAIL_GLSL}
         float screeHash(vec2 p) {
           vec3 h = fract(vec3(p.xyx) * .1031);
           h += dot(h, h.yzx + 33.33);
@@ -82,8 +92,22 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
         float mineral=screeNoise(ground*.027+vec2(vRockHeight*.019,-vRockHeight*.011));
         float wash=screeNoise(vec2((ground.x*.73+ground.y*.68)*.20+mineral*2.,vRockHeight*.045));
         float joint=smoothstep(.34,.66,wash);
-        vec3 weathered=mix(vec3(.67,.73,.77),vec3(1.12,1.05,.91),mineral);
-        weathered*=.80+joint*.35;
+        vec3 weathered=mix(vec3(.80,.78,.72),vec3(1.16,1.08,.93),mineral);
+        weathered*=.88+joint*.26;
+        // Loose basalt beds: soft flow ledges follow height, warped by the land
+        // and broken by vertical weathering streaks instead of one smooth wall.
+        float beds=sin(vRockHeight*1.45+screeNoise(vec2(ground.x*.05,ground.y*.05))*3.1);
+        weathered*=.90+.14*smoothstep(-.35,.55,beds);
+        float streak=screeNoise(vec2(ground.x*.31+ground.y*.19,vRockHeight*.055+ground.y*.07-ground.x*.04));
+        weathered*=.93+.12*streak;
+        // Faded vertical fractures: close to the wall the exposed face reads
+        // as grouped basalt columns, then resolves to strata before aliasing.
+        float colPhase=dot(ground,vec2(.78,.63))*.72+screeNoise(vec2(ground.x*.24,ground.y*.21))*1.15+vRockHeight*.025;
+        float colResolved=1.-smoothstep(.22,.75,fwidth(colPhase));
+        float colCell=floor(colPhase),colF=fract(colPhase);
+        float colTone=.86+.26*screeHash(vec2(colCell,9.1));
+        float colJoint=1.-smoothstep(.0,.11,min(colF,1.-colF));
+        weathered*=mix(1.,colTone*(1.-.26*colJoint),vRockFace*colResolved);
         diffuseColor.rgb *= mix(vec3(1.),weathered,vRockFace*.9);
         vec2 cells = mat2(.8,-.6,.6,.8) * ground * 2.4;
         vec2 cell = floor(cells);
@@ -112,6 +136,20 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
         // reads as a dry sward, not bare sand.
         diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.74,.69,.58),
           litter*step(seed,.46)*range*resolved*(1.-vRockFace)*.55);
+        // Shared tactile earth pass: wind-laid dry stems, mineral grain and
+        // small clods on open ground, eased back on steep rock faces so the
+        // basalt keeps its own bedding and chips. No new texture read.
+        vec2 detailP = vScreeGround;
+        vec4 detailStrength = uGroundDetail * (1.0 - vRockFace * .72);
+        diffuseColor.rgb = groundDetail(diffuseColor.rgb, detailP, length(vScreeGround - cameraPosition.xz),
+          fwidth(detailP), 1.0, uGroundTint, detailStrength);
+        ${groundReliefFragment('length(vScreeGround - cameraPosition.xz)', 'detailStrength.x')}
+      `)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        // Warm canyon bounce on steep rock faces: the basalt shares the dry
+        // hillside's reflected light instead of reading as a black stripe in
+        // shade, while its strata and chips stay lit by the normal passes.
+        totalEmissiveRadiance += diffuseColor.rgb * (0.46 * vRockFace) + vec3(.020,.016,.011) * vRockFace;
       `);
   };
 }
@@ -123,22 +161,34 @@ function paint(landscape:LandscapeModel,x:number,y:number,out:THREE.Color):THREE
   const g=chukarGroundAt(x,y,ground);
   const sweep=.5+.25*Math.sin(x*.019+Math.cos(y*.011)*1.5)+.25*Math.cos(y*.016-x*.007);
   const group=chukarPlantGroupAt(x,y);
-  out.copy(earth).lerp(dust,.2+sweep*.25);
-  out.lerp(cheat,g.cheat*(.5+group*.2));
-  out.lerp(bunch,g.bunchgrass*.55*Math.max(0,1-g.cheat*.6));
-  out.lerp(sage,Math.min(.8,g.sage*.6));
+  const onBench=g.band==='road-bench'||g.band==='lower-bench'||g.band==='high-bench'||g.band==='rim-flat';
+  out.copy(earth).lerp(dust,.18+sweep*.22);
+  // Benches are cooler, dustier shelves; cheat slopes carry the warm gold.
+  out.lerp(bench,onBench?.3+g.sage*.12:0);
+  out.lerp(cheat,g.cheat*(onBench?.42:.68)*(.86+group*.2));
+  out.lerp(bunch,g.bunchgrass*(onBench?.5:.58)*Math.max(0,1-g.cheat*.6));
+  out.lerp(sage,Math.min(.82,g.sage*(onBench?.72:.6)));
   // Sage reads as dots of grey across the gold at a distance; grazing
   // leaves darker, shorter stripes along the contours of the cheat.
   out.lerp(sageDot,smoothstep01((dots(x*.23,y*.23)-(1-g.sage*.85))*4)*.7);
-  out.lerp(grazed,g.cheat*.35*smoothstep01((dots(x*.03+5,y*.11+2)-.55)*5));
-  out.lerp(talus,Math.min(.85,g.talus*.9));
-  out.lerp(seep,g.seep*.8);
-  out.lerp(basalt,g.rimrock*.9);
+  out.lerp(grazed,g.cheat*.32*smoothstep01((dots(x*.03+5,y*.11+2)-.55)*5));
+  out.lerp(talus,Math.min(.94,g.talus*1.06));
+  out.lerp(seep,g.seep*.78);
+  // The near-vertical cliff wall is exposed rock even where the coarse tile
+  // grid samples the rim band at a neighbouring vertex; steep faces follow
+  // the basalt independently of the narrow band mask.
+  const cliff = smoothstep01((surface.slope - .70) / 1.05);
+  out.lerp(basalt, Math.max(Math.min(1, g.rimrock * 1.05), cliff * .94));
   // The river's gravel bars and the canyon floor far below.
   if(surface.height<-62)out.lerp(gravel,Math.min(1,(-62-surface.height)/5));
   // North faces sit cooler and darker; steep ground darkens.
-  out.lerp(shade,Math.min(.38,surface.slope*.24+Math.max(0,-g.southness)*.14));
-  return out.multiplyScalar(.88+sweep*.14);
+  out.lerp(shade,Math.min(.36,surface.slope*.19+Math.max(0,-g.southness)*.17));
+  return out.multiplyScalar(.9+sweep*.12);
+}
+
+/** Ground colour at a property point; exported for terrain/palette checks. */
+export function paintChukarGround(landscape: LandscapeModel, x: number, y: number, out: THREE.Color): THREE.Color {
+  return paint(landscape, x, y, out);
 }
 
 /** Rectangular sampling spends horizon vertices evenly in metres. A small
@@ -186,7 +236,9 @@ export function buildChukarHorizonGeometry(landscape:LandscapeModel,px:number,py
  * horizon in horizon.ts stands on), the far wall rising across the river.
  * Property yards [x, y, w, h]. */
 export function chukarHorizonStrips(b:{x:number;y:number;w:number;h:number}):[number,number,number,number][] {
-  const m=1000,south=1000;
+  // The south strip runs just far enough past the apron to carry the far
+  // wall up to its rim flat and the broken crest (300 yd beyond 1,000).
+  const m=1000,south=1300;
   return [[b.x-m,b.y-m,b.w+2*m,m],[b.x-m,b.y+b.h,b.w+2*m,south],[b.x-m,b.y,m,b.h],[b.x+b.w,b.y,m,b.h]];
 }
 
@@ -206,6 +258,51 @@ export function createChukarRiver(landscape:LandscapeModel):THREE.Mesh {
   // The light on the water is the light lane's (riverLight.ts): it catches the sky.
   const mesh=new THREE.Mesh(geometry,riverMaterial());mesh.name='Chukar river far below';mesh.receiveShadow=true;
   return mesh;
+}
+
+/** Visual-only crenellated caprock along the far canyon rim, beyond the
+ * river. It breaks the far wall's long straight plateau edge into weathered
+ * buttes and saddles without touching gameplay ground or collision. */
+export function buildChukarFarRimGeometry(landscape: LandscapeModel): THREE.BufferGeometry {
+  const vn = valueNoise(3593), vn2 = valueNoise(3599), vn3 = valueNoise(3607);
+  const rimFlat = CHUKAR_WALL.band('rim-flat').from, station = 26, from = -1120, to = 3320;
+  const positions: number[] = [], colors: number[] = [];
+  const c = new THREE.Color();
+  const basalt = [0x534a42, 0x5e544a, 0x4b433c, 0x655a4f], cap = [0x8a8072, 0x7b7165, 0x958b7b];
+  const emit = (pts: [number, number, number][], hex: number, shade: number) => {
+    c.setHex(hex).multiplyScalar(shade);
+    for (const v of pts) { positions.push(...v); colors.push(c.r, c.g, c.b); }
+  };
+  type Station = { front: [number, number, number]; topFront: [number, number, number]; topBack: [number, number, number] };
+  const at = (x: number): Station => {
+    const yRim = chukarRiverY(x) + CHUKAR_RIVER_HALF_WIDTH + rimFlat / 1.45;
+    const h = landscape.heightAtProperty(x, yRim);
+    const n = vn(x * .0042, 8.3) * .52 + vn2(x * .013, 2.1) * .3 + vn3(x * .041, 5.7) * .18;
+    const crest = smoothstep01((n - .34) / .42) * (16 + 26 * vn2(x * .0071, 91) + 10 * vn3(x * .05, 17));
+    const front = landscape.propertyToWorld(x, yRim - 30, { x: 0, z: 0 });
+    const back = landscape.propertyToWorld(x, yRim + 26, { x: 0, z: 0 });
+    // The foot goes under the real slope below the face, never above it.
+    const foot = Math.min(h - 7, landscape.heightAtProperty(x, yRim - 30) - 3);
+    return { front: [front.x, foot, front.z], topFront: [front.x, h + crest, front.z], topBack: [back.x, h + crest - 3, back.z] };
+  };
+  let prev = at(from);
+  for (let x = from + station, i = 1; x <= to; x += station, i++) {
+    const next = at(x), tone = basalt[i % basalt.length], capTone = cap[(i + 1) % cap.length];
+    // The face toward the canyon, then the broken top running back to the plateau.
+    // Wound to face north and up: the other way round the cliff is culled and
+    // only the underside of its cap shows, a ribbon hanging in the sky.
+    emit([prev.front, next.topFront, next.front], tone, .93 + (i % 3) * .04);
+    emit([prev.front, prev.topFront, next.topFront], tone, .88 + (i % 2) * .07);
+    emit([prev.topFront, next.topBack, next.topFront], capTone, .98);
+    emit([prev.topFront, prev.topBack, next.topBack], capTone, .9);
+    prev = next;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeVertexNormals(); geometry.computeBoundingSphere();
+  geometry.userData = { kind: 'chukar-far-rim-crest', triangles: positions.length / 9 };
+  return geometry;
 }
 
 /** Far terrain merges into blocks of this many tiles a side: a bigger ground
@@ -251,10 +348,17 @@ export class ChukarTerrain {
       const mesh=new THREE.Mesh(geometry,this.material);mesh.name='Chukar distant terrain';mesh.receiveShadow=true;
       this.far.push(mesh);ctx.scene.add(mesh);
     }
-    for(const [x,y,w,h] of chukarHorizonStrips(this.landscape.area.world)) {
-      const mesh=new THREE.Mesh(buildChukarHorizonGeometry(this.landscape,x,y,w,h,detail.horizonSpacing),this.material);
+    chukarHorizonStrips(this.landscape.area.world).forEach(([x,y,w,h],i)=>{
+      let geometry=buildChukarHorizonGeometry(this.landscape,x,y,w,h,detail.horizonSpacing);
+      // The broken rimrock crest is welded into the south horizon strip, so
+      // it adds silhouette and no draw call or material of its own.
+      if(i===1){
+        const crest=buildChukarFarRimGeometry(this.landscape), merged=mergeGeometries([geometry,crest]);
+        if(merged){geometry.dispose();crest.dispose();geometry=merged;} else { geometry.dispose(); geometry=buildChukarHorizonGeometry(this.landscape,x,y,w,h,detail.horizonSpacing); }
+      }
+      const mesh=new THREE.Mesh(geometry,this.material);
       mesh.name='Chukar beyond property';this.distant.push(mesh);ctx.scene.add(mesh);
-    }
+    });
     this.river=createChukarRiver(this.landscape);ctx.scene.add(this.river);
     this.update(ctx);
   }

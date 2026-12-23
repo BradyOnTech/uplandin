@@ -7,18 +7,20 @@ import { dateLabel } from '../game/season';
 import { saveGameplayMode, type GameplayMode } from '../game/gameplayMode';
 import { openHuntJournal } from './huntJournalView';
 import { enableOfflineHunts, requestOfflineUpdate, type OfflineUpdateState } from './offline';
-import { mountWhatsNew, UPDATE_MESSAGES } from './whatsNew';
+import { mountWhatsNew } from './whatsNew';
+import { homeInstallUpdateControl } from './homeInstall';
 import { propertyMenuArt, titleMenuArt } from './menuArt';
-import { getArea } from '../game/areas';
-import { getBreed } from '../game/breeds';
-import { loadQuickConfig, saveQuickConfig } from '../game/quick';
-import { commitQuickLaunch } from '../game/huntPreparation';
-import { HUNT_CHALLENGE_KEY } from '../game/huntChallenge';
-import { huntingDoctrine } from '../game/huntDoctrine';
+import { AREAS } from '../game/areas';
+import { BREEDS, getBreed } from '../game/breeds';
+import { loadQuickConfig } from '../game/quick';
+import { loadedFieldShortcutHref } from '../game/preparationFlow';
 import { coatLabel, isModeledBreed, modelForBreed, resolveCoatFor } from '../game/dogCoats';
 import { coatSwatch } from './dogs/coatSwatch';
 import { DEFAULT_DOG_STYLE, DOG_STYLE_KEY, DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, DOG_STYLES, effectiveDogStyle, preferredDogStyle, saveDogStyle, type DogStyle } from './dogs/dogStyle';
 import { menuMusicOnFirstGesture } from './menuMusic';
+import { bindReducedMotionRoot } from './cameraComfort';
+
+bindReducedMotionRoot();
 
 const root = document.getElementById('home')!;
 let career = loadCareer();
@@ -31,8 +33,10 @@ function button(text: string, action: () => void, className = ''): HTMLButtonEle
 }
 // The classic 2D hunt is retired from the menus: every link opens the 3D field.
 const renderer: GameplayMode = '3d';
-const art = node('img', '', 'home-landscape'); art.src = titleMenuArt; art.alt = ''; art.decoding = 'async';
-root.append(art, node('div', '', 'home-shade'));
+const art = node('img', '', 'home-landscape'); art.alt = ''; art.decoding = 'async';
+art.addEventListener('error', () => { art.classList.add('is-missing'); root.classList.add('home-art-missing'); }, { once: true });
+art.src = titleMenuArt;
+root.append(node('div', '', 'home-fallback'), art, node('div', '', 'home-shade'));
 const frame = node('div', '', 'home-frame');
 const header = node('header', '', 'home-masthead');
 header.append(node('span', 'UPLANDIN', 'home-wordmark'), node('span', 'A FIELD. A GOOD DOG. A DAY WELL SPENT.', 'home-motto'));
@@ -41,34 +45,34 @@ const settings = button('Play settings', () => showSettings(settings), 'home-set
 settings.hidden = !DOG_STYLE_SELECTABLE;
 const main = node('main', '', 'home-main');
 const introduction = node('div', '', 'home-introduction');
-introduction.append(node('p', 'THE COUNTRY IS CALLING', 'home-eyebrow'), node('h1', 'Follow the dog.\nFind your country.'), node('p', 'From the plum thickets to the high rimrock. Pick your ground, take a good dog, and see what the day brings.', 'home-description'));
+const headline = node('h1');
+headline.append(node('span', 'Follow the dog. ', 'home-title-line'), node('span', 'Find your country.', 'home-title-line home-title-line-accent'));
+introduction.append(node('p', 'THE COUNTRY IS CALLING', 'home-eyebrow'), headline, node('p', 'From the plum thickets to the high rimrock. Pick your ground, take a good dog, and see what the day brings.', 'home-description'));
 const actions = node('nav', '', 'home-actions'); actions.setAttribute('aria-label', 'Choose your hunt');
 const quick = link('', './prepare3d.html?mode=quick', 'home-action home-action-primary');
 quick.append(node('span', '01', 'home-action-index'), node('span', 'Quick Hunt', 'home-action-title'), node('span', 'Any ground. Your own pace.', 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
 const quickDetail = quick.querySelector<HTMLElement>('.home-action-detail')!;
 const hasCareer = career.kennel.length > 0;
-const careerLink = link('', './prepare3d.html?mode=career', 'home-action');
-careerLink.append(node('span', '02', 'home-action-index'), node('span', hasCareer ? 'Continue your season' : 'Start a season', 'home-action-title'), node('span', hasCareer ? `${dateLabel(career.date)} · ${career.kennel.length} ${career.kennel.length === 1 ? 'dog' : 'dogs'} in the kennel` : 'Raise your dogs. Build a hunting life.', 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
+function careerDetail(): string {
+  if (!career.kennel.length) return 'Raise your dogs. Build a hunting life.';
+  const lead = career.kennel.find(dog => dog.id === career.activeDogId) ?? career.kennel[0];
+  return `${lead.name} · ${dateLabel(career.date)} · ${career.kennel.length} ${career.kennel.length === 1 ? 'dog' : 'dogs'} in the kennel`;
+}
+const careerLink = link('', './prepare3d.html?mode=career', `home-action home-action-career${hasCareer ? ' is-returning' : ''}`);
+careerLink.append(node('span', '02', 'home-action-index'), node('span', hasCareer ? 'Continue your season' : 'Start a season', 'home-action-title'), node('span', careerDetail(), 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
 careerLink.querySelector('.home-action-index')!.textContent = '03';
-// Straight into a bird-rich preserve day on your last Quick Hunt setup.
+// One-tap preserve day. The saved Quick setup, method and challenge stay as they were.
 const loaded = button('', () => launchLoadedField(), 'home-action home-action-loaded');
-loaded.append(node('span', '02', 'home-action-index'), node('span', 'Loaded field', 'home-action-title'), node('span', 'Birds in every piece of cover. Fast action, right now.', 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
+loaded.append(node('span', '02', 'home-action-index'), node('span', 'Loaded field', 'home-action-title'), node('span', 'One-tap preserve day. Your Quick setup stays as it is.', 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
 const training = link('', './training3d.html?mode=quick', 'home-action');
 training.append(node('span', '04', 'home-action-index'), node('span', 'Training Grounds', 'home-action-title'), node('span', 'Develop your dog. Try a short field challenge.', 'home-action-detail'), node('span', '↗', 'home-action-arrow'));
 actions.append(quick, loaded, careerLink, training); introduction.append(actions); main.append(introduction);
 
 function launchLoadedField(): void {
-  const last = loadQuickConfig();
-  // Loaded fields are the four hand-built open properties, shotgun in hand.
-  const areaId = huntingDoctrine(last.areaId).spatialEncounter ? last.areaId : 'quail-fields';
-  const result = commitQuickLaunch({ ...last, areaId, huntingMethod: 'shotgun' });
-  if (!result.ok) { location.assign('./prepare3d.html?mode=quick&step=day&challenge=loaded'); return; }
-  saveQuickConfig(result.config);
-  try { localStorage.setItem(HUNT_CHALLENGE_KEY, 'loaded'); } catch { /* The URL carries it. */ }
+  // Read the saved setup for this outing only; never write back a temp method,
+  // property or Loaded preference.
   saveGameplayMode('3d');
-  const url = new URL(result.href, location.href);
-  url.searchParams.set('challenge', 'loaded'); url.searchParams.set('tod', 'morning'); url.searchParams.set('dog', 'generated');
-  location.assign(url.href);
+  location.assign(loadedFieldShortcutHref(loadQuickConfig()));
 }
 const side = node('div', '', 'home-side');
 // Your dog, as it will walk out of the truck, one tap from the dog chooser.
@@ -83,9 +87,12 @@ for (const [id, title, description, number] of [
   ['chukar-ridge', 'Chukar Ridge', 'High benches & rimrock', '03'], ['sharptail-prairie', 'Sharptail Prairie', 'Big skies & open country', '04'],
 ]) {
   const preview = link('', '', 'home-ground'); preview.dataset.area = id;
-  const image = node('img'); image.src = propertyMenuArt(id)!; image.alt = ''; image.decoding = 'async';
+  const image = node('img'); image.alt = ''; image.decoding = 'async';
+  image.addEventListener('error', () => preview.classList.add('is-art-missing'), { once: true });
+  image.src = propertyMenuArt(id)!;
   const copy = node('div'); copy.append(node('span', number, 'home-ground-index'), node('h3', title), node('p', description));
-  preview.append(image, copy, node('span', '↗', 'home-ground-arrow')); grounds.append(preview); previews.push(preview);
+  const groundArt = node('span', '', 'home-ground-art'); groundArt.dataset.initial = title[0];
+  groundArt.append(image); preview.append(groundArt, copy, node('span', '↗', 'home-ground-arrow')); grounds.append(preview); previews.push(preview);
 }
 side.append(dogCard, grounds); main.append(side);
 const footer = node('footer', '', 'home-footer');
@@ -102,6 +109,12 @@ function syncLinks(): void {
   for (const preview of previews) preview.href = `./prepare3d.html?mode=quick&renderer=${renderer}&area=${preview.dataset.area}`;
   syncDog();
 }
+/** The Quick action describes the Quick setup itself, never career history or a borrowed default. */
+function quickSetupDetail(config: { areaId: string; breedId: string }): string {
+  const area = AREAS.find(area => area.id === config.areaId);
+  const breed = BREEDS.find(breed => breed.id === config.breedId);
+  return area && breed ? `Setup: ${area.name} · ${breed.name}` : 'Pick a dog and ground.';
+}
 function syncDog(): void {
   const lead = career.kennel.find(d => d.id === career.activeDogId);
   const quickSetup = loadQuickConfig();
@@ -109,6 +122,9 @@ function syncDog(): void {
   const threeD = renderer === '3d', breed = getBreed(breedId), model = modelForBreed(breedId);
   const style: DogStyle = effectiveDogStyle(model, preferredDogStyle());
   dogCard.href = `./prepare3d.html?mode=${lead ? 'career' : 'quick'}&renderer=${renderer}&step=dog`;
+  dogCard.dataset.mode = lead ? 'career' : 'quick';
+  dogCard.dataset.own = String(!!lead);
+  dogCard.setAttribute('aria-label', lead ? `${lead.name}, your working dog. Choose your dog` : `Your quick hunt dog, ${breed.name}. Choose your dog`);
   dogCard.replaceChildren();
   const portrait = node('span', '', 'home-dog-portrait');
   portrait.append(node('span', breed.name.split(' ').map(w => w[0]).join('').slice(0, 3), 'home-dog-monogram'));
@@ -126,16 +142,15 @@ function syncDog(): void {
   detail.append(document.createTextNode([lead ? breed.name : null, threeD ? coatLabel(breedId, coatId) : null, threeD && DOG_STYLE_SELECTABLE ? DOG_STYLE_LABELS[style].label : null].filter(Boolean).join(' · ')));
   copy.append(detail, node('span', 'Choose your dog →', 'home-dog-action'));
   dogCard.append(portrait, copy);
-  quickDetail.textContent = `Last out: ${getArea(quickSetup.areaId).name} · ${getBreed(quickSetup.breedId).name}`;
+  quickDetail.textContent = quickSetupDetail(quickSetup);
 }
 syncLinks();
 window.addEventListener('pageshow', event => {
   if (!event.persisted) return;
   career = loadCareer();
+  careerLink.classList.toggle('is-returning', career.kennel.length > 0);
   careerLink.querySelector('.home-action-title')!.textContent = career.kennel.length ? 'Continue your season' : 'Start a season';
-  careerLink.querySelector('.home-action-detail')!.textContent = career.kennel.length
-    ? `${dateLabel(career.date)} · ${career.kennel.length} ${career.kennel.length === 1 ? 'dog' : 'dogs'} in the kennel`
-    : 'Raise your dogs. Build a hunting life.';
+  careerLink.querySelector('.home-action-detail')!.textContent = careerDetail();
   syncLinks();
 });
 
@@ -176,10 +191,13 @@ function showSettings(from: HTMLElement): void {
 dialog.addEventListener('close', () => opener?.focus({ preventScroll: true }));
 let updateState: OfflineUpdateState = 'none';
 function syncInstallUpdate(): void {
-  update.hidden = updateState === 'none'; update.disabled = updateState === 'applying';
-  update.textContent = updateState === 'applying' ? 'Updating…' : 'Update game';
-  // A ready update names its version once the server has said which it is.
-  updateStatus.textContent = updateState === 'ready' ? whatsNew.readyText() : UPDATE_MESSAGES[updateState];
+  const control = homeInstallUpdateControl(updateState, whatsNew.readyText());
+  update.hidden = !control.showAction;
+  update.disabled = control.actionDisabled;
+  update.textContent = control.actionLabel;
+  // A waiting ready update names its build once the server has said which it is;
+  // failed or unsafe states keep the live message but never a dead update action.
+  updateStatus.textContent = control.status;
 }
 enableOfflineHunts({ canReload: () => true, onUpdateState: state => {
   updateState = state; syncInstallUpdate(); whatsNew.updateState(state);

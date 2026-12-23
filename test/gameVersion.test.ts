@@ -2,8 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  fetchPublishedVersion, parsePublishedVersion, readingRuns, releaseDay, releasesAfter, takeUnseenReleases, thisBuild,
-  versionText, WHATS_NEW_SEEN_KEY, type Release,
+  fetchPublishedBuild, fetchPublishedVersion, isBuildId, parsePublishedBuild, parsePublishedVersion, readingRuns, releaseDay, releasesAfter,
+  takeUnseenReleases, thisBuild, versionText, WHATS_NEW_SEEN_KEY, type Release,
 } from '../src/three/gameVersion';
 import { RELEASES_IN_GAME, readReleases } from '../scripts/releases.mjs';
 
@@ -124,5 +124,32 @@ describe('what production serves', () => {
   it('is always revalidated by the host', () => {
     const headers = readFileSync(new URL('../public/_headers', import.meta.url), 'utf8');
     expect(headers).toMatch(/^\/version\.json\n {2}Cache-Control: no-cache$/m);
+  });
+
+  it('reads the server build id from precache.json beside the page, never from a cache', async () => {
+    const manifest = { build: '0123456789abcdef', files: ['index3d.html', 'assets/home-abc.js'] };
+    const request = vi.fn(async () => new Response(JSON.stringify(manifest)));
+    expect(await fetchPublishedBuild('https://game.test/play/home3d.html?x=1', request as unknown as typeof fetch)).toBe(manifest.build);
+    expect(request).toHaveBeenCalledWith(new URL('https://game.test/play/precache.json'), { cache: 'no-store' });
+  });
+
+  it('only accepts a well-formed server build id and manifest', async () => {
+    expect(isBuildId('0123456789abcdef')).toBe(true);
+    expect(isBuildId('0123456789ABCDEF')).toBe(false);
+    expect(isBuildId('0123456789abcde')).toBe(false);
+    expect(isBuildId('0123456789abcdef0')).toBe(false);
+    expect(isBuildId('uplandin-v3-old')).toBe(false);
+    expect(parsePublishedBuild({ build: '0123456789abcdef', files: ['index3d.html'] })).toBe('0123456789abcdef');
+    for (const value of [
+      null, {}, { build: null, files: ['a'] }, { build: 'not-a-build', files: ['a'] },
+      { build: '0123456789abcdef', files: [] }, { build: '0123456789abcdef', files: 'index3d.html' },
+      { build: '0123456789abcdef', files: ['a', 'a'] }, { build: '0123456789abcdef', files: ['a', ''] },
+    ]) expect(parsePublishedBuild(value)).toBeNull();
+    const page = 'https://game.test/play/index.html';
+    const answer = (body: string, status = 200) => vi.fn(async () => new Response(body, { status })) as unknown as typeof fetch;
+    expect(await fetchPublishedBuild(page, answer('missing', 404))).toBeNull();
+    expect(await fetchPublishedBuild(page, answer('<!doctype html>'))).toBeNull();
+    expect(await fetchPublishedBuild(page, answer(JSON.stringify({ build: 'bad', files: ['a'] })))).toBeNull();
+    expect(await fetchPublishedBuild(page, vi.fn(async () => { throw new TypeError('offline'); }) as unknown as typeof fetch)).toBeNull();
   });
 });

@@ -82,6 +82,17 @@ describe('the colour grade in every material', () => {
     expect(values[24]).toBeCloseTo(1 / 1920); expect(values[26]).toBeCloseTo(1920 / 1080);
   });
 
+  it('opens deep shade without touching sunlit ground or reversing any tone', () => {
+    const none = new Float32Array(GRADE.length), filled = new Float32Array(GRADE.length);
+    writeGrade({ ...LOOKS.crisp.grade, fill: 0 }, none);
+    writeGrade(LOOKS.crisp.grade, filled);
+    const at = (v: number, g: Float32Array) => gradeDisplay([v, v, v], 1, g)[1];
+    expect(at(.02, filled)).toBeGreaterThan(at(.02, none) * 1.25);
+    expect(at(.3, filled) - at(.3, none)).toBeLessThan(.004);
+    let last = -1;
+    for (let v = 0; v < .4; v += .002) { const now = at(v, filled); expect(now).toBeGreaterThanOrEqual(last); last = now; }
+  });
+
   it.each(GROUNDS)('gives %s a firmer, more saturated picture than plain ACES at every hour, never a filter that crushes it', ground => {
     const plain = new Float32Array(GRADE.length), graded = new Float32Array(GRADE.length);
     // Cured grass in sun, the same grass in shade, and a sky blue.

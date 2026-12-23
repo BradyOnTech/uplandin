@@ -5,17 +5,22 @@ import { isModeledBreed, resolveCoatFor } from '../game/dogCoats';
 import { dateLabel } from '../game/season';
 import { loadQuickConfig } from '../game/quick';
 import { parseTraining, readTrainingRecord, TRAINING_DRILLS, trainingBudget, trainingRecordId, type TrainingDrill } from '../game/training';
+import { trainingReturnHref } from '../game/preparationFlow';
 import { renderDogDevelopment } from './trainingView';
 import { enableOfflineHunts } from './offline';
 import { menuMusicOnFirstGesture } from './menuMusic';
+import { bindReducedMotionRoot } from './cameraComfort';
+
+bindReducedMotionRoot();
 
 const root = document.getElementById('training')!;
 const params = new URLSearchParams(location.search);
 const career = loadCareer(), quick = loadQuickConfig(), dogs = workingDogs(career);
+const backToDog = params.get('step') === 'dog';
 const initialParams = new URLSearchParams(params);
 if (!parseTraining(initialParams.toString())) initialParams.set('training', 'planted-birds');
 const initial = parseTraining(initialParams.toString())!;
-let mode = params.get('mode') === 'career' ? 'career' : 'quick';
+let mode: 'quick' | 'career' = params.get('mode') === 'career' ? 'career' : 'quick';
 let drill: TrainingDrill = initial.drill, difficulty = initial.difficulty, cover = initial.cover, wind = initial.wind, seed = initial.seed;
 let dogId = params.get('trainee') ?? career.activeDogId ?? dogs[0]?.id ?? '';
 let breedId: string = isModeledBreed(params.get('breed') ?? '') ? params.get('breed')! : isModeledBreed(quick.breedId) ? quick.breedId : 'gsp';
@@ -36,11 +41,13 @@ function select(label: string, value: string, options: [string, string][], chang
 }
 function render(): void {
   const focus = (document.activeElement as HTMLElement | null)?.getAttribute('aria-label');
-  const header = node('header', '', 'training-masthead'); header.append(link('UPLANDIN', './'), link('Back to hunt preparation', `./prepare3d.html?mode=${mode}`));
+  const header = node('header', '', 'training-masthead');
+  const back = link('Back to hunt preparation', trainingReturnHref(mode, backToDog)); back.id = 'training-back';
+  header.append(link('UPLANDIN', './'), back);
   const intro = node('div', '', 'training-intro');
   intro.append(node('p', 'QUAIL FIELDS · TRAINING GROUNDS', 'training-eyebrow'), node('h1', 'A better dog.\nOne good repetition.'), node('p', 'Work the wind, steady the point, bring it to hand. Familiar ground, focused practice, and short field challenges.'));
   const modePicker = node('div', '', 'training-mode'); modePicker.setAttribute('role', 'group'); modePicker.setAttribute('aria-label', 'Training mode');
-  for (const [id, title] of [['quick', 'Quick challenges'], ['career', 'Train a career dog']]) {
+  for (const [id, title] of [['quick', 'Quick challenges'], ['career', 'Train a career dog']] as const) {
     const button = node('button', title); button.type = 'button'; button.setAttribute('aria-pressed', String(id === mode)); button.addEventListener('click', () => { mode = id; render(); }); modePicker.append(button);
   }
   intro.append(modePicker);
@@ -84,7 +91,7 @@ function render(): void {
       trainingCover: cover, wind, seed: String(seed), tod: 'morning' });
     if (mode === 'career') p.set('trainee', dogId); else { p.set('breed', breedId); p.set('level', String(level)); p.set('coat', resolveCoatFor(breedId, quick.coatId)); }
     location.assign(`./index3d.html?${p}`);
-  }); setup.append(start, node('p', mode === 'career' ? 'Practice between hunting weekends. Repeat freely; credited training gains are limited per career week.' : 'A short challenge with your chosen dog ability. Replay this course to improve your score.', 'help'));
+  }); setup.append(start, node('p', mode === 'career' ? 'Practice between hunting weekends. Repeat freely; credited training gains are limited per career week, and practice never advances the calendar.' : 'A short challenge with your chosen dog ability. Replay this course to improve your score.', 'help'));
   layout.append(choices, setup); root.replaceChildren(header, intro, layout);
   // Preserve keyboard location when changing a choice rebuilds the view.
   if (focus) [...root.querySelectorAll<HTMLElement>('[aria-label]')].find(el => el.getAttribute('aria-label') === focus)?.focus();

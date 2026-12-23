@@ -25,13 +25,15 @@ export const SHARPTAIL_PALETTE: CoverPalette = {
     { a: 0x8c967c, b: 0x9e9670, floor: 0x6e6c56 },
   ],
   [Cover.crown]: [
-    { a: 0xa06c4b, b: 0xab7c56, floor: 0x7b5a44 },
-    { a: 0xb2ac95, b: 0xa9a48c, floor: 0x847a60 },
+    // Dry crowns: bleached copper little bluestem, warmer and lighter so
+    // the crown mass reads from the tawny shoulders around it.
+    { a: 0xa9744a, b: 0xb98958, floor: 0x7c5a42 },
+    { a: 0xb8b198, b: 0xafa88f, floor: 0x877c62 },
     { a: 0x8c967c, b: 0x9e9670, floor: 0x6e6c56 },
   ],
   [Cover.swale]: [
-    // Big bluestem: maroon and bronze.
-    { a: 0x7a4f47, b: 0x86604e, floor: 0x54413a },
+    // Big bluestem: deep maroon and bronze, a broad dark mass in the lee.
+    { a: 0x744a43, b: 0x81584a, floor: 0x503c35 },
     // The wettest bottoms: olive-tan lowland grass.
     { a: 0x8a7c5c, b: 0x7f7a60, floor: 0x5a5342 },
   ],
@@ -59,10 +61,13 @@ export const CATTAIL_PALETTE: CoverPalette = {
   [Cover.bare]: [{ a: 0xa09479, b: 0xa09479, floor: 0x8d826a }],
   [Cover.short]: [{ a: 0xa69a7a, b: 0xa69a7a, floor: 0x847a60 }],
   [Cover.crown]: [{ a: 0xa69a7a, b: 0xa69a7a, floor: 0x847a60 }],
-  // Cattail: brown heads over olive-tan leaves.
-  [Cover.swale]: [{ a: 0x8f7c5c, b: 0x7f7055, floor: 0x5a5140 }],
-  // CRP switchgrass and big bluestem, cured pale.
-  [Cover.stand]: [{ a: 0xb6a47f, b: 0xa79370, floor: 0x6f644b }],
+  // Cattail margins: warm olive-tan leaves under the brown seed heads.
+  [Cover.swale]: [{ a: 0x94805a, b: 0x7c6d4c, floor: 0x544b3a }],
+  // CRP switchgrass and big bluestem: a darker olive/umber stand base and
+  // low tussock skirts, so the managed blocks separate in value from the
+  // pale straw fields and soil at mid/far range. The geometry lifts pale
+  // panicles above the dog band and keeps the open gap dark and slender.
+  [Cover.stand]: [{ a: 0x7e7450, b: 0x6c6242, floor: 0x4e452f }],
   [Cover.shrub]: [{ a: 0x5a4a3c, b: 0x5a4a3c, floor: 0x45392f }],
   [Cover.tree]: [{ a: 0x5c5a44, b: 0x5c5a44, floor: 0x55543f }],
   [Cover.water]: [{ a: 0x4d6a72, b: 0x4d6a72, floor: 0x4d6a72 }],

@@ -8,6 +8,7 @@ import { GeneratedMouthMotion } from './generatedMouth';
 import { GeneratedPickupReach } from './generatedPickupReach';
 import { GeneratedPivotSteps } from './generatedPivotSteps';
 import { GeneratedGaitBody } from './generatedGaitBody';
+import { GeneratedVitality } from './generatedVitality';
 import { breedStrideScale } from './huntMotion';
 import { getBreed, type BreedMotion } from '../../game/breeds';
 
@@ -27,6 +28,11 @@ const PACE_STRIDE: Partial<Record<LocomotionGait, number>> = { gallop: 5.2, cant
 const BRAKE_PACE = 3;
 /** How long the braking stop takes to rock back (s). */
 const BRAKE_S = .35;
+/** How long the dog holds its give and settles after the bird leaves its mouth (s). */
+const AFTER_DELIVER_S = .55;
+/** How far a handoff's offer lowers from the carried head pose (rad). */
+const GIVE_NECK = .10, GIVE_HEAD = .08;
+
 /** A creeping pup walks low on longer, slower strides. */
 const CREEP_STRIDE = 1.3, CREEP_CROUCH = .03;
 /** A stop shorter than this (s) keeps the stance it stopped on. */
@@ -107,6 +113,12 @@ export class GeneratedFieldMotion {
   private deliverPresence=0;
   private presentClock=0;
   private carryWag=0;
+  /** Time left in the quiet shake-and-settle after the bird leaves the mouth. */
+  private afterDeliver=0;
+  /** Breathing and post-run recovery; presentation-only and allocation-free. */
+  readonly vitality = new GeneratedVitality();
+  private lastRetrieveStage:GeneratedRetrievePose['stage']|null=null;
+  private reducedMotion:boolean;
   private wasMoving=false;
   /** Seconds since the dog last stopped travelling. */
   private stillFor=0;
@@ -121,8 +133,9 @@ export class GeneratedFieldMotion {
    * posture reads between the terrain's vertices. */
   private contact:(x:number,z:number)=>number;
   swimming=false;
-  constructor(detail:'high'|'lite',private ground:(x:number,z:number)=>number,private waterDepth:(x:number,z:number)=>number=()=>0,coatId:GeneratedCoatId='liver-white',look:GeneratedLook='smooth',contact?:(x:number,z:number)=>number) {
+  constructor(detail:'high'|'lite',private ground:(x:number,z:number)=>number,private waterDepth:(x:number,z:number)=>number=()=>0,coatId:GeneratedCoatId='liver-white',look:GeneratedLook='smooth',contact?:(x:number,z:number)=>number,reducedMotion=false) {
     this.contact=contact??ground;
+    this.reducedMotion=!!reducedMotion;
     this.asset=createGeneratedGsp(detail,true,coatId,look);
     this.breedMotion=getBreed(this.asset.root.userData.breedId).motion;
     this.scentMotion.setBreed(this.breedMotion);
@@ -135,8 +148,10 @@ export class GeneratedFieldMotion {
     const root=this.asset.root,ground=this.contact(x,z),distance=this.placed?Math.hypot(x-this.last.x,z-this.last.z):0;
     const depth=this.waterDepth(x,z);
     const wasSwimming=this.swimming;
+    const action = point ? undefined : retrieve?.stage;
     this.swimming=depth>(wasSwimming?.38:.48);
     if(this.swimming){
+      this.afterDeliver=0;this.lastRetrieveStage=action??null;
       this.cycle=(this.cycle+Math.max(0,dt)*1.25)%1;
       this.gait='walk';
       this.clamped=this.asset.setSwimming(this.cycle);
@@ -150,6 +165,7 @@ export class GeneratedFieldMotion {
       this.pickupReach.reset();
       this.pivotSteps.reset();
       this.gaitBody.reset();
+      this.vitality.reset();
       this.mouthMotion.update(this.asset.joints.jaw,retrieve?.stage==='carry'?retrieve:undefined,dt);
       this.earGravity.update(this.asset.joints,dt,!this.placed||!wasSwimming||distance>3);
       root.updateMatrixWorld(true);
@@ -158,6 +174,15 @@ export class GeneratedFieldMotion {
       return;
     }
     const reset=!this.placed||distance>3||wasSwimming;
+    // A released bird leaves a short, quiet head shake and tail settle as the
+    // dog turns back to its work. It is presentation only and skips itself
+    // at a point or under reduced motion.
+    if(reset||point){this.afterDeliver=0;this.lastRetrieveStage=action??null;}
+    else {
+      if(this.lastRetrieveStage==='deliver'&&action!=='deliver')this.afterDeliver=AFTER_DELIVER_S;
+      else if(this.afterDeliver>0)this.afterDeliver=Math.max(0,this.afterDeliver-Math.max(0,dt));
+      this.lastRetrieveStage=action??null;
+    }
     const signedTurnRate=reset||dt<=0?0:Math.atan2(Math.sin(yaw-this.lastYaw),Math.cos(yaw-this.lastYaw))/dt;
     const turnRate=Math.abs(signedTurnRate);
     const pivoting=turnRate>1;
@@ -184,7 +209,7 @@ export class GeneratedFieldMotion {
     if(reset){this.feet.forEach(f=>{f.locked=false;f.initialized=false;f.step=0;});this.pivotSteps.reset();this.cycle=0;}
     root.position.set(x,ground,z);root.rotation.y=yaw;
     const speed=!reset&&dt>0?distance/dt:0;
-    const action = point ? undefined : retrieve?.stage;
+    this.vitality.update(dt,speed,moving,reset,this.reducedMotion,this.pointPresence);
     const actionBlend = 1 - Math.exp(-Math.max(0, dt) * 12);
     this.pickupPresence = THREE.MathUtils.lerp(this.pickupPresence, action === 'pickup' ? THREE.MathUtils.smoothstep(retrieve!.holdMs, 0, 180) : 0, actionBlend);
     this.carryPresence = THREE.MathUtils.lerp(this.carryPresence, action === 'carry' ? 1 : 0, actionBlend);
@@ -342,7 +367,9 @@ export class GeneratedFieldMotion {
         this.reachGoals[i].copy(this.nominal);this.reachGoals[i].y=floor;
         const gap=Math.hypot(foot.target.x-this.nominal.x,foot.target.z-this.nominal.z);
         const stepping=this.feet.findIndex(f=>f.step>0);
-        const canStep=stepping<0||(pivoting&&posedFoot<0&&stepping===3-i&&this.feet.filter(f=>f.step>0).length<2);
+        let activeSteps=0;
+        for(let k=0;k<this.feet.length;k++)if(this.feet[k].step>0)activeSteps++;
+        const canStep=stepping<0||(pivoting&&posedFoot<0&&stepping===3-i&&activeSteps<2);
         // A dog that checks itself mid-run stands braced on the feet it
         // stopped on; it squares up only if it stays stopped (or points).
         const settle=moving?.22:this.stillFor<BRACED_STOP_S&&!point&&pointTarget===0?.30:.10;
@@ -364,17 +391,24 @@ export class GeneratedFieldMotion {
     this.curve=reset?curving:THREE.MathUtils.lerp(this.curve,curving,1-Math.exp(-Math.max(0,dt)/.12));
     const bend=THREE.MathUtils.clamp(this.curve*BEND_SPAN,-.3,.3);
     const gaitLift=this.gaitBody.apply(this.asset,-bend);
-    // The head holds the line of travel against the trunk's rocking, and
-    // looks round the turn it is making.
+    // The head holds the line of travel against the trunk's rocking, leads a
+    // turn by a few degrees before the trunk curves, and steadies the gait's
+    // pitch; the neck takes half, the head the rest.
+    const turnLead=moving&&this.gait!=='bound'?THREE.MathUtils.clamp(this.turn/5,-.2,.2)*(.72+.28*this.breedMotion.headFreedom):0;
     this.asset.joints.neck.rotation.x+=gaitBody.pitch*.5;
-    this.asset.joints.neck.rotation.y+=bend*.8;this.asset.joints.head.rotation.y+=bend*.4;
+    this.asset.joints.neck.rotation.y+=bend*.8+turnLead*.35;
+    this.asset.joints.head.rotation.y+=bend*.4+turnLead*.65;
     // Shift the supported chest toward the fall before solving the legs.
     // The already chosen ground contacts stay put, letting elbows flex
     // instead of stretching the entire neck into a long rigid stalk.
     this.asset.joints.body.position.z+=this.pickupLean*this.pickupPresence;
     this.asset.joints.body.rotation.x+=.10*(this.pickupLean/.16)*this.pickupPresence;
+    // Chest breathing lifts the ribcage on the ground; the foot solver keeps
+    // planted paws fixed, and the stored carriage excludes the breath offset.
+    const breathHeave=this.vitality.heave;
+    this.asset.joints.body.position.y+=breathHeave;
     // Store the smoothed carriage only: the leap and crouch are re-applied.
-    this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift+crouch;
+    this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift+crouch-breathHeave;
     // A planted paw the leg can no longer reach (a gait change out of tall
     // cover, a break off point) is picked up and put down again, not dragged.
     if(moving&&!skidding)this.feet.forEach((foot,i)=>{
@@ -388,6 +422,8 @@ export class GeneratedFieldMotion {
     this.pose.forEach(p=>{p.previousPosition.copy(p.node.position);p.previousRotation.copy(p.node.quaternion);});
     this.bodySupport.stabilizeHead(this.asset,point||!!retrieve);
     this.scentMotion.update(this.asset,retrieve?undefined:field,moving,this.pointPresence,dt,reset);
+    // Keep the head steadier than the ribcage while the chest breathes.
+    this.asset.joints.neck.position.y -= breathHeave * .45;
     // Stride-coupled tail carriage: the tail counter-sways with each stride
     // and bounces with the trot's two-beat suspension. Only a travelling,
     // empty-mouthed dog; the point and carry keep their authored stillness.
@@ -409,23 +445,44 @@ export class GeneratedFieldMotion {
     }
     // Retrieval is an upper-body layer. Foot targets and locomotion remain
     // authoritative below; entering a pickup never slides the planted paws.
-    const { neck, head } = this.asset.joints;
+    const { neck, head, tail } = this.asset.joints;
     neck.position.y -= .17 * this.pickupPresence;
-    // Presenting lifts the head to the handler's hand, the tail going.
-    neck.rotation.x += 1.25 * this.pickupPresence + .10 * this.carryPresence - .26 * this.deliverPresence;
-    head.rotation.x += this.pickupHeadPitch * this.pickupPresence - .10 * this.carryPresence - .22 * this.deliverPresence;
+    const giving = action === 'deliver' && retrieve
+      ? THREE.MathUtils.smoothstep(retrieve.holdMs, 520, 860) : 0;
+    // Presenting lifts the head to the handler's hand; at the give it lowers a
+    // little, following the bird as the jaw softens and the hand takes it.
+    neck.rotation.x += 1.25 * this.pickupPresence + .10 * this.carryPresence - .26 * this.deliverPresence + GIVE_NECK * giving;
+    head.rotation.x += this.pickupHeadPitch * this.pickupPresence - .10 * this.carryPresence - .22 * this.deliverPresence + GIVE_HEAD * giving;
     // Coming back with a bird the tail rides up and swings, proud of it.
     if (this.carryPresence > .001 && moving) {
       this.carryWag += Math.max(0, dt) * 8.5;
-      this.asset.joints.tail.rotation.y += Math.sin(this.carryWag) * .2 * this.carryPresence;
-      this.asset.joints.tail.rotation.x += .1 * this.carryPresence;
+      tail.rotation.y += Math.sin(this.carryWag) * .2 * this.carryPresence;
+      tail.rotation.x += .1 * this.carryPresence;
     }
     if (this.deliverPresence > .001) {
       this.presentClock += Math.max(0, dt);
-      this.asset.joints.tail.rotation.y += Math.sin(this.presentClock * 9) * .30 * this.deliverPresence;
-      this.asset.joints.tail.rotation.x -= .12 * this.deliverPresence;
+      const tailDrive = THREE.MathUtils.clamp(this.breedMotion.tailAction, .25, 1.25);
+      const amplitude = (.22 + .14 * tailDrive) * this.deliverPresence;
+      const pace = 8.2 + 1.4 * (tailDrive - .5);
+      tail.rotation.y += Math.sin(this.presentClock * pace) * amplitude;
+      tail.rotation.x -= (.10 + .02 * tailDrive) * this.deliverPresence;
     } else this.presentClock = 0;
+    // After the take: a quick, quiet shake and tail settle, never at a point
+    // and never under reduced motion. It touches the upper body only, so the
+    // planted paws and their terrain contact stay exact.
+    if (this.afterDeliver > 0 && !this.reducedMotion) {
+      const age = AFTER_DELIVER_S - this.afterDeliver;
+      const envelope = Math.sin(Math.PI * Math.min(1, age / AFTER_DELIVER_S)) ** 2;
+      const wave = Math.sin(age * 29);
+      head.rotation.y += wave * .085 * envelope;
+      neck.rotation.y -= wave * .035 * envelope;
+      head.rotation.z += Math.sin(age * 29 + .7) * .03 * envelope;
+      tail.rotation.y += Math.sin(age * 21) * .10 * envelope;
+    }
     this.mouthMotion.update(this.asset.joints.jaw,point?undefined:retrieve,dt,reset);
+    // A point reached after hard work keeps a quiet open-mouth breath that
+    // closes as exertion settles. Carry/deliver never alters the fitted grip.
+    if(!retrieve&&this.vitality.pant>0)this.asset.joints.jaw.rotation.x+=this.vitality.pant;
     this.pickupReach.update(neck,head,this.mouthMotion.grip,
       action==='pickup'?retrieve?.target:undefined,retrieve?.holdMs??0,dt,reset);
     this.earGravity.update(this.asset.joints,dt,reset);
@@ -451,5 +508,11 @@ export class GeneratedFieldMotion {
   get moving(){return this.wasMoving;}
   /** The stride's trunk motion this frame (read-only). */
   get trunk(){return this.gaitBody.pose;}
+  /** True through the short post-give settle when a quiet check-in is allowed. */
+  get settlingAfterGive(){return this.afterDeliver>0&&!this.reducedMotion;}
+  /** Live reduced-motion state owned by this rig, read-only. */
+  get reducedMotionEnabled(){return this.reducedMotion;}
+  /** Follow the shared camera-comfort preference live; skips the post-delivery settle. */
+  setReducedMotion(reduced:boolean){this.reducedMotion=!!reduced;if(this.reducedMotion)this.afterDeliver=0;}
   dispose(){this.asset.dispose();}
 }

@@ -1,19 +1,21 @@
 import * as THREE from 'three';
 import type { Hunt3DSystem } from './hunt3d';
-import { playBirdCall, playBirdFlock, playDogBreath, playDogCollar, playDogMovement, playFarSound, playHeartbeat, playHullDrop, prepareBirdSounds,
+import { playBirdCall, playBirdFlock, playDogBreath, playDogCollar, playDogMovement, playHandoff, playFarSound, playHeartbeat, playHullDrop, prepareBirdSounds,
   prepareDogSounds, prepareFarSounds, prepareStepSounds, setFieldTension, startFieldAmbience, type BirdSound, type DogCollarSound,
-  type SoundDirection } from '../../audio';
+  type HandoffSound, type SoundDirection } from '../../audio';
 import { FAR_SOUND_GAIN, farSoundWait, nextFarSound } from '../fieldSoundscape';
 import type { Condition } from '../../game/conditions';
 import type { Month } from '../../game/season';
 import { DogBreathing } from '../sound/dogSounds';
 import { hullSurface } from '../sound/gunFoley';
+import { DOG_MOVE_STRIDE, stepSurface } from '../sound/stepSounds';
+import type { GroundSample } from '../../game/landscape';
 import { AMBIENT_BIRD_GAIN, CoveyCalls, CoveyGathering, groundBirdWait, groundSpace, nextGroundBird, QUARRY_CALL_GAIN, QUARRY_VOICES,
   type HeardBird } from '../sound/fieldBirds';
 import { getArea } from '../../game/areas';
 import { mulberry32 } from '../../game/math';
 import type { Ctx, Subsystem } from '../engine';
-import { DogCollarCadence, dogBellInterval, dogCollarGain, dogCollarMode, type DogCollarCue } from '../dogCollarAudio';
+import { DogCollarCadence, dogBellInterval, dogCollarGain, dogCollarMode, dogHandoffGain, type DogCollarCue } from '../dogCollarAudio';
 import type { TerrainSystem } from './terrain';
 interface Collar {
   x: number; z: number; quietFor: number; positioned: boolean;
@@ -43,7 +45,11 @@ export class FieldAudioSystem implements Subsystem {
   private disposed = false;
   private hidden = false;
   private dogs = new Map<number, { x: number; z: number; distance: number }>();
+  private dogGround: GroundSample = { height: 0, slope: 0, gradeX: 0, gradeZ: 0, rockiness: 0, vegetation: 0, moisture: 0 };
   private collars = new Map<number, Collar>();
+  /** Each dog's last carried bird id (or null): detects a real take once. */
+  private carried = new Map<number, number | null>();
+  private handoffs = new Set<HandoffSound>();
   private terrain!: TerrainSystem;
   private hunt!: Hunt3DSystem;
   private pointRevisions = new Map<number, number>();
@@ -69,23 +75,23 @@ export class FieldAudioSystem implements Subsystem {
     const signal = this.abort.signal;
     ctx.events.addEventListener('pause', ((e: CustomEvent) => {
       this.dogs.clear();
-      this.suspendCollars(); this.silenceBirds();
+      this.suspendCollars(); this.silenceBirds(); this.suspendHandoff();
       this.ambience?.setPaused(e.detail || this.hidden);
     }) as EventListener, { signal });
     if (typeof document !== 'undefined') {
       this.hidden = document.hidden;
       document.addEventListener('visibilitychange', () => {
-        this.hidden = document.hidden; this.dogs.clear(); this.suspendCollars(); this.silenceBirds();
+        this.hidden = document.hidden; this.dogs.clear(); this.suspendCollars(); this.silenceBirds(); this.suspendHandoff();
         this.ambience?.setPaused(this.hidden || ctx.paused);
       }, { signal });
     }
     // Release the buffers when leaving, but keep listeners alive for a
     // browser back/forward-cache restore; the next active frame restarts once.
     if (typeof window !== 'undefined') window.addEventListener('pagehide', () => {
-      this.dogs.clear(); this.suspendCollars(); this.silenceBirds(); this.ambience?.stop(); this.ambience = null;
+      this.dogs.clear(); this.suspendCollars(); this.silenceBirds(); this.suspendHandoff(); this.ambience?.stop(); this.ambience = null;
     }, { signal });
     // The first bird calls a little sooner than the rest.
-    this.nextBird = ctx.time + groundBirdWait(this.areaId, ctx.timeOfDay, this.random) * .5;
+    this.nextBird = ctx.time + groundBirdWait(this.areaId, ctx.timeOfDay, this.random, this.month(this.hunt)) * .5;
     this.nextFar = ctx.time + farSoundWait(this.areaId, this.farRandom) * .4;
     if (!this.capture) {
       prepareBirdSounds(this.areaId, this.areaId ? getArea(this.areaId).speciesMix.map(share => share.speciesId) : []);
@@ -116,6 +122,32 @@ export class FieldAudioSystem implements Subsystem {
     this.ambience?.setTension?.(this.tension);
     setFieldTension(this.tension);
   }
+  /**
+   * The dog going from carrying a bird to having it taken is the real handoff.
+   * First sight seeds each slot, so a loaded/replayed hunt and a stale retrieve
+   * stay silent; a carry cleared without the bird becoming retrieved (dropped,
+   * escaped, recalled) is not a take. One cue per dog and bird supports a brace.
+   */
+  private updateHandoff(ctx: Ctx, hunt: Hunt3DSystem): void {
+    const count = hunt.dogCount();
+    if (this.carried.size > count) for (const slot of this.carried.keys()) if (slot >= count) this.carried.delete(slot);
+    for (let slot = 0; slot < count; slot++) {
+      const now = hunt.dog(slot).carryingBirdId;
+      if (!this.carried.has(slot)) { this.carried.set(slot, now); continue; }
+      const before = this.carried.get(slot) ?? null;
+      if (before === now) continue;
+      this.carried.set(slot, now);
+      if (before === null || now !== null) continue;
+      const bird = hunt.huntState().birds.find(candidate => candidate.id === before);
+      if (!bird || bird.state !== 'retrieved') continue;
+      const position = hunt.dogWorld(this.dogPosition, slot);
+      this.collarOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .55, position.z).sub(ctx.camera.position);
+      const distance = this.collarOffset.length();
+      this.collarOffset.applyQuaternion(this.listenerInverse);
+      const sound = playHandoff(dogHandoffGain(distance), { x: this.collarOffset.x, y: this.collarOffset.y, z: this.collarOffset.z }, slot);
+      if (sound?.active) this.handoffs.add(sound);
+    }
+  }
   /** How close the hunter is to a standing point, 0..1. */
   private pointTension(ctx: Ctx, hunt: Hunt3DSystem): number {
     let tension = 0;
@@ -141,6 +173,8 @@ export class FieldAudioSystem implements Subsystem {
     this.applyTension();
     ctx.camera.getWorldDirection(this.forward);
     ctx.camera.getWorldQuaternion(this.listenerInverse).invert();
+    if (this.handoffs.size > 0) for (const sound of this.handoffs) if (!sound.active) this.handoffs.delete(sound);
+    this.updateHandoff(ctx, hunt);
     for (let slot = 0; slot < hunt.dogCount(); slot++) {
       const position = hunt.dogWorld(this.dogPosition, slot);
       this.updateCollar(ctx, hunt, slot, position, dt);
@@ -150,18 +184,22 @@ export class FieldAudioSystem implements Subsystem {
       const moved = Math.hypot(position.x-previous.x, position.z-previous.z);
       previous.x = position.x; previous.z = position.z;
       if (moved > 8) { previous.distance = 0; continue; } // Relocation is not a footfall.
-      if (hunt.dog(slot).gait === 'still') { previous.distance = 0; continue; }
+      const gait = hunt.dog(slot).gait;
+      if (gait === 'still') { previous.distance = 0; continue; }
+      const stride = DOG_MOVE_STRIDE[gait];
       previous.distance += moved;
-      if (previous.distance < .8) continue;
-      previous.distance %= .8;
+      if (previous.distance < stride) continue;
+      previous.distance %= stride;
       const dx = position.x-ctx.camera.position.x, dz = position.z-ctx.camera.position.z;
       const distance = Math.hypot(dx, dz);
       if (distance >= 18) continue;
-      const cover = hunt.coverPatches().some(p => Math.abs(position.x-p.cx)<p.hx && Math.abs(position.z-p.cz)<p.hz);
+      const cover = (hunt.coverPatches?.() ?? []).some(p => Math.abs(position.x-p.cx)<p.hx && Math.abs(position.z-p.cz)<p.hz);
+      const ground = hunt.surfaceAtWorld?.(position.x, position.z, this.dogGround);
+      const surface = ground ? stepSurface(ground, cover, 0) : cover ? 'cover' : 'grass';
       const horizontal = Math.hypot(this.forward.x, this.forward.z);
       const pan = distance > .01 && horizontal > .01
         ? (-this.forward.z*dx+this.forward.x*dz)/(distance*horizontal) : 0;
-      playDogMovement(cover, .09*(1-distance/18)**2, pan);
+      playDogMovement(surface, gait, .09*(1-distance/18)**2, pan);
     }
     for (const [slot, collar] of this.collars) if (slot >= hunt.dogCount()) {
       collar.sound?.stop(); this.collars.delete(slot);
@@ -234,14 +272,21 @@ export class FieldAudioSystem implements Subsystem {
     let breath = this.breathing.get(slot);
     if (!breath) { breath = new DogBreathing(); this.breathing.set(slot, breath); }
     this.breathOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .5, position.z).sub(ctx.camera.position);
-    const heard = breath.advance(dt, hunt.dog(slot), this.breathOffset.length());
+    const dog = hunt.dog(slot);
+    const heard = breath.advance(dt, dog, this.breathOffset.length());
     if (!heard) return;
     this.breathOffset.applyQuaternion(this.listenerInverse);
-    playDogBreath(heard.cue, heard.level, { x: this.breathOffset.x, y: this.breathOffset.y, z: this.breathOffset.z });
+    const carrying = dog.state === 'retrieving' && dog.carryingBirdId !== null;
+    playDogBreath(heard.cue, heard.level, { x: this.breathOffset.x, y: this.breathOffset.y, z: this.breathOffset.z }, carrying);
   }
   private silenceBirds(): void {
     for (const sound of this.birdSounds) sound.stop();
     this.birdSounds.clear();
+  }
+  private suspendHandoff(): void {
+    for (const sound of this.handoffs) sound.stop();
+    this.handoffs.clear();
+    this.carried.clear();
   }
   private updateCollar(ctx: Ctx, hunt: Hunt3DSystem, slot: number, position: { x: number; z: number }, dt: number): void {
     let collar = this.collars.get(slot);
@@ -286,7 +331,7 @@ export class FieldAudioSystem implements Subsystem {
     for (let slot = 0; slot < this.hunt.dogCount(); slot++) this.pointRevisions.set(slot, this.hunt.dogPointRevision(slot));
   }
   dispose(): void {
-    this.disposed = true; this.dogs.clear(); this.suspendCollars(); this.silenceBirds(); this.collars.clear();
+    this.disposed = true; this.dogs.clear(); this.suspendCollars(); this.silenceBirds(); this.suspendHandoff(); this.collars.clear();
     this.abort.abort(); this.ambience?.stop(); this.ambience = null;
     setFieldTension(0);
   }

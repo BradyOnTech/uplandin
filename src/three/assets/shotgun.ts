@@ -25,7 +25,7 @@ export interface SportingShotgun {
    * the dog): `pose` places the hand's grip in the gun's own space. Null
    * returns it to the forend.
    */
-  holdHand(pose: { position: THREE.Vector3; quaternion: THREE.Quaternion } | null): void;
+  holdHand(pose: { position: THREE.Vector3; quaternion: THREE.Quaternion; open?: boolean } | null): void;
   /** Where the support hand grips, in its own space: the forend's axis. */
   readonly handGrip: THREE.Vector3;
   dispose(): void;
@@ -122,11 +122,82 @@ function tube(points: readonly V3[], radii: readonly number[], sides = 8): THREE
   return geometry;
 }
 
+type GeometryTint = (x: number, y: number, z: number, nx: number, ny: number, nz: number) => readonly [number, number, number];
+
+/** Bake subtle procedural finish variation into vertex colour, at setup only.
+ * No texture, extra material or per-frame work is introduced. */
+function applyGeometryTint(geometry: THREE.BufferGeometry, tint: GeometryTint): void {
+  const position = geometry.getAttribute('position');
+  if (!position) return;
+  const normal = geometry.getAttribute('normal');
+  const colors = new Float32Array(position.count * 3);
+  for (let i = 0; i < position.count; i++) {
+    const c = tint(position.getX(i), position.getY(i), position.getZ(i),
+      normal?.getX(i) ?? 0, normal?.getY(i) ?? 0, normal?.getZ(i) ?? 0);
+    colors[i * 3] = c[0]; colors[i * 3 + 1] = c[1]; colors[i * 3 + 2] = c[2];
+  }
+  geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
+function tinted<T extends THREE.BufferGeometry>(geometry: T, tint: GeometryTint): T {
+  geometry.userData.tint = tint;
+  return geometry;
+}
+
+// Actual linear colours for the single vertex-coloured glove/trim material.
+const LEATHER_BASE = new THREE.Color(0x947954);
+const LEATHER_LIGHT = new THREE.Color(0xab8e63);
+const LEATHER_DARK = new THREE.Color(0x665238);
+const TRIM_DARK = new THREE.Color(0x453727);
+const GLOVE_TINT: GeometryTint = (x, y, z, _nx, ny) => {
+  const nap = Math.sin(x * 260 + y * 205 + z * 235) * .5 + .5;
+  const wear = Math.sin(z * 118 - x * 72 + y * 86) * .5 + .5;
+  const light = .84 + .12 * nap + .08 * wear + .12 * Math.max(0, ny) - .08 * Math.max(0, -ny);
+  const base = light > .94 ? LEATHER_LIGHT : LEATHER_BASE;
+  const blend = THREE.MathUtils.clamp((light - .9) * 2.5, 0, 1);
+  return [
+    THREE.MathUtils.lerp(base.r, LEATHER_LIGHT.r, blend) * light,
+    THREE.MathUtils.lerp(base.g, LEATHER_LIGHT.g, blend) * light,
+    THREE.MathUtils.lerp(base.b, LEATHER_LIGHT.b, blend) * light,
+  ];
+};
+const TRIM_TINT: GeometryTint = (x, y, z, _nx, ny) => {
+  const stitch = Math.sin(x * 320 + z * 280 + y * 190) * .5 + .5;
+  const k = .78 + .22 * stitch + .08 * Math.max(0, ny);
+  return [TRIM_DARK.r * k, TRIM_DARK.g * k, TRIM_DARK.b * k];
+};
+const DARK_LEATHER_TINT: GeometryTint = (x, y, z, _nx, ny) => {
+  const grain = Math.sin(x * 290 + z * 240 + y * 180) * .5 + .5;
+  const k = .82 + .16 * grain + .1 * Math.max(0, ny);
+  return [LEATHER_DARK.r * k, LEATHER_DARK.g * k, LEATHER_DARK.b * k];
+};
+// Multipliers over the material's own albedo.
+const WOOD_TINT: GeometryTint = (x, y, z, _nx, ny, nz) => {
+  const figure = Math.sin(z * 43 + x * 94 + y * 46 + Math.sin(z * 15) * 1.15);
+  const fine = Math.sin(z * 168 - y * 82 + x * 62);
+  const k = .9 + .095 * figure + .028 * fine + .055 * Math.max(0, ny) + .018 * Math.max(0, nz) - .02 * Math.max(0, -ny);
+  return [k * 1.025, k, k * .955];
+};
+const METAL_TINT: GeometryTint = (x, y, z, nx, ny) => {
+  const patina = Math.sin(z * 72 + x * 150 + y * 90) * .5 + .5;
+  const edge = Math.max(0, Math.abs(ny) * .55 + Math.abs(nx) * .45);
+  const k = .9 + .075 * patina + .055 * edge;
+  return [k * .98, k, k * 1.025];
+};
+const CLOTH_TINT: GeometryTint = (x, y, z, _nx, ny) => {
+  const weave = (Math.sin(x * 290 + z * 240) * Math.sin(y * 260 + z * 310)) * .5 + .5;
+  const fold = .5 + .5 * Math.sin(z * 48 + x * 20 + y * 18);
+  const k = .82 + .16 * weave + .06 * fold + .1 * Math.max(0, ny) - .07 * Math.max(0, -ny);
+  return [k, k, k];
+};
+
 class Batch {
   private groups = new Map<THREE.Material, THREE.BufferGeometry[]>();
   add(geometry: THREE.BufferGeometry, material: THREE.Material, position?: V3, rotation?: V3): void {
     if (rotation) geometry.applyMatrix4(new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(...rotation)));
     if (position) geometry.translate(...position);
+    const tint = (geometry.userData.tint ?? (material.userData as { tint?: GeometryTint }).tint) as GeometryTint | undefined;
+    if (tint) applyGeometryTint(geometry, tint);
     const list = this.groups.get(material) ?? [];
     list.push(geometry); this.groups.set(material, list);
   }
@@ -163,24 +234,33 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     'over-under': 'Sporting over/under', 'side-by-side': 'Sporting side-by-side',
   }[action];
   const materials = {
-    steel: new THREE.MeshStandardMaterial({ color: 0x354047, metalness: .22, roughness: .72, flatShading: true }),
-    edge: new THREE.MeshStandardMaterial({ color: 0x51585a, metalness: .30, roughness: .65, flatShading: true }),
-    black: new THREE.MeshStandardMaterial({ color: 0x131919, metalness: .12, roughness: .82 }),
-    wood: new THREE.MeshStandardMaterial({ name: 'Walnut', color: sideBySide ? 0x48342a : 0x70503a,
-      roughness: sideBySide ? .67 : .86, flatShading: true }),
-    grain: new THREE.MeshStandardMaterial({ name: 'Walnut grain', color: sideBySide ? 0x30251f : 0x49382b,
-      roughness: sideBySide ? .76 : .9 }),
-    glove: new THREE.MeshStandardMaterial({ color: 0xa28f69, roughness: .96, flatShading: true }),
-    seam: new THREE.MeshStandardMaterial({ color: 0x766747, roughness: .94, flatShading: true }),
-    cuff: new THREE.MeshStandardMaterial({ color: 0x414b3d, roughness: 1, flatShading: true }),
-    brass: new THREE.MeshStandardMaterial({ color: 0xb89c55, metalness: .48, roughness: .4 }),
-    shell: new THREE.MeshStandardMaterial({ color: 0x9e382b, roughness: .61 }),
+    steel: new THREE.MeshStandardMaterial({ name: 'Blued steel', color: 0x2c353a, metalness: .42, roughness: .4, flatShading: false, vertexColors: true }),
+    edge: new THREE.MeshStandardMaterial({ name: 'Worn steel edge', color: 0x4c5659, metalness: .5, roughness: .34, flatShading: false, vertexColors: true }),
+    black: new THREE.MeshStandardMaterial({ color: 0x141a1b, metalness: .2, roughness: .64, flatShading: false }),
+    wood: new THREE.MeshStandardMaterial({ name: 'Walnut', color: sideBySide ? 0x4a2c22 : 0x6b4531,
+      roughness: sideBySide ? .42 : .5, metalness: 0, flatShading: false, vertexColors: true }),
+    grain: new THREE.MeshStandardMaterial({ name: 'Walnut grain', color: sideBySide ? 0x2b1813 : 0x3a2218,
+      roughness: sideBySide ? .56 : .62, metalness: 0, flatShading: false }),
+    // One vertex-coloured material carries leather, reinforcement and stitch
+    // tones, keeping both hand groups to one draw each.
+    glove: new THREE.MeshStandardMaterial({ name: 'Glove leather and trim', color: 0xffffff, roughness: .8, metalness: 0,
+      flatShading: false, vertexColors: true }),
+    cuff: new THREE.MeshStandardMaterial({ name: 'Canvas cuff', color: 0x414b3d, roughness: .94, metalness: 0,
+      flatShading: false, vertexColors: true }),
+    brass: new THREE.MeshStandardMaterial({ color: 0xd0ac59, metalness: .58, roughness: .34 }),
+    shell: new THREE.MeshStandardMaterial({ color: 0xab3b2e, roughness: .5 }),
     // The safety catch: one small painted part (blued steel, a red band).
     safety: new THREE.MeshStandardMaterial({ vertexColors: true, metalness: .25, roughness: .6, flatShading: true }),
-    ...(double ? { receiver: new THREE.MeshStandardMaterial({
-      color: sideBySide ? 0x969d98 : 0xb4bcb9, metalness: .48, roughness: .51, flatShading: true,
+    ...(double ? { receiver: new THREE.MeshStandardMaterial({ name: 'Silver action',
+      color: sideBySide ? 0x9da49e : 0xbcc3be, metalness: .46, roughness: .34, flatShading: false, vertexColors: true,
     }) } : {}),
   };
+  (materials.steel.userData as { tint?: GeometryTint }).tint = METAL_TINT;
+  (materials.edge.userData as { tint?: GeometryTint }).tint = METAL_TINT;
+  (materials.wood.userData as { tint?: GeometryTint }).tint = WOOD_TINT;
+  (materials.glove.userData as { tint?: GeometryTint }).tint = GLOVE_TINT;
+  (materials.cuff.userData as { tint?: GeometryTint }).tint = CLOTH_TINT;
+  if (materials.receiver) (materials.receiver.userData as { tint?: GeometryTint }).tint = METAL_TINT;
   const actionMetal = materials.receiver ?? materials.edge;
   const b = new Batch();
   const barrelBatch = double ? new Batch() : b;
@@ -235,6 +315,17 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   b.box([.002, .019, .078], [.0245, .006, -.037], materials.black);
   b.box([.028, .0015, .061], [0, -.0255, -.015], materials.black);
   b.box([.018, .001, .048], [0, -.0266, -.014], materials.edge);
+  // Machined port lips, a thin left-flank rib and a cross-pin give the flat
+  // receiver faces a readable edge under field light without a new draw.
+  b.box([.0012, .0088, .082], [-.0241, .0046, -.025], materials.edge);
+  b.add(new THREE.CylinderGeometry(.0023, .0023, .0015, 8), materials.edge,
+    [-.0236, .0015, -.059], [0, 0, Math.PI / 2]);
+  b.box([.0013, .017, .003], [.0252, .006, .0035], materials.edge);
+  b.box([.0013, .017, .003], [.0252, .006, -.0775], materials.edge);
+  const bandZ = action === 'pump' ? -.379 : -.397;
+  b.cylinder(.013, .012, [0, .007, bandZ], materials.edge, 12);
+  b.cylinder(.0114, .012, [0, -.022, bandZ], materials.edge, 10);
+  b.box([.005, .012, .011], [0, -.0077, bandZ], materials.edge);
   } else {
     // Rounded action knuckles replace the old rectangular cheek blocks.
     // The shallow Venus is a round-body boxlock; the 686 has a narrow,
@@ -276,6 +367,10 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
         onAction(-.003, z + .012), onAction(.000, z + .005), onAction(-.004, z - .006),
         onAction(-.012, z - .008), onAction(-.015, z), onAction(-.010, z + .004),
       ], [.00042, .00045, .00042, .00038, .00038, .0003], 4), materials.edge);
+      // A fine lower border frames the action cheeks and turns with the loft.
+      b.add(tube([
+        onAction(-.018, .006), onAction(-.022, -.026), onAction(-.024, -.072), onAction(-.022, -.102),
+      ], [.00036, .00042, .00042, .00034], 4), materials.edge);
     }
   }
   // Walnut joins the action with a slim wrist and a dropped comb.
@@ -308,6 +403,10 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
       { z: .169, y: -.065, width: .0215, height: .029 },
       { z: .190, y: -.047, width: .022, height: .018 },
     ], 12), materials.wood);
+    for (const side of [-1, 1]) b.add(tube([
+      [side * .0191, -.046, .138], [side * .0211, -.057, .155],
+      [side * .0214, -.064, .174], [side * .0210, -.053, .188],
+    ], [.00045, .00055, .0005, .00038], 4), materials.grain);
   }
   b.add(loft(sideBySide ? [
     { z: .448, y: -.067, width: .025, height: .059 },
@@ -422,8 +521,16 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     topLever.position.set(0, .025, -.028); topLever.add(lever.build('Opening lever')); root.add(topLever);
   }
   if (action === 'pump') {
-    for (let i = 0; i < 6; i++) foreBatch.add(new THREE.TorusGeometry(.026, .0007, 4, 14).scale(1, .94, 1), materials.grain, [0, -.025, -.198 - i * .021 + foreOffset]);
+    // Five low-sided grip ribs follow the oval forend. A triangular tube
+    // section keeps the same read at half the triangles of the old rings.
+    for (let i = 0; i < 5; i++) foreBatch.add(
+      new THREE.TorusGeometry(.0274, .0007, 3, 10).scale(1, .94, 1), materials.grain,
+      [0, -.0245, -.198 - i * .026 + foreOffset]);
   }
+  if (sideBySide) foreBatch.add(new THREE.BoxGeometry(.009, .0018, .013), materials.brass,
+    [0, -.0102, -.335], [0, Math.PI / 4, 0]);
+  else if (double) foreBatch.add(new THREE.BoxGeometry(.008, .0014, .012), materials.edge,
+    [0, -.0383, -.338], [0, Math.PI / 4, 0]);
   const forend = foreBatch.build('Walnut forend'); (double ? barrelAssembly : root).add(forend);
 
   const boltBatch = new Batch();
@@ -465,41 +572,142 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   };
   placeSafety();
 
-  function supportHand(): THREE.Group {
-    const h = new Batch();
-    const palmLift = sideBySide ? .010 : 0;
-    h.add(loft([{ z: -.195, y: -.054 + palmLift, width: .026, height: .016 }, { z: -.216, y: -.054 + palmLift, width: .034, height: .019 }, { z: -.278, y: -.05 + palmLift, width: .030, height: .018 }, { z: -.291, y: -.046 + palmLift, width: .021, height: .013 }], 10), materials.glove);
-    for (let i = 0; i < 4; i++) {
-      const z = -.279 + i * .021;
-      h.add(tube([[.015, -.059, z], [.037, -.045, z], [.041, -.020, z], [.031, -.002, z], [.017, .003, z]], [.009, .0085, .008, .0075, .006], 8), materials.glove);
-      h.add(tube([[.038, -.034, z-.003], [.043, -.022, z-.003], [.039, -.010, z-.003]], [.0009, .001, .0008], 4), materials.seam);
-    }
-    h.add(tube([[-.016, -.055, -.205], [-.035, -.043, -.217], [-.04, -.02, -.240], [-.025, -.002, -.253]], [.012, .0105, .009, .007], 8), materials.glove);
-    h.add(loft([{ z: -.19, y: -.063, width: .028, height: .021 }, { z: -.166, y: -.075, width: .031, height: .025 }], 10), materials.seam);
-    return h.build('Left glove and canvas cuff');
+  const trim = (geometry: THREE.BufferGeometry) => tinted(geometry, TRIM_TINT);
+  const patch = (geometry: THREE.BufferGeometry) => tinted(geometry, DARK_LEATHER_TINT);
+
+  // Support grip and the open receiving hand share one outer group, one
+  // glove material and the same wrist anchor. Only one variant is visible at
+  // a time, so the forend grip pays no extra draw or triangles.
+  const supportGrip = new Batch();
+  const palmLift = sideBySide ? .010 : 0;
+  const forendTop = action === 'over-under' ? -.007 : .007;
+  supportGrip.add(loft([
+    { z: -.188, y: -.058 + palmLift, width: .025, height: .015 },
+    { z: -.208, y: -.055 + palmLift, width: .032, height: .018 },
+    { z: -.244, y: -.052 + palmLift, width: .034, height: .019 },
+    { z: -.282, y: -.047 + palmLift, width: .023, height: .013 },
+  ], 10), materials.glove);
+  for (let i = 0; i < 4; i++) {
+    const z = -.276 + i * .021;
+    const lift = i === 0 ? -.0015 : i === 3 ? .0015 : 0;
+    supportGrip.add(tube([
+      [.012, -.058 + palmLift, z],
+      [.028, -.057 + palmLift, z],
+      [.0345, -.039 + palmLift * .5, z + .0005],
+      [.0345 + lift, -.016 + palmLift * .25, z + .0015],
+      [.022, forendTop + .0042, z + .003],
+    ], [.0094, .0091, .0085, .0074, .0058], 8), materials.glove);
+    supportGrip.add(trim(tube([
+      [.031, -.054 + palmLift, z - .002], [.038, -.039 + palmLift * .5, z - .002],
+      [.0425, -.018 + palmLift * .25, z - .001],
+    ], [.00085, .00095, .00075], 4)), materials.glove);
   }
-  const left = supportHand(); left.visible = hands; (double ? barrelAssembly : root).add(left);
+  supportGrip.add(tube([
+    [-.015, -.058 + palmLift, -.202], [-.028, -.052 + palmLift, -.212],
+    [-.0335, -.036 + palmLift * .55, -.228], [-.0335, -.019 + palmLift * .3, -.244],
+    [-.0305, -.004, -.255],
+  ], [.0115, .0105, .0092, .0078, .0062], 8), materials.glove);
+  supportGrip.add(trim(tube([
+    [-.023, -.058 + palmLift, -.206], [-.037, -.050 + palmLift, -.215], [-.0405, -.032 + palmLift * .55, -.229],
+  ], [.00085, .00095, .0008], 4)), materials.glove);
+  supportGrip.add(patch(loft([
+    { z: -.196, y: -.063, width: .028, height: .020 },
+    { z: -.176, y: -.072, width: .033, height: .026 },
+    { z: -.158, y: -.077, width: .035, height: .028 },
+  ], 10)), materials.glove);
+  supportGrip.add(trim(loft([
+    { z: -.199, y: -.061, width: .029, height: .021 },
+    { z: -.192, y: -.064, width: .031, height: .023 },
+  ], 10)), materials.glove);
+
+  // The open hand replaces the forend wrap for a delivery: palm up, fingers
+  // fanned and lightly curled, thumb clear to the left, leather palm patch.
+  const open = new Batch();
+  open.add(loft([
+    { z: -.176, y: -.056, width: .024, height: .017 },
+    { z: -.208, y: -.046, width: .033, height: .016 },
+    { z: -.240, y: -.038, width: .036, height: .014 },
+    { z: -.262, y: -.035, width: .032, height: .011 },
+  ], 10), materials.glove);
+  const fingerX = [-.0145, -.0048, .0049, .0145];
+  const fingerLen = [.050, .060, .055, .043];
+  for (let i = 0; i < 4; i++) {
+    const x = fingerX[i], len = fingerLen[i], startZ = -.257, fan = x * .1;
+    open.add(tube([
+      [x, -.035, startZ],
+      [x + fan * .3, -.032, startZ - len * .32],
+      [x + fan * .7, -.026, startZ - len * .62],
+      [x + fan, -.016, startZ - len * .84],
+      [x + fan * 1.1, -.005, startZ - len],
+    ], [.0080, .0078, .0073, .0065, .0050], 8), materials.glove);
+    open.add(trim(tube([
+      [x + fan * .2, -.0265, startZ - len * .2],
+      [x + fan * .6, -.019, startZ - len * .58],
+      [x + fan, -.0105, startZ - len * .84],
+    ], [.0008, .00085, .0007], 4)), materials.glove);
+  }
+  open.add(tube([
+    [-.019, -.044, -.204], [-.033, -.039, -.216], [-.042, -.031, -.234],
+    [-.043, -.021, -.252], [-.034, -.010, -.266],
+  ], [.0115, .0105, .0092, .0078, .0060], 8), materials.glove);
+  open.add(patch(loft([
+    { z: -.251, y: -.0238, width: .021, height: .0028 },
+    { z: -.232, y: -.0250, width: .025, height: .0032 },
+    { z: -.213, y: -.0284, width: .019, height: .0028 },
+  ], 8)), materials.glove);
+  open.add(patch(loft([
+    { z: -.196, y: -.063, width: .028, height: .020 },
+    { z: -.176, y: -.072, width: .033, height: .026 },
+    { z: -.158, y: -.077, width: .035, height: .028 },
+  ], 10)), materials.glove);
+  open.add(trim(loft([
+    { z: -.199, y: -.061, width: .029, height: .021 },
+    { z: -.192, y: -.064, width: .031, height: .023 },
+  ], 10)), materials.glove);
+
+  const left = new THREE.Group(); left.name = 'Left glove and canvas cuff';
+  const supportGripHand = supportGrip.build('Support grip hand');
+  const supportOpenHand = open.build('Support open hand');
+  supportOpenHand.visible = false;
+  left.add(supportGripHand, supportOpenHand);
+  left.visible = hands; (double ? barrelAssembly : root).add(left);
+
   const h = new Batch();
   h.add(loft([
-    { z: .081, y: -.037, x: .027, width: .014, height: .019 },
-    { z: .104, y: -.043, x: .030, width: .020, height: .027 },
-    { z: .137, y: -.051, x: .029, width: .018, height: .025 },
-    { z: .154, y: -.056, x: .027, width: .015, height: .020 },
+    { z: .076, y: -.035, x: .026, width: .013, height: .016 },
+    { z: .096, y: -.040, x: .029, width: .018, height: .023 },
+    { z: .126, y: -.048, x: .030, width: .020, height: .027 },
+    { z: .158, y: -.056, x: .027, width: .014, height: .019 },
   ], 10), materials.glove);
-  // Three curled grip fingers, with a distinct index alongside the guard.
+  // Three curled grip fingers hug the underside of the wrist, with a
+  // distinct index alongside the guard.
   for (let i = 0; i < 3; i++) {
-    const z = .096 + i * .018;
-    h.add(tube([[.034, -.025, z], [.039, -.043, z], [.026, -.060, z], [.006, -.063, z]], [.009, .009, .008, .0065], 8), materials.glove);
+    const z = .098 + i * .018, under = -.052 - i * .007;
+    h.add(tube([[.033, -.027, z], [.040, -.044, z], [.024, under, z], [.005, under + .002, z]],
+      [.009, .0088, .0078, .0062], 8), materials.glove);
+    h.add(trim(tube([[.0405, -.022, z], [.0475, -.038, z], [.033, under + .004, z - .001]],
+      [.00085, .00095, .0008], 3)), materials.glove);
   }
-  h.add(tube([[.033, -.021, .096], [.031, -.027, .071], [.018, -.037, .048], [.008, -.043, .050]], [.009, .008, .007, .006], 8), materials.glove);
-  h.add(tube([[.020, -.026, .134], [.005, -.015, .119], [-.015, -.018, .103], [-.019, -.025, .090]], [.010, .009, .008, .0065], 8), materials.glove);
-  h.add(tube([[.046, -.039, .098], [.050, -.043, .117], [.044, -.054, .139]], [.0008, .0009, .0008], 4), materials.seam);
-  h.add(loft([{ z: .15, y: -.053, width: .023, height: .023, x: .028 }, { z: .177, y: -.065, width: .029, height: .026, x: .028 }], 10), materials.seam);
+  h.add(tube([[.032, -.021, .098], [.031, -.027, .074], [.021, -.035, .054], [.008, -.042, .049]],
+    [.009, .0085, .0078, .007], 8), materials.glove);
+  // Thumb lies over the top strap and down the left flank of the wrist;
+  // it never crosses through the stock volume.
+  h.add(tube([[.021, -.018, .138], [.008, .003, .126], [-.010, .006, .114],
+    [-.024, -.009, .104], [-.023, -.024, .092]],
+    [.0105, .0098, .0090, .0078, .0058], 8), materials.glove);
+  h.add(patch(loft([
+    { z: .152, y: -.054, x: .0275, width: .024, height: .023 },
+    { z: .180, y: -.067, x: .028, width: .034, height: .030 },
+  ], 10)), materials.glove);
+  h.add(trim(loft([
+    { z: .148, y: -.052, x: .0275, width: .025, height: .024 },
+    { z: .157, y: -.057, x: .0278, width: .029, height: .027 },
+  ], 8)), materials.glove);
   // The sleeve continues past the cuff to the elbow, out to the right and
   // down, so no capped stump can hang in view at any pose or aspect.
-  h.add(loft([{ z: .18, y: -.067, width: .032, height: .029, x: .028 },
-    { z: .28, y: -.108, width: .048, height: .039, x: .044 },
-    { z: .46, y: -.19, width: .056, height: .048, x: .10 },
+  h.add(loft([{ z: .18, y: -.067, width: .025, height: .023, x: .028 },
+    { z: .28, y: -.108, width: .043, height: .034, x: .044 },
+    { z: .46, y: -.19, width: .055, height: .047, x: .10 },
     { z: .70, y: -.30, width: .062, height: .054, x: .19 }], 10), materials.cuff);
   const right = h.build('Right glove and canvas cuff'); right.visible = hands; root.add(right);
 
@@ -507,23 +715,42 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   // port. Reusing the broad forend grip here made the shell float in an open claw.
   const loading = new THREE.Group(); loading.name = 'Loading grip'; (double ? barrelAssembly : root).add(loading);
   const lh = new Batch();
-  lh.add(loft([{ z: .033, y: -.025, x: -.029, width: .019, height: .020 },
-    { z: -.005, y: -.019, x: -.025, width: .023, height: .018 },
-    { z: -.025, y: -.017, x: -.018, width: .017, height: .014 }], 10), materials.glove);
+  lh.add(loft([
+    { z: .033, y: -.025, x: -.029, width: .019, height: .020 },
+    { z: -.003, y: -.019, x: -.025, width: .023, height: .018 },
+    { z: -.025, y: -.017, x: -.018, width: .017, height: .014 },
+  ], 8), materials.glove);
   for (let i = 0; i < 3; i++) {
     const z = -.019 + i * .014;
-    lh.add(tube([[-.026, -.025, z], [-.004, -.028, z], [.012, -.015, z], [.011, -.001, z]],
-      [.0075, .0075, .007, .006], 8), materials.glove);
+    lh.add(tube([[-.019, -.017, z], [.000, -.0153, z], [.0120, -.0095, z], [.0142, -.001, z]],
+      [.0076, .0074, .0068, .0058], 8), materials.glove);
+    lh.add(trim(tube([[-.014, -.0242, z - .001], [.000, -.0223, z - .001], [.010, -.0158, z - .001]],
+      [.0007, .0008, .00065], 3)), materials.glove);
   }
-  lh.add(tube([[-.036, -.015, .022], [-.021, .007, .027], [-.001, .006, .032]], [.010, .009, .007], 8), materials.glove);
-  lh.add(loft([{ z: .031, y: -.028, x: -.029, width: .023, height: .022 },
-    { z: .052, y: -.035, x: -.035, width: .027, height: .025 }], 10), materials.seam);
+  lh.add(tube([[-.034, -.012, .021], [-.022, .001, .024], [-.010, .010, .027], [.002, .0145, .030]],
+    [.010, .009, .0075, .006], 8), materials.glove);
+  lh.add(patch(loft([
+    { z: .031, y: -.028, x: -.029, width: .024, height: .022 },
+    { z: .054, y: -.036, x: -.0355, width: .030, height: .028 },
+  ], 8)), materials.glove);
+  lh.add(trim(loft([
+    { z: .029, y: -.027, x: -.0285, width: .025, height: .023 },
+    { z: .036, y: -.030, x: -.031, width: .027, height: .025 },
+  ], 8)), materials.glove);
   const loadingHand = lh.build('Shell-loading left glove'); loadingHand.visible = hands; loading.add(loadingHand);
   // The hand and shell follow the chamber, but the forearm returns toward
   // the hunter. Parenting a short capped sleeve to opening barrels aimed
   // its cut end at the camera and obscured the whole breech.
-  const forearmGeometry = loft([{ z: 0, y: 0, width: .031, height: .027 },
-    { z: 1, y: 0, width: .054, height: .046 }], 10);
+  // The wrist rings sit inside the glove gauntlets so the cuff—not a flat
+  // sleeve cap—is what reads at the wrist in every pose.
+  const forearmGeometry = loft([
+    { z: 0, y: 0, width: .020, height: .017 },
+    { z: .06, y: 0, width: .024, height: .020 },
+    { z: .18, y: 0, width: .033, height: .028 },
+    { z: .40, y: 0, width: .046, height: .039 },
+    { z: 1, y: 0, width: .060, height: .051 },
+  ], 10);
+  applyGeometryTint(forearmGeometry, CLOTH_TINT);
   const loadingForearm = new THREE.Mesh(forearmGeometry, materials.cuff);
   loadingForearm.name = 'Loading forearm'; loadingForearm.frustumCulled = false;
   loadingForearm.visible = false; root.add(loadingForearm);
@@ -565,14 +792,16 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   updateForearms();
   let pumpAge = 10;
   const smooth = (n: number) => { const t = THREE.MathUtils.clamp(n, 0, 1); return t * t * (3 - 2 * t); };
-  const fullChambers = (missing: number): ChamberState[] => bores.map((_, i) => i < missing ? 'fired' : 'loaded');
   const exitMatrix = new THREE.Matrix4();
   // The support hand can leave the gun to take a bird from the dog.
   const handGrip = new THREE.Vector3(0, -.03, -.245);
-  let handPose: { position: THREE.Vector3; quaternion: THREE.Quaternion } | null = null;
+  let handPose: { position: THREE.Vector3; quaternion: THREE.Quaternion; open: boolean } | null = null;
   const handMatrix = new THREE.Matrix4(), parentInverse = new THREE.Matrix4(), gripShift = new THREE.Matrix4();
   const unit = new THREE.Vector3(1, 1, 1), handScale = new THREE.Vector3();
   const applyHandPose = () => {
+    const openHand = !!handPose && handPose.open;
+    supportOpenHand.visible = openHand;
+    supportGripHand.visible = !openHand;
     if (!handPose) return;
     left.visible = hands; loading.visible = false;
     handMatrix.compose(handPose.position, handPose.quaternion, unit)
@@ -589,9 +818,15 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     setSafety(off) { safetyOff = THREE.MathUtils.clamp(off, 0, 1); placeSafety(); },
     handGrip,
     holdHand(pose) {
-      if (!pose) { handPose = null; return; }
-      handPose ??= { position: new THREE.Vector3(), quaternion: new THREE.Quaternion() };
+      if (!pose) {
+        handPose = null;
+        supportOpenHand.visible = false;
+        supportGripHand.visible = true;
+        return;
+      }
+      handPose ??= { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), open: true };
       handPose.position.copy(pose.position); handPose.quaternion.copy(pose.quaternion);
+      handPose.open = pose.open !== false;
     },
     ejection(index, out) {
       if (!double) {
@@ -617,9 +852,19 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
         // ejectors throw the fired hulls clear as the gun opens; the hunter
         // fills the empty barrels in firing order, or as many as a reload
         // cut short by a flush allows. Cosmetics never refill ammunition.
-        const chambers = plan?.chambers ?? fullChambers(missing);
-        const fillOrder = chambers.map((state, i) => state === 'loaded' ? -1 : i).filter(i => i >= 0);
-        const count = Math.min(fillOrder.length, plan?.loading ?? fillOrder.length);
+        // Fixed two-slot derivation: idle and active updates allocate nothing,
+        // and the fill order stays barrel 0 then barrel 1 exactly as before.
+        const ordered = plan?.chambers;
+        const chamber0: ChamberState = ordered ? ordered[0] : (0 < missing ? 'fired' : 'loaded');
+        const chamber1: ChamberState = ordered ? ordered[1] : (1 < missing ? 'fired' : 'loaded');
+        const fill0 = chamber0 !== 'loaded', fill1 = chamber1 !== 'loaded';
+        const fillCount = (fill0 ? 1 : 0) + (fill1 ? 1 : 0);
+        const count = Math.min(fillCount, plan?.loading ?? fillCount);
+        const firstBore = fill0 ? 0 : fill1 ? 1 : -1;
+        const secondBore = fill0 && fill1 ? 1 : -1;
+        // Fill-order position of each chamber: barrel 0 always first.
+        const chamberSlot0 = fill0 ? 0 : -1;
+        const chamberSlot1 = fill1 ? (fill0 ? 1 : 0) : -1;
         const { closeStart, loadStart, perShell } = doubleLoading(duration, count);
         const reloading = duration > 0 && elapsed >= 0 && elapsed < duration;
         const closing = smooth((elapsed - closeStart) / Math.max(.01, duration - closeStart));
@@ -631,7 +876,7 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
         const phase = shellTime - Math.floor(shellTime);
         const loadingShell = reloading && count > 0 && elapsed >= loadStart && elapsed < closeStart;
         const insert = smooth(phase / .68), withdraw = smooth((phase - .80) / .20);
-        const bore = bores[fillOrder[index] ?? 0] ?? bores[0];
+        const bore = bores[Math.max(0, index === 0 ? firstBore : index === 1 ? secondBore : -1)] ?? bores[0];
         const lastShell = index === count - 1;
         loading.visible = loadingShell;
         // The last empty grip reaches forward to support the barrels before
@@ -639,7 +884,9 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
         loading.position.set(bore.x - .045 * (1 - insert) + (lastShell ? .025 : -.045) * withdraw,
           bore.y - .018 * (1 - insert) + (lastShell ? -.035 - bore.y : -.018) * withdraw,
           -.075 - .075 * insert + (lastShell ? -.075 : .085) * withdraw);
-        loading.rotation.set(0, 0, -.12 * (1 - insert));
+        // Roll the loading hand out from behind the open action/forend so the
+        // glove reads clearly while the shell still enters along the bore.
+        loading.rotation.set(0, 0, -.75 - .12 * (1 - insert));
         shell.position.set(0, 0, 0);
         shell.visible = loadingShell && phase < .80;
         left.visible = hands && !loadingShell;
@@ -647,13 +894,15 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
         const reaching = reloading && elapsed < loadStart ? smooth(elapsed / loadStart) : 0;
         left.position.set(-.06 * reaching, .025 * reaching, .14 * reaching);
         forend.position.set(0, 0, 0);
-        for (const [i, round] of chamberRounds.entries()) {
-          const slot = fillOrder.indexOf(i);
+        for (let i = 0; i < chamberRounds.length; i++) {
+          const round = chamberRounds[i];
+          const slot = i === 0 ? chamberSlot0 : chamberSlot1;
+          const state = i === 0 ? chamber0 : chamber1;
           const loaded = slot >= 0 && slot < count && elapsed >= loadStart + (slot + .80) * perShell;
           // The extractor lifts a fired hull clear of the chamber; then the
           // ejector throws it, and the world takes it (see `ejection`).
-          const extracting = chambers[i] === 'fired' && elapsed < DOUBLE_EJECT_S;
-          round.visible = open > .04 && (chambers[i] === 'loaded' || extracting || loaded);
+          const extracting = state === 'fired' && elapsed < DOUBLE_EJECT_S;
+          round.visible = open > .04 && (state === 'loaded' || extracting || loaded);
           round.position.set(bores[i].x, bores[i].y, -.15);
           round.rotation.set(0, 0, 0);
           if (extracting) round.position.z += .012 * smooth((elapsed - .12) / .14);
