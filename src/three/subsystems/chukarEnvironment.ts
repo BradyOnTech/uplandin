@@ -18,6 +18,7 @@ import { SolidShotGeometry } from '../solidShotGeometry';
 import { buildChukarHistory, chukarHistoryOccupies } from './chukarHistory';
 import { ChukarRimrock } from './chukarRimrock';
 import { chukarCattleTrails } from './chukarCattleTrails';
+import { viewCamera } from '../viewCamera';
 
 /** Plant and talus tiles stream in around the hunter, property yards. */
 const TILE = 128;
@@ -412,9 +413,9 @@ export class ChukarEnvironmentSystem implements Subsystem {
   update(ctx: Ctx, dt = 1 / 60): void {
     this.wind.value = ctx.time;
     this.huntWind.update();
-    this.viewPosition.value.copy(ctx.camera.position);
+    this.viewPosition.value.copy(viewCamera(ctx).position);
     this.leafFill.value = ctx.timeOfDay === 'morning' || ctx.timeOfDay === 'noon' ? .16 : .035;
-    const camera = ctx.camera.position;
+    const camera = viewCamera(ctx).position;
     const jumped = Math.hypot(camera.x - this.lastStream.x, camera.z - this.lastStream.y) > 60;
     if (this.kit) this.stream(camera, jumped || dt === 0);
     this.lastStream.set(camera.x, camera.z);

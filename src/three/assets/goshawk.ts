@@ -41,6 +41,22 @@ function plumageTexture(kind: Plumage): THREE.DataTexture {
   return texture;
 }
 
+/** How the hawk is flying: every part 0 to 1. */
+export interface HawkFlightPose {
+  /** Wing work: 0 a flat glide, 1 rowing flat out. */
+  effort: number;
+  /** Feet thrown forward at the quarry. */
+  strike: number;
+  /** Braking with wings and tail spread. */
+  flare: number;
+  /** Tail spread through a turn. */
+  turn: number;
+  /** Fighting for balance on a bird that is still kicking. */
+  struggle: number;
+  /** Reduced motion: no thrashing on the ground. */
+  steady?: boolean;
+}
+
 /** Model-forward +Z. All anatomy is visual; pursuit and recovery stay in the
  * flight model. Static detail is merged within the articulated joints. */
 export function createGoshawk() {
@@ -48,7 +64,6 @@ export function createGoshawk() {
   root.name='goshawk';body.name='breathing-body';head.name='scanning-head';root.add(body);body.add(head);
   head.position.set(0,.466,.055);
   const materials=new Map<number,THREE.MeshStandardMaterial>(),plumage=new Map<Plumage,THREE.MeshStandardMaterial>();
-  const fanMeshes:THREE.Mesh[]=[];
   const textures:THREE.DataTexture[]=[];const skins:THREE.MeshStandardMaterial[]=[];
   const solid=(color:number)=>{let m=materials.get(color);if(!m){m=new THREE.MeshStandardMaterial({color,roughness:.86});materials.set(color,m);}return m;};
   const vane=(kind:Plumage)=>{let m=plumage.get(kind);if(!m){const map=plumageTexture(kind);textures.push(map);m=new THREE.MeshStandardMaterial({map,vertexColors:true,roughness:.98,side:THREE.DoubleSide,emissive:0xb6ad92,emissiveIntensity:.045});plumage.set(kind,m);}return m;};
@@ -163,19 +178,7 @@ export function createGoshawk() {
     // Long remiges lie below the coverts, staggered into a tapered stack.
     for(let i=0;i<10;i++){
       const f=i/9,x=side*(.005+f*.020),z=-.058+f*.065;
-      const primary=feather(wing,[x,-.045,z],[side*(-.014+f*.005),-.287+f*.050,-.113+f*.022],.014,'flight',[side*.5,0,-1],.87+i*.01);
-      // The folded primaries overlap tightly. In flight they fan into a
-      // broad rounded wing; GPU morphs retain one draw call per wing tract.
-      const spread=primary.geometry.clone(),positions=spread.getAttribute('position');
-      for(let v=0;v<positions.count;v++){
-        const t=(1-Math.cos(Math.PI*Math.floor(v/5)/24))/2;
-        positions.setX(v,positions.getX(v)+side*(f-.48)*.22*THREE.MathUtils.smoothstep(t,.05,.95));
-      }
-      spread.computeVertexNormals();
-      primary.geometry.morphAttributes.position=[positions.clone()];
-      primary.geometry.morphAttributes.normal=[spread.getAttribute('normal').clone()];
-      spread.dispose();
-
+      feather(wing,[x,-.045,z],[side*(-.014+f*.005),-.287+f*.050,-.113+f*.022],.014,'flight',[side*.5,0,-1],.87+i*.01);
     }
     for(let row=0;row<6;row++)for(let col=0;col<8;col++){
       const y=-.173+row*.039,angle=-Math.PI*.80+(col+(row%2)*.32)/7*Math.PI*1.25;
@@ -185,6 +188,39 @@ export function createGoshawk() {
       feather(wing,[x,y,z],[x*.86,y-size,z-.012],row<3?.014:.012,'mantle',[side*Math.cos(angle),.08,Math.sin(angle)],.91+((col*3+row*7)%8)*.012,shell);
     }
     return wing;
+  });
+  // Open wings, for flight and for mantling over quarry: an arm of
+  // secondaries and a hand of fingered primaries that bends at the wrist. In
+  // each wing's own frame x runs along the span, y is the upper side and z
+  // the leading edge, however the body is pitched. A folded wing opened out
+  // is only a stretched pod; a wing seen from a yard behind has to be one.
+  const openWings=[-1,1].map(side=>{
+    const arm=new THREE.Group(),hand=new THREE.Group();arm.name=`arm-${side}`;hand.name=`hand-${side}`;
+    arm.rotation.order='YZX';hand.rotation.order='YZX';
+    const seat=new THREE.Group();seat.position.set(side*.034,.392,-.034);seat.rotation.x=-Math.PI/2;body.add(seat);seat.add(arm);
+    hand.position.set(side*.235,0,.026);arm.add(hand);
+    const up:Point=[0,1,0],under:Point=[0,-1,0];
+    for(let i=0;i<12;i++){const f=i/11,x=.012+f*.232;
+      feather(arm,[side*x,-.002,.012],[side*(x+.012+f*.022),-.010,-.205-Math.sin(f*Math.PI)*.012],.0195,'flight',up,.86+((i*5)%4)*.02);}
+    // Coverts shingle back over the quills, above and below.
+    for(const [row,z,length,width] of [[0,-.012,.088,.0165],[1,.018,.066,.0145],[2,.042,.050,.0125]] as const){
+      for(let i=0;i<13;i++){const x=.004+(i+(row%2)*.5)/12.5*.240,lift=.007+row*.0028;
+        feather(arm,[side*x,lift,z],[side*(x+.008),lift-.007,z-length],width,'mantle',up,.90+((i*3+row*5)%7)*.014);}
+      if(row<2)for(let i=0;i<11;i++){const x=.008+i/10*.232;
+        feather(arm,[side*x,-.009-row*.002,z],[side*(x+.006),-.010,z-length*1.05],width*1.15,'breast',under,.97);}
+    }
+    plumedOval(arm,'mantle',[side*.112,.001,.040],[.134,.0125,.026],[9,3]);
+    plumedOval(arm,'mantle',[side*.004,-.004,.004],[.042,.022,.062],[5,5]);
+    for(let i=0;i<10;i++){
+      const f=i/9,turn=THREE.MathUtils.degToRad(84-78*Math.pow(f,.86)),length=.225+.128*Math.sin(Math.min(1,f*1.16)*Math.PI*.56)-Math.max(0,f-.78)*.27;
+      const x=.004+f*.082,z=.012+f*.014;
+      feather(hand,[side*x,.0008*i-.004,z],[side*(x+Math.cos(turn)*length),.004+f*.006,z-Math.sin(turn)*length],.0172,'flight',up,.80+((i*3)%4)*.022);
+    }
+    for(let i=0;i<9;i++){const f=i/8,turn=THREE.MathUtils.degToRad(82-70*f),x=.002+f*.082;
+      for(const [lift,normal,kind] of [[.009,up,'mantle'],[-.009,under,'breast']] as [number,Point,Plumage][])
+        feather(hand,[side*x,lift,.020+f*.010],[side*(x+Math.cos(turn)*.098),lift*.5,.020+f*.010-Math.sin(turn)*.098],.0145,kind,normal,.93);}
+    plumedOval(hand,'mantle',[side*.046,.001,.026],[.060,.010,.019],[5,3]);
+    return {seat,arm,hand};
   });
   const legs=new THREE.Group();legs.name='gripping-feet';root.add(legs);
   for(const side of [-1,1]){
@@ -207,31 +243,68 @@ export function createGoshawk() {
     taperedTube(legs,[[side*.045,.036,.030],[side*.061,-.009,-.026],[side*.075,-.085,-.035]],.0019,0x685743,.7);
   }
   // Keep every animated joint independent and collapse static feather detail.
-  for(const joint of [body,head,tail,...wings,legs]){
+  for(const joint of [body,head,tail,...wings,...openWings.flatMap(wing=>[wing.arm,wing.hand]),legs]){
     const groups=new Map<THREE.Material,THREE.Mesh[]>();
     for(const child of [...joint.children])if(child instanceof THREE.Mesh&&!lids.includes(child)){const mat=child.material as THREE.Material;const list=groups.get(mat)??[];list.push(child);groups.set(mat,list);}
     for(const [mat,meshes]of groups){if(meshes.length<2)continue;
       const geometries=meshes.map(mesh=>{mesh.updateMatrix();return mesh.geometry.clone().applyMatrix4(mesh.matrix);});
       const merged=mergeGeometries(geometries);geometries.forEach(g=>g.dispose());if(!merged)continue;
       for(const mesh of meshes){joint.remove(mesh);mesh.geometry.dispose();}
-      const mesh=new THREE.Mesh(merged,mat);mesh.castShadow=![...plumage.values()].some(value=>value===mat);mesh.receiveShadow=mesh.castShadow;joint.add(mesh);if(mesh.morphTargetInfluences)fanMeshes.push(mesh);
+      const mesh=new THREE.Mesh(merged,mat);mesh.castShadow=![...plumage.values()].some(value=>value===mat);mesh.receiveShadow=mesh.castShadow;joint.add(mesh);
     }
   }
-  let flightBlend=0;
-  function pose(time:number,flying:boolean,grounded=false,movement=0,dt=1/60){
+  let flightBlend=0,stroke=0,mantle=0;
+  const lerp=THREE.MathUtils.lerp;
+  function pose(time:number,flying:boolean,grounded=false,movement=0,dt=1/60,flight?:HawkFlightPose){
     flightBlend=THREE.MathUtils.damp(flightBlend,flying?1:0,14,dt);
+    mantle=THREE.MathUtils.damp(mantle,grounded?1:0,6,dt);
+    const effort=flight?.effort??.8,strike=(flight?.strike??0)*flightBlend,flare=(flight?.flare??0)*flightBlend;
+    const struggle=(flight?.struggle??0)*(flight?.steady?.25:1)*mantle;
     const breath=Math.sin(time*2.6),shift=Math.sin(time*.63)*Math.sin(time*.27);
     // A deliberate turn, a brief hold, then another survey of the field.
     const scan=Math.sin(time*.47)*.36+Math.sin(time*1.21)*.055;
     const ruffle=Math.pow(Math.max(0,Math.sin(time*.71)),18);
-    body.position.y=(1-flightBlend)*(breath*.0018+Math.abs(shift)*.0018);
-    body.rotation.set(THREE.MathUtils.lerp(grounded?.31:.035+movement*.025,Math.PI*.48,flightBlend),0,(1-flightBlend)*(shift*.02+movement*Math.sin(time*8)*.014));
-    head.rotation.set(-flightBlend*.3+(1-flightBlend)*Math.sin(time*.84)*.025,flying?0:scan,0);
+    // The stroke runs faster as it works harder and never jumps in phase.
+    // The down-beat is the quicker, stronger half.
+    stroke+=dt*Math.PI*2*(3.1+1.9*effort);
+    const beat=Math.sin(stroke+.38*Math.sin(stroke)),rising=Math.cos(stroke);
+    const amplitude=lerp(.05,.98,effort)*(1-strike*.75);
+    const kick=struggle*(Math.sin(time*21)*.6+Math.sin(time*13.7)*.4);
+    body.position.y=(1-flightBlend)*(breath*.0018+Math.abs(shift)*.0018)-flightBlend*beat*amplitude*.012;
+    // In flight the body lies along the line of travel; it rears as the feet
+    // go in, and on the ground it hunches over what it holds.
+    body.rotation.set(lerp(lerp(.035+movement*.025,.62+Math.sin(time*1.7)*.03+kick*.14,mantle),Math.PI*.48-strike*.62-flare*.5,flightBlend),0,
+      (1-flightBlend)*(shift*.02+movement*Math.sin(time*8)*.014+kick*.16));
+    // The head stays level and forward whatever the body does.
+    head.rotation.set(-flightBlend*(1.22-strike*.5-flare*.42)+(1-flightBlend)*(Math.sin(time*.84)*.025-mantle*.34),flying?0:scan*lerp(1,1.5,mantle),0);
     const blink=Math.pow(Math.max(0,Math.cos((time+.4)*1.23)),140);lids.forEach(lid=>lid.scale.y=.008*Math.max(.015,blink));
-    legs.visible=flightBlend<.7;
-    for(const mesh of fanMeshes)mesh.morphTargetInfluences![0]=flightBlend;
-    tail.rotation.set(flying?-.12:.06+shift*.025,shift*.015,0);
-    for(let i=0;i<2;i++){const side=i===0?-1:1;wings[i].rotation.z=THREE.MathUtils.lerp(-side*(.025+ruffle*.035),side*(1.55+Math.sin(time*22)*.65),flightBlend);wings[i].rotation.y=side*(flightBlend*.2+ruffle*.022);wings[i].scale.set(1+flightBlend*.4,1+flightBlend*.75,1);}
+    // Feet trail tucked under the tail, and swing down and forward to strike.
+    const reach=Math.max(strike,flare*.8);
+    legs.visible=flightBlend<.7||reach>.04;
+    legs.position.set(0,lerp(0,-.03-reach*.03,flightBlend),lerp(0,.05+reach*.24,flightBlend));
+    legs.rotation.x=lerp(0,lerp(1.25,-1.05,reach),flightBlend);
+    const fan=Math.max((flight?.turn??0)*.7*flightBlend,strike,flare,mantle*.75*(1-flightBlend));
+    tail.scale.set(1+fan*1.15,1,1);
+    tail.rotation.set(lerp(.06+shift*.025-mantle*.34,-.12+(strike+flare)*.5,flightBlend),shift*.015,0);
+    const opened=Math.max(flightBlend,mantle*.96),shown=opened>.3;
+    // On the ground the wings hang open round the quarry like a cloak.
+    const cloak=1-flightBlend,flex=Math.max(0,rising)*effort*(1-strike)*(1-flare*.5);
+    for(let i=0;i<2;i++){
+      const side=i===0?-1:1,folded=wings[i],{seat,arm,hand}=openWings[i];
+      folded.visible=!shown;seat.visible=shown;
+      folded.rotation.set(0,side*ruffle*.022,-side*(.025+ruffle*.035));
+      seat.scale.setScalar(lerp(.45,1,THREE.MathUtils.smoothstep(opened,.3,.85)));
+      const lift=.07+beat*amplitude*.78+strike*.62+flare*.2;
+      arm.rotation.z=side*lerp(lift,-.42+kick*.55,cloak);
+      // The upstroke draws the wing in at shoulder and wrist; the downstroke
+      // reaches forward with it spread.
+      arm.rotation.y=side*lerp(.06+flex*.28-Math.max(0,-rising)*.14*effort-strike*.12,.42+kick*side*.2,cloak);
+      arm.rotation.x=lerp(-rising*-.20*effort-(strike+flare)*.55,.15,cloak);
+      // The hand follows a little behind the arm, and bends under load.
+      const trail=Math.sin(stroke-.7+.38*Math.sin(stroke-.7));
+      hand.rotation.z=side*lerp(-.05+trail*amplitude*.38-flex*.42+strike*.16,-.38+kick*.3,cloak);
+      hand.rotation.y=side*lerp(.13+flex*.72*(1-flare)-(strike+flare)*.12,.55,cloak);
+    }
   }
   pose(0,false);
   return {root,pose,dispose(){root.traverse(o=>{if(o instanceof THREE.Mesh)o.geometry.dispose();});materials.forEach(m=>m.dispose());plumage.forEach(m=>m.dispose());skins.forEach(m=>m.dispose());textures.forEach(t=>t.dispose());}};

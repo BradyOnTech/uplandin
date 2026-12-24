@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mulberry32 } from '../../game/math';
 import { PROPERTY_PX_TO_M, type GroundSample, type LandscapeModel } from '../../game/landscape';
 import type { Ctx, Subsystem } from '../engine';
+import { viewCamera } from '../viewCamera';
 
 /** Small solid leaves and arching fronds, without transparent texture cards. */
 function floorGeometry(fern: boolean): THREE.BufferGeometry {
@@ -118,7 +119,7 @@ export class WoodlandFloorSystem implements Subsystem {
   update(ctx: Ctx): void {
     for (const mesh of this.meshes) {
       const sphere = mesh.boundingSphere!;
-      mesh.visible = Math.hypot(ctx.camera.position.x - sphere.center.x, ctx.camera.position.z - sphere.center.z) < this.range + sphere.radius;
+      mesh.visible = Math.hypot(viewCamera(ctx).position.x - sphere.center.x, viewCamera(ctx).position.z - sphere.center.z) < this.range + sphere.radius;
     }
   }
   dispose(ctx: Ctx): void {

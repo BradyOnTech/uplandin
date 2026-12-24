@@ -41,7 +41,7 @@ describe('field guide first-spread layout', () => {
     expect(fieldInterface).toContain('help-goshawk-touch-move-title');
     expect(fieldInterface).toContain('help-goshawk-touch-hawk-title');
     const goshawk = fieldInterface.slice(fieldInterface.indexOf('if (this.falconry) {'), fieldInterface.indexOf('if (isFalconryPractice(location.search)) {'));
-    for (const label of ['Whistle the dog', 'Slip the hawk at the flush', 'Recall the hawk', 'Watch the hawk', 'Pick up the hawk', 'Without mouse lock: drag to look, <kbd>Space</kbd> slips the hawk.', 'Slip', 'Pick up', 'Recall hawk', 'Watch hawk']) {
+    for (const label of ['Whistle the dog', 'Slip the hawk at the flush', 'Recall the hawk', 'Follow the hawk, or return to your own eyes', 'Pick up the hawk', 'Without mouse lock: drag to look, <kbd>Space</kbd> slips the hawk.', 'Slip', 'Pick up', 'Recall hawk', 'Follow hawk']) {
       expect(goshawk).toContain(label);
     }
     expect(goshawk).not.toContain('Right mouse');

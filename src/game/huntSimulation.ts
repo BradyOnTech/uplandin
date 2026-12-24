@@ -594,6 +594,14 @@ export class HuntSimulation {
     return true;
   }
 
+  /** Where the bound pair came to rest, a few yards on from the strike. */
+  settleQuarry(birdId: number, position: Vec2): boolean {
+    const bird = this.bird(birdId);
+    if (this.hunt.huntingMethod !== 'goshawk' || bird?.state !== 'held') return false;
+    bird.pos = { ...position };
+    return true;
+  }
+
   recoverQuarry(birdId: number): boolean {
     const bird = this.bird(birdId);
     if (this.hunt.huntingMethod !== 'goshawk' || bird?.state !== 'held') return false;

@@ -11,6 +11,7 @@ import { sharptailAccentPlacements } from './sharptailAccents';
 import { sharptailDrawBrushPlacements } from './sharptailDrawBrush';
 import { sampleSharptailHorizonSurface } from './sharptailHorizonGeometry';
 import { VegetationWind, VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL } from './vegetationWind';
+import { viewCamera } from '../viewCamera';
 
 type HabitatKind = 'trunk' | 'canopy' | 'shrub' | 'reed' | 'rock' | 'cactus' | 'log';
 
@@ -698,7 +699,7 @@ export class PropertyHabitatSystem implements Subsystem {
     if(this.landscape.area.id==='sharptail-prairie')this.huntWind.update();
     for (const mesh of this.meshes) {
       const sphere = mesh.boundingSphere!;
-      const distance = Math.hypot(ctx.camera.position.x - sphere.center.x, ctx.camera.position.z - sphere.center.z);
+      const distance = Math.hypot(viewCamera(ctx).position.x - sphere.center.x, viewCamera(ctx).position.z - sphere.center.z);
       mesh.visible = distance < mesh.userData.habitatRange + sphere.radius;
     }
   }

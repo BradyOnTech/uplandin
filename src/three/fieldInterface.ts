@@ -182,7 +182,7 @@ export class FieldInterface {
           <dl class="field-help-keys">
             <div><dt><kbd>Space</kbd></dt><dd>Slip the hawk at the flush</dd></div>
             <div><dt><kbd>R</kbd></dt><dd>Recall the hawk</dd></div>
-            <div><dt><kbd>F</kbd></dt><dd>Watch the hawk</dd></div>
+            <div><dt><kbd>F</kbd></dt><dd>Follow the hawk, or return to your own eyes</dd></div>
             <div><dt><kbd>E</kbd></dt><dd>Pick up the hawk</dd></div>
           </dl>
           <p class="field-help-small">Without mouse lock: drag to look, <kbd>Space</kbd> slips the hawk.</p>
@@ -204,12 +204,12 @@ export class FieldInterface {
             <div><dt><span class="help-mouse">Slip</span></dt><dd>Tap at the flush to slip the hawk</dd></div>
             <div><dt><span class="help-mouse">Pick up</span></dt><dd>Walk to a catch and tap to bring the hawk to your fist</dd></div>
             <div><dt><span class="help-mouse">Recall hawk</span></dt><dd>Call the hawk back to the fist</dd></div>
-            <div><dt><span class="help-mouse">Watch hawk</span></dt><dd>Follow the hawk’s flight</dd></div>
+            <div><dt><span class="help-mouse">Follow hawk</span></dt><dd>Go with the hawk; Hunter’s view brings you back</dd></div>
           </dl>
         </section>
-        <p class="field-help-note">Walk in on the point. Face a rising bird and slip your goshawk. The dog comes to heel while the hawk flies. On a catch, the dog lies beside the hawk. Walk within arm’s reach and pick the hawk up onto your fist.</p>
+        <p class="field-help-note">Walk in on the point. Face a rising bird and slip your goshawk. The view goes with the hawk until it lands. The dog comes to heel while the hawk flies. On a catch, the dog lies beside the hawk. Walk within arm’s reach and pick the hawk up onto your fist.</p>
         <p class="field-tip">After the hawk returns, whistle to send the dog hunting again.</p>`;
-      document.getElementById('controls')!.innerHTML='WASD move · Shift run · Q whistle · M survey map<br>Space slip · R recall hawk · F watch hawk · E pick up';
+      document.getElementById('controls')!.innerHTML='WASD move · Shift run · Q whistle · M survey map<br>Space slip · R recall hawk · F follow hawk / hunter’s view · E pick up';
     }
     if (isFalconryPractice(location.search)) {
       document.getElementById('field-title')!.textContent='Cattail Coverts · Falconry practice';

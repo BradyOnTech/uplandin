@@ -4,6 +4,7 @@ import { fieldTimeOfDay, type TimeOfDay } from '../palette';
 import { weatherLook } from '../fieldConditions';
 import type { Condition } from '../../game/conditions';
 import { glareStrength, sunDirection, weatherGlareScale, type Dir3 } from '../sunGlare';
+import { viewCamera } from '../viewCamera';
 
 /**
  * The low sun's glare as a screen veil: a hot bloom around the sun's screen
@@ -43,14 +44,14 @@ export class SunGlareSystem implements Subsystem {
 
   update(ctx: Ctx): void {
     if (!this.veil) return;
-    ctx.camera.getWorldDirection(this.forward);
+    viewCamera(ctx).getWorldDirection(this.forward);
     const glare = glareStrength(this.forward, this.sun, this.elevation) * this.weatherScale;
     this.current = glare;
     if (glare < 0.01) {
       this.veil.hidden = true;
       return;
     }
-    this.screen.set(this.sun.x, this.sun.y, this.sun.z).multiplyScalar(500).add(ctx.camera.position).project(ctx.camera);
+    this.screen.set(this.sun.x, this.sun.y, this.sun.z).multiplyScalar(500).add(viewCamera(ctx).position).project(viewCamera(ctx));
     const style = this.veil.style;
     style.setProperty('--glare-x', `${((this.screen.x + 1) * 50).toFixed(1)}%`);
     style.setProperty('--glare-y', `${((1 - this.screen.y) * 50).toFixed(1)}%`);

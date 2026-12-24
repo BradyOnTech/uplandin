@@ -11,6 +11,7 @@ import { sampleQuailGroundHeights } from './quailGroundGeometry';
 import { sharptailMeadowAt, sharptailGrassOpening, type SharptailMeadowSample } from './sharptailMeadow';
 import { sharptailCommunityAt, tintSharptailCommunity, type SharptailCommunitySample } from './sharptailCommunities';
 import { sharptailShackYardAt } from './sharptailEnvironment';
+import { viewCamera } from '../viewCamera';
 
 /**
  * The short sward between the bunches. Mixed-grass prairie is a continuous
@@ -132,7 +133,7 @@ export class SharptailTurfSystem implements Subsystem {
   }
 
   update(ctx: Ctx): void {
-    const cx = ctx.camera.position.x, cz = ctx.camera.position.z;
+    const cx = viewCamera(ctx).position.x, cz = viewCamera(ctx).position.z;
     const reach = Math.ceil(this.ranges.build / CHUNK), ix = Math.floor(cx / CHUNK), iz = Math.floor(cz / CHUNK);
     let built = 0;
     for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {

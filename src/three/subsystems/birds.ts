@@ -36,10 +36,11 @@ import { mulberry32 } from '../../game/math';
 import { getSpecies, SPECIES, TRAINING_SPECIES, type SpeciesConfig } from '../../game/species';
 import { CLOSE_FLUSH_THRESHOLD, closeFlushIntensity } from '../../game/closeFlush';
 import { BELOW_CONTOUR, countsAgainstCap, holdsSky, inTheShot, laneLift, RISE_RANGE_M, lanesClearOfTheGun, lanesOffTheHill, planRise, riseScoreFor, waveLanes, waveMayRise, type RiseGun, type RiseWave, type WaveLane } from '../../game/riseScore';
-import { evadeGoshawk, type QuarryTarget } from '../../game/falconry';
+import { evadeGoshawk, rounding, type QuarryTarget } from '../../game/falconry';
 import { huntingDoctrine } from '../../game/huntDoctrine';
 import { HUNT_SHOT_RANGE } from '../../game/huntSimulation';
 import { ObstacleIndex } from '../../game/obstacleIndex';
+import { viewCamera } from '../viewCamera';
 import { edgeOfCover, glideMark, landingHolds, MARK_RANGE_M, MARK_SAIL_MS, MARK_SIGHT_MS, MarkBook, type HunterMark } from '../../game/marks';
 import { quailPlumAt } from '../../game/quailComposition';
 import { SIGHT_COVER_M, SightingClock, sightingHolds, sightingKind, type SightingCandidate, type SightingKind } from '../../game/sightings';
@@ -462,6 +463,9 @@ export interface BirdsOptions {
    * keeps its own world scale in every mode. */
   size?: BirdSizeMode;
 }
+
+/** The furthest a held bird is carried in one fixed tick (about 45 m/s). */
+const HELD_STEP_M = 1.5;
 
 export class BirdsSystem implements Subsystem {
   readonly id = 'birds';
@@ -1122,9 +1126,9 @@ export class BirdsSystem implements Subsystem {
    * the range the way the bird is, so it reads as far off as the bird does.
    * Fewer are thrown on Lite and with reduced motion, each a little larger. */
   private burstFeathers(slot: Slot, rng: () => number): void {
-    const camera = this.listener?.position;
+    const camera = this.eye()?.position;
     const distance = camera ? Math.hypot(slot.x - camera.x, slot.y - camera.y, slot.z - camera.z) : 25;
-    const enlarge = this.flightScale(slot.species.id, slot) / restingBirdScale(birdFamilyFor(slot.species.id));
+    const enlarge = this.flightScale(slot.species.id, slot, this.eye()?.position) / restingBirdScale(birdFamilyFor(slot.species.id));
     const puff = featherPuffSize(distance, enlarge, this.viewHeight());
     const tones = featherTones(slot.species.id, slot.sex);
     const active = this.reducedMotion ? Math.min(8, FEATHER_PUFF) : this.lite ? Math.min(12, FEATHER_PUFF) : FEATHER_PUFF;
@@ -1308,7 +1312,10 @@ export class BirdsSystem implements Subsystem {
         s.vxW *= boost; s.vzW *= boost;
       }
       const hawk = this.hunt.falconry;
-      if (!departing && hawk?.targetId === s.simId && (hawk.phase === 'launching' || hawk.phase === 'chasing')) evadeGoshawk(s, s.simId, hawk.position);
+      if (!departing && hawk?.targetId === s.simId && (hawk.phase === 'launching' || hawk.phase === 'chasing')) {
+        evadeGoshawk(s, s.simId, hawk.position);
+        if (s.y - this.terrain.heightAt(s.x, s.z) < 8) rounding(s, this.flightSolids);
+      }
       this.updateBank(s, dt);
       s.x += s.vxW * dt;
       s.z += s.vzW * dt;
@@ -1907,7 +1914,7 @@ export class BirdsSystem implements Subsystem {
 
   /** The ground as it is drawn under a point (the terrain's own triangles at
    * the camera's level of detail), else the heightfield. */
-  private drawnGround(x: number, z: number): number {
+  drawnGround(x: number, z: number): number {
     return this.terrain.surfaceHeightAt?.(x, z) ?? this.terrain.heightAt(x, z);
   }
 
@@ -1971,9 +1978,35 @@ export class BirdsSystem implements Subsystem {
   holdQuarry(id: number, x: number, y: number, z: number): void {
     const slot = this.slots.find(s => s.simId === id && s.status !== 'idle' && s.status !== 'done' && s.status !== 'departing');
     if (!slot) return;
+    // Drawn between fixed ticks like any moving bird, so it falls smoothly.
+    // A step longer than a bird covers in one tick is a placement: no history.
+    const moved = Math.hypot(x - slot.x, y - slot.y, z - slot.z) < HELD_STEP_M;
+    if (moved) this.rememberFlightPosition(slot);
     slot.status = 'grounded'; slot.x=x; slot.y=y; slot.z=z; slot.hawkHeld = true;
-    this.rememberFlightPosition(slot);
+    if (!moved) this.rememberFlightPosition(slot);
     slot.launchSound?.stop(); slot.launchSound=undefined;
+  }
+
+  /** The hawk's feet going in: the puff of feathers a shot bird throws. */
+  hawkStrike(id: number): void {
+    const slot = this.slots.find(s => s.simId === id && s.status !== 'idle' && s.status !== 'done');
+    if (!slot) return;
+    const rng = mulberry32((Math.imul(id + 1, 0x9e3779b1) ^ Math.imul(this.riseSeq + 3, 0x85ebca6b)) >>> 0);
+    this.loose?.emit(slot, { x: slot.vxW, y: slot.vyW, z: slot.vzW }, featherCount('fold', 0),
+      featherTones(slot.species.id, slot.sex), rng, this.looseFeatherMinM(slot));
+    this.burstFeathers(slot, rng);
+  }
+
+  /** The bound pair striking the ground: the thump, and the cover it goes into. */
+  hawkLanding(id: number): void {
+    const slot = this.slots.find(s => s.simId === id && s.hawkHeld);
+    if (slot) this.strike(slot, this.fallSurface(slot.x, slot.z));
+  }
+
+  /** Where the drawn frame has a bird between two fixed ticks, or null. */
+  presentedAt(id: number, out: THREE.Vector3): THREE.Vector3 | null {
+    const slot = this.slots.find(s => s.simId === id && (s.status === 'flying' || s.status === 'departing' || s.status === 'grounded'));
+    return slot ? this.sampleFlightPosition(slot, this.renderedPhase, out) : null;
   }
 
   /** No argument returns authoritative positions for existing simulation
@@ -2567,6 +2600,8 @@ export class BirdsSystem implements Subsystem {
     return index;
   }
 
+  private readonly flightSolids = (x: number, z: number, reach: number) => this.landingObstacles().nearby(x, z, reach);
+
   /** The wings as the shot found them: the fold eases in from here. */
   private beginCollapse(slot: Slot): void {
     if (!slot.wingL || !slot.wingR) return;
@@ -2600,7 +2635,7 @@ export class BirdsSystem implements Subsystem {
    * it fell.
    */
   private strike(slot: Slot, surface: ImpactSurface): void {
-    const enlarge = this.flightScale(slot.species.id, slot) / restingBirdScale(birdFamilyFor(slot.species.id));
+    const enlarge = this.flightScale(slot.species.id, slot, this.eye()?.position) / restingBirdScale(birdFamilyFor(slot.species.id));
     const seed = (Math.imul(slot.simId + 1, 0x9e3779b1) ^ Math.imul(this.riseSeq + 7, 0x85ebca6b)) >>> 0;
     this.eruption?.impact({ x: slot.x, z: slot.z }, surface, enlarge, seed);
     if (surface !== 'water') {
@@ -2608,7 +2643,8 @@ export class BirdsSystem implements Subsystem {
         x: slot.x, z: slot.z, radius: surface === 'reeds' ? 1.6 : .8, intensity: surface === 'reeds' ? .8 : .4 } }));
     }
     const offset = new THREE.Vector3(slot.x, slot.y, slot.z);
-    if (this.listener) offset.sub(this.listener.position).applyQuaternion(this.listener.quaternion.clone().invert());
+    const eye = this.eye();
+    if (eye) offset.sub(eye.position).applyQuaternion(eye.quaternion.clone().invert());
     else offset.sub(new THREE.Vector3(this.hunterX, 0, this.hunterZ));
     if (this.frozen) {
       // Capture: no sound, but the review reads when the thump would arrive.
@@ -2621,13 +2657,18 @@ export class BirdsSystem implements Subsystem {
 
   /** Which shoulder a struck bird rolls over, from its line across the eye. */
   private fallRollSide(slot: Slot): number {
-    const eye = this.listener?.position;
+    const eye = this.eye()?.position;
     return eye ? fallTumbleSide(slot, eye) : 1;
+  }
+
+  /** Where the frame is seen and heard from: the hunter, or the hawk's view. */
+  private eye(): THREE.PerspectiveCamera | undefined {
+    return this.obstacleCtx?.view ?? this.listener as THREE.PerspectiveCamera | undefined;
   }
 
   /** World size that keeps a loose feather at least ~5.5 px across at this range. */
   private looseFeatherMinM(slot: { x: number; y: number; z: number }): number {
-    const eye = this.listener?.position;
+    const eye = this.eye()?.position;
     if (!eye) return 0;
     const range = Math.hypot(slot.x - eye.x, slot.y - eye.y, slot.z - eye.z);
     return 5.5 * range / Math.max(1, this.viewHeight() / 2);
@@ -2688,22 +2729,22 @@ export class BirdsSystem implements Subsystem {
     this.launchCover?.render();
     this.eruption?.render();
     this.renderedPhase = this.flightPresentationPhase(ctx.fixedAlpha);
-    for (const s of this.sightSlots) if (s.root.visible) this.poseSighting(s, ctx.camera?.position ?? this.listener?.position);
+    for (const s of this.sightSlots) if (s.root.visible) this.poseSighting(s, viewCamera(ctx)?.position ?? this.listener?.position);
     const simBirds = this.hunt.huntState().birds;
     for (let i = 0; i < POOL; i++) {
       const s = this.slots[i];
       if (s.launchSound) {
         if (!s.launchSound.active) s.launchSound = undefined;
         else if (!this.frozen) {
-          this.sampleFlightPosition(s, this.renderedPhase, this.soundOffset).sub(ctx.camera.position);
+          this.sampleFlightPosition(s, this.renderedPhase, this.soundOffset).sub(viewCamera(ctx).position);
           const distance = this.soundOffset.length();
-          this.soundInverse.copy(ctx.camera.quaternion).invert();
+          this.soundInverse.copy(viewCamera(ctx).quaternion).invert();
           this.soundOffset.applyQuaternion(this.soundInverse);
           s.launchSound.updateSpatial(distance, this.soundOffset);
           // The broken stems stay behind as the wings pull away. Update
           // their bearing for head turns and walking without moving the source.
           if (s.launchOriginX !== undefined) {
-            this.coverSoundOffset.set(s.launchOriginX, s.launchOriginY!, s.launchOriginZ!).sub(ctx.camera.position);
+            this.coverSoundOffset.set(s.launchOriginX, s.launchOriginY!, s.launchOriginZ!).sub(viewCamera(ctx).position);
             const coverDistance = this.coverSoundOffset.length();
             this.coverSoundOffset.applyQuaternion(this.soundInverse);
             s.launchSound.updateCoverSpatial?.(coverDistance, this.coverSoundOffset);
@@ -2778,7 +2819,7 @@ export class BirdsSystem implements Subsystem {
       const holding = s.status === 'falling' && !!s.reaction && !s.reaction.collapsed
         && (s.reaction.kind === 'tower' || s.reaction.kind === 'sail');
       let scale = s.status === 'grounded' ? restingBirdScale(birdFamilyFor(s.species.id))
-        : this.flightScale(s.species.id, s.root.position, ctx.camera?.position ?? this.listener?.position);
+        : this.flightScale(s.species.id, s.root.position, viewCamera(ctx)?.position ?? this.listener?.position);
       if (s.status === 'falling') {
         const height = s.y - this.terrain.heightAt(s.x, s.z);
         // Resolve the airborne readability enlargement before touchdown,

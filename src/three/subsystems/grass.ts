@@ -20,6 +20,7 @@ import { VegetationWind, VEGETATION_GUST_GLSL } from './vegetationWind';
 import { GroundWeather, groundCloudShade } from './groundWeather';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
 import { lightThroughLeaves } from '../foliageLight';
+import { viewCamera } from '../viewCamera';
 
 /*
  * GRASS subsystem: the field itself — the single system a walking-through-
@@ -1087,8 +1088,8 @@ export class GrassSystem implements Subsystem {
     ctx.events.addEventListener('tod', ((e: CustomEvent) => this.weather.setTod(ctx, e.detail, this.writeWeather)) as EventListener);
 
     this.rebuild(ctx);
-    this.prairieNativePlants?.update(ctx.camera.position, true);
-    this.prairieCommonPlants?.update(ctx.camera.position, true);
+    this.prairieNativePlants?.update(viewCamera(ctx).position, true);
+    this.prairieCommonPlants?.update(viewCamera(ctx).position, true);
   }
 
   /**
@@ -1161,16 +1162,16 @@ export class GrassSystem implements Subsystem {
       // Skip GPU submissions when the entire stand is beyond the fade range.
       for (const mesh of this.patchMeshes) {
         const sphere = mesh.boundingSphere!;
-        mesh.visible = Math.hypot(ctx.camera.position.x - sphere.center.x, ctx.camera.position.z - sphere.center.z)
+        mesh.visible = Math.hypot(viewCamera(ctx).position.x - sphere.center.x, viewCamera(ctx).position.z - sphere.center.z)
           < this.cfg.coverFadeFar + sphere.radius;
       }
     }
-    const cx = Math.floor(ctx.camera.position.x / TILE);
-    const cz = Math.floor(ctx.camera.position.z / TILE);
+    const cx = Math.floor(viewCamera(ctx).position.x / TILE);
+    const cz = Math.floor(viewCamera(ctx).position.z / TILE);
     const rebuilt = cx !== this.lastCellX || cz !== this.lastCellZ;
     if (rebuilt) this.rebuild(ctx);
-    this.prairieNativePlants?.update(ctx.camera.position, rebuilt);
-    this.prairieCommonPlants?.update(ctx.camera.position, rebuilt);
+    this.prairieNativePlants?.update(viewCamera(ctx).position, rebuilt);
+    this.prairieCommonPlants?.update(viewCamera(ctx).position, rebuilt);
   }
 
   dispose(ctx: Ctx): void {
@@ -1727,8 +1728,8 @@ export class GrassSystem implements Subsystem {
 
   /** Re-point the roaming tile grid at the camera's current cell. */
   private rebuild(ctx: Ctx): void {
-    const ccx = Math.floor(ctx.camera.position.x / TILE);
-    const ccz = Math.floor(ctx.camera.position.z / TILE);
+    const ccx = Math.floor(viewCamera(ctx).position.x / TILE);
+    const ccz = Math.floor(viewCamera(ctx).position.z / TILE);
     this.lastCellX = ccx;
     this.lastCellZ = ccz;
 
@@ -1770,8 +1771,8 @@ export class GrassSystem implements Subsystem {
     // pass re-renders every caster at full geometry (the whole-field
     // version blew the 1.5M-tri budget). Ground-hugging forbs never cast.
     if (this.cfg.castShadow) {
-      const cx = ctx.camera.position.x;
-      const cz = ctx.camera.position.z;
+      const cx = viewCamera(ctx).position.x;
+      const cz = viewCamera(ctx).position.z;
       for (const tile of this.active.values()) {
         const dx = (tile.tx + 0.5) * TILE - cx;
         const dz = (tile.tz + 0.5) * TILE - cz;

@@ -9,6 +9,7 @@ import type { Ctx, Subsystem } from '../engine';
 import type { Hunt3DSystem } from './hunt3d';
 
 import { pheasantCoverAt, pheasantCoverFringeAt, pheasantFields, samplePheasantHarvest, pheasantPlantClear, pheasantPonds } from './pheasantLandscape';
+import { viewCamera } from '../viewCamera';
 
 function cellSeed(x: number, z: number, seed: number): number {
   let h = seed ^ Math.imul(x, 374761393) ^ Math.imul(z, 668265263);
@@ -623,10 +624,18 @@ export class PheasantCoverSystem implements Subsystem {
       const strength = live.windStrength === 'calm' ? .35 : live.windStrength === 'strong' ? 1.7 : 1;
       this.windStrength.value += (strength - this.windStrength.value) * k;
     } catch { /* no live hunt on a bare review fixture: keep launch wind */ }
-    this.hunterPosition.value.set(ctx.camera.position.x, ctx.camera.position.z);
+    this.hunterPosition.value.set(viewCamera(ctx).position.x, viewCamera(ctx).position.z);
     for (let slot = 0; slot < this.dogBodies.value.length; slot++) {
       const body = this.dogBodies.value[slot];
-      if (slot >= this.hunt.dogCount()) { body.set(0, 0, 0, 0); continue; }
+      if (slot >= this.hunt.dogCount()) {
+        // A hawk on its quarry lays the stems flat round the pair.
+        const hawk = this.hunt.falconry;
+        if (slot === 1 && hawk?.grounded) {
+          body.set(hawk.position.x, hawk.position.z, Math.cos(hawk.heading), Math.sin(hawk.heading));
+          this.dogReach.value[slot] += (1.7 - this.dogReach.value[slot]) * (1 - Math.exp(-dt * 7));
+        } else { body.set(0, 0, 0, 0); this.dogReach.value[slot] = .3; }
+        continue;
+      }
       this.hunt.dogRenderWorld(ctx.fixedAlpha, this.world, slot);
       const heading = this.hunt.dogRenderHeading(ctx.fixedAlpha, slot);
       body.set(this.world.x, this.world.z, Math.cos(heading), Math.sin(heading));
@@ -641,8 +650,8 @@ export class PheasantCoverSystem implements Subsystem {
       // Distance to the actual parcel footprint avoids keeping an entire
       // diagonal sphere in the most expensive detail tier.
       const distance = Math.hypot(
-        Math.max(batch.bounds.min.x - ctx.camera.position.x, 0, ctx.camera.position.x - batch.bounds.max.x),
-        Math.max(batch.bounds.min.z - ctx.camera.position.z, 0, ctx.camera.position.z - batch.bounds.max.z),
+        Math.max(batch.bounds.min.x - viewCamera(ctx).position.x, 0, viewCamera(ctx).position.x - batch.bounds.max.x),
+        Math.max(batch.bounds.min.z - viewCamera(ctx).position.z, 0, viewCamera(ctx).position.z - batch.bounds.max.z),
       );
       batch.mesh.visible = distance < batch.range;
       if (batch.near && batch.middle && batch.far) {

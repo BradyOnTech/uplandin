@@ -8,11 +8,15 @@ import { installAtmosphere } from './atmosphere';
 import { installGroundLight } from './groundLight';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
+import { viewCamera } from './viewCamera';
 
 export type Quality = 'high' | 'lite';
 export interface Ctx {
   scene: THREE.Scene;
+  /** The hunter's eyes. Movement, range and bearings read this one. */
   camera: THREE.PerspectiveCamera;
+  /** A detached view to draw the frame from (viewCamera.ts), or none. */
+  view?: THREE.PerspectiveCamera | null;
   renderer: THREE.WebGLRenderer;
   rng: () => number;
   events: EventTarget;
@@ -206,7 +210,11 @@ export class Engine {
     this.renderFrame();
   }
   private renderFrame(): void {
-    const { renderer, scene, camera } = this.ctx;
+    const { renderer, scene } = this.ctx, camera = viewCamera(this.ctx);
+    // A detached view takes the window's shape; resize only sets the hunter's.
+    if (camera !== this.ctx.camera && camera.aspect !== this.ctx.camera.aspect) {
+      camera.aspect = this.ctx.camera.aspect; camera.updateProjectionMatrix();
+    }
     const autoReset = renderer.info.autoReset;
     renderer.info.autoReset = false;
     renderer.info.reset();

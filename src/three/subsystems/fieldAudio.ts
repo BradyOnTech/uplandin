@@ -17,6 +17,7 @@ import { mulberry32 } from '../../game/math';
 import type { Ctx, Subsystem } from '../engine';
 import { DogCollarCadence, dogBellInterval, dogCollarGain, dogCollarMode, dogHandoffGain, type DogCollarCue } from '../dogCollarAudio';
 import type { TerrainSystem } from './terrain';
+import { viewCamera } from '../viewCamera';
 interface Collar {
   x: number; z: number; quietFor: number; positioned: boolean;
   cadence: DogCollarCadence; kind: DogCollarCue | null; sound?: DogCollarSound;
@@ -110,10 +111,10 @@ export class FieldAudioSystem implements Subsystem {
   /** A fired hull touching down: a clink on the rimrock, a tick in the grass. */
   private hullLanded(ctx: Ctx, landing: { x: number; y: number; z: number; speed: number }): void {
     if (this.capture || this.hidden || ctx.paused) return;
-    const dx = landing.x - ctx.camera.position.x, dz = landing.z - ctx.camera.position.z;
-    const flat = Math.hypot(dx, dz), distance = Math.hypot(flat, landing.y - ctx.camera.position.y);
+    const dx = landing.x - viewCamera(ctx).position.x, dz = landing.z - viewCamera(ctx).position.z;
+    const flat = Math.hypot(dx, dz), distance = Math.hypot(flat, landing.y - viewCamera(ctx).position.y);
     if (!(distance < 25)) return;
-    ctx.camera.getWorldDirection(this.forward);
+    viewCamera(ctx).getWorldDirection(this.forward);
     const horizontal = Math.hypot(this.forward.x, this.forward.z);
     const pan = flat > .05 && horizontal > .01 ? (-this.forward.z * dx + this.forward.x * dz) / (flat * horizontal) : 0;
     playHullDrop(hullSurface(this.areaId), Math.min(1, landing.speed / 4.5) / (1 + distance / 3), pan * .8);
@@ -141,7 +142,7 @@ export class FieldAudioSystem implements Subsystem {
       const bird = hunt.huntState().birds.find(candidate => candidate.id === before);
       if (!bird || bird.state !== 'retrieved') continue;
       const position = hunt.dogWorld(this.dogPosition, slot);
-      this.collarOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .55, position.z).sub(ctx.camera.position);
+      this.collarOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .55, position.z).sub(viewCamera(ctx).position);
       const distance = this.collarOffset.length();
       this.collarOffset.applyQuaternion(this.listenerInverse);
       const sound = playHandoff(dogHandoffGain(distance), { x: this.collarOffset.x, y: this.collarOffset.y, z: this.collarOffset.z }, slot);
@@ -171,8 +172,8 @@ export class FieldAudioSystem implements Subsystem {
     const target = this.pointTension(ctx, hunt);
     this.tension += (target - this.tension) * Math.min(1, dt * (target > this.tension ? 1.5 : 4));
     this.applyTension();
-    ctx.camera.getWorldDirection(this.forward);
-    ctx.camera.getWorldQuaternion(this.listenerInverse).invert();
+    viewCamera(ctx).getWorldDirection(this.forward);
+    viewCamera(ctx).getWorldQuaternion(this.listenerInverse).invert();
     if (this.handoffs.size > 0) for (const sound of this.handoffs) if (!sound.active) this.handoffs.delete(sound);
     this.updateHandoff(ctx, hunt);
     for (let slot = 0; slot < hunt.dogCount(); slot++) {
@@ -190,7 +191,7 @@ export class FieldAudioSystem implements Subsystem {
       previous.distance += moved;
       if (previous.distance < stride) continue;
       previous.distance %= stride;
-      const dx = position.x-ctx.camera.position.x, dz = position.z-ctx.camera.position.z;
+      const dx = position.x-viewCamera(ctx).position.x, dz = position.z-viewCamera(ctx).position.z;
       const distance = Math.hypot(dx, dz);
       if (distance >= 18) continue;
       const cover = (hunt.coverPatches?.() ?? []).some(p => Math.abs(position.x-p.cx)<p.hx && Math.abs(position.z-p.cz)<p.hz);
@@ -251,7 +252,7 @@ export class FieldAudioSystem implements Subsystem {
   }
   /** The quarry, heard only from real birds: a scattered covey gathering, an unfound covey calling. */
   private quarryCall(ctx: Ctx, hunt: Hunt3DSystem): void {
-    const singles: HeardBird[] = [], coveys = new Map<number, HeardBird>(), camera = ctx.camera.position;
+    const singles: HeardBird[] = [], coveys = new Map<number, HeardBird>(), camera = viewCamera(ctx).position;
     for (const bird of hunt.huntState().birds) {
       if (bird.state !== 'hidden' || !QUARRY_VOICES[bird.speciesId]) continue;
       hunt.simToWorld(bird.pos.x, bird.pos.y, this.birdPosition);
@@ -271,7 +272,7 @@ export class FieldAudioSystem implements Subsystem {
   private updateBreath(ctx: Ctx, hunt: Hunt3DSystem, slot: number, position: { x: number; z: number }, dt: number): void {
     let breath = this.breathing.get(slot);
     if (!breath) { breath = new DogBreathing(); this.breathing.set(slot, breath); }
-    this.breathOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .5, position.z).sub(ctx.camera.position);
+    this.breathOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .5, position.z).sub(viewCamera(ctx).position);
     const dog = hunt.dog(slot);
     const heard = breath.advance(dt, dog, this.breathOffset.length());
     if (!heard) return;
@@ -308,7 +309,7 @@ export class FieldAudioSystem implements Subsystem {
     // short locate tone may finish, but an old movement bell stops on point.
     if ((kind !== collar.kind && collar.soundKind !== 'beeper') || moved >= 8) { collar.sound?.stop(); collar.sound = undefined; }
     collar.kind = kind;
-    this.collarOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .65, position.z).sub(ctx.camera.position);
+    this.collarOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .65, position.z).sub(viewCamera(ctx).position);
     const distance = this.collarOffset.length();
     this.collarOffset.applyQuaternion(this.listenerInverse);
     if (collar.soundKind && collar.sound?.active) collar.sound.updateSpatial(dogCollarGain(collar.soundKind, distance), this.collarOffset);

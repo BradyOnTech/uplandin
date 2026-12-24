@@ -11,11 +11,18 @@ export interface GoshawkAim { x: number; y: number; z: number }
 export type GoshawkGuidance = (subject: {position: FlightPoint; heading: number}, quarry: QuarryTarget) => GoshawkAim;
 export type GoshawkPhase = 'fist' | 'launching' | 'chasing' | 'settling' | 'on-quarry' | 'picking-up' | 'returning';
 export type FalconryEvent = { type: 'bound' | 'recovered'; birdId: number; position: FlightPoint }
+  | { type: 'landed'; birdId: number; position: FlightPoint }
   | { type: 'missed' | 'recalled' | 'returned' };
+/** Moves a point off ground the handler could not walk to. */
+export type HawkGround = (at: { x: number; z: number }) => { x: number; z: number };
 export const GOSHAWK = {
   slipRange: 55, catchRadius: .65, recoveryRange: 1.35, pickupSeconds: 1.15,
   launchSeconds: .42, maxPursuitSeconds: 12, speed: 23, acceleration: 13,
   turnRate: 2.5, returnSpeed: 15,
+  /** Bound together they carry on, dropping, and drag to a stop on the ground. */
+  boundCarry: .62, boundGravity: 8.5, boundFall: 7, airDrag: 1.7, groundDrag: 5.5,
+  /** How fast a pair down past a fence or on a rock is worked back to open ground. */
+  openGroundSpeed: 5,
 } as const;
 const distance = (a: FlightPoint, b: FlightPoint) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const wrap = (a: number) => Math.atan2(Math.sin(a),Math.cos(a));
@@ -34,6 +41,39 @@ export function selectSlipTarget(origin: FlightPoint, forward: FlightPoint, targ
     if (cost<score) {score=cost;best=q;}
   }
   return best;
+}
+
+/** Trunks, posts and walls near a point, x and z as x and y. */
+export type FlightSolids = (x: number, z: number, reach: number) => readonly { x: number; y: number; radius: number }[];
+/** How far ahead a bird on the wing reads a trunk or a wall, and the room it leaves. */
+const LOOK_AHEAD = 17, WING_ROOM = 1.1;
+
+/** The nearest heading to `heading` that passes every trunk and wall ahead.
+ * Neighbouring circles merge into one obstacle, so a barn is rounded and never
+ * threaded. The turn comes on gradually as the obstacle nears. */
+export function clearHeading(at: { x: number; z: number }, heading: number, solids: FlightSolids): number {
+  const blocked: { lo: number; hi: number; near: number }[] = [];
+  for (const solid of solids(at.x,at.z,LOOK_AHEAD)) {
+    const dx=solid.x-at.x,dz=solid.y-at.z,d=Math.hypot(dx,dz),room=solid.radius+WING_ROOM;
+    if (d-solid.radius>LOOK_AHEAD) continue;
+    const bearing=wrap(Math.atan2(dz,dx)-heading);
+    if (Math.abs(bearing)>1.9) continue;
+    const half=d>room ? Math.asin(room/d) : Math.PI/2;
+    blocked.push({lo:bearing-half,hi:bearing+half,near:d-solid.radius});
+  }
+  let lo=0,hi=0,near=Infinity;
+  for (let grew=true; grew;) {
+    grew=false;
+    for (const b of blocked) {
+      if (b.lo>=hi || b.hi<=lo) continue;
+      if (b.lo<lo) {lo=b.lo;grew=true;}
+      if (b.hi>hi) {hi=b.hi;grew=true;}
+      near=Math.min(near,b.near);
+    }
+  }
+  if (lo===0 && hi===0) return heading;
+  const turn=-lo<hi ? lo : hi,t=clamp((LOOK_AHEAD-near)/(LOOK_AHEAD*.45),0,1);
+  return heading+clamp(turn,-1.5,1.5)*t*t*(3-2*t);
 }
 
 /** Closest relative separation during a tick; fast passes cannot tunnel. */
@@ -60,6 +100,7 @@ export class GoshawkFlight {
   private phaseSeconds = 0;
   private speed = 0;
   private previousQuarry: FlightPoint | null = null;
+  private groundSeconds = 0;
 
   get holdsDog(): boolean { return this.phase !== 'fist'; }
   get canEnd(): boolean { return this.phase === 'fist'; }
@@ -96,10 +137,13 @@ export class GoshawkFlight {
     return {x:this.position.x-Math.sin(this.heading)*2.4,y:this.position.y,z:this.position.z+Math.cos(this.heading)*2.4};
   }
 
-  /** Read-only subject for a future detached flight camera. It owns no hunter input. */
+  /** Read-only subject for the detached flight view. It owns no hunter input. */
   flightSubject() { return {phase:this.phase,position:{...this.position},velocity:{...this.velocity},heading:this.heading,targetId:this.targetId}; }
 
-  step(dt: number, fist: FlightPoint, targets: readonly QuarryTarget[], ground: (x:number,z:number)=>number): FalconryEvent[] {
+  /** True once a bound pair has hit the ground and is dragging to a stop. */
+  get grounded(): boolean { return this.phase==='on-quarry' || (this.phase==='settling' && this.groundSeconds>0); }
+
+  step(dt: number, fist: FlightPoint, targets: readonly QuarryTarget[], ground: (x:number,z:number)=>number, open?: HawkGround, solids?: FlightSolids): FalconryEvent[] {
     if (!(dt>0)) return [];
     this.readyIn=Math.max(0,this.readyIn-dt);
     this.phaseSeconds+=dt;
@@ -112,12 +156,7 @@ export class GoshawkFlight {
       this.position={...fist};this.velocity={x:0,y:0,z:0};
       return [event];
     }
-    if (this.phase==='settling') {
-      const floor=ground(this.position.x,this.position.z)+.22;
-      this.position.y=Math.max(floor,this.position.y-3*dt);
-      if (this.position.y<=floor+.01) {this.phase='on-quarry';this.velocity={x:0,y:0,z:0};}
-      return [];
-    }
+    if (this.phase==='settling') return this.settle(dt,ground,open);
     const returning=this.phase==='returning';
     const quarry=returning ? undefined : targets.find(q=>q.id===this.targetId);
     this.elapsed+=dt;
@@ -144,7 +183,9 @@ export class GoshawkFlight {
     const lead=quarry ? clamp(distance(before,quarry)/55,.06,.38) : 0;
     const aim=quarry && this.guidance ? this.guidance({position:{...before},heading:this.heading},{...quarry}) : {x:destination.x+(quarry?.vx ?? 0)*lead,y:destination.y+(quarry?.vy ?? 0)*lead,z:destination.z+(quarry?.vz ?? 0)*lead};
     const tx=aim.x,tz=aim.z;
-    const desired=Math.atan2(tz-before.z,tx-before.x);
+    let desired=Math.atan2(tz-before.z,tx-before.x);
+    // Above the roofs and crowns there is nothing to go round.
+    if (solids && before.y-ground(before.x,before.z)<8 && distance(before,destination)>1.5) desired=clearHeading(before,desired,solids);
     const turn=clamp(wrap(desired-this.heading),-GOSHAWK.turnRate*dt,GOSHAWK.turnRate*dt);
     this.heading+=turn;
     const turnCost=1-.23*Math.min(1,Math.abs(turn)/Math.max(.001,GOSHAWK.turnRate*dt));
@@ -163,13 +204,38 @@ export class GoshawkFlight {
       const a={x:before.x-prev.x,y:before.y-prev.y,z:before.z-prev.z};
       const b={x:nx-quarry.x,y:this.position.y-quarry.y,z:nz-quarry.z};
       if (sweptSeparation(a,b)<=GOSHAWK.catchRadius) {
+        // The hawk hits faster than the bird is flying; the pair carries on
+        // with what is left of both, and falls.
+        const carry=GOSHAWK.boundCarry;
+        this.velocity={x:(this.velocity.x*.5+quarry.vx*.5)*carry,y:Math.min(.6,(this.velocity.y+quarry.vy)*.25),z:(this.velocity.z*.5+quarry.vz*.5)*carry};
         this.position={x:quarry.x,y:quarry.y,z:quarry.z};this.phase='settling';this.catches++;
-        this.velocity={x:0,y:-3,z:0};
+        this.phaseSeconds=0;this.groundSeconds=0;
         return [{type:'bound',birdId:quarry.id,position:{...this.position}}];
       }
       this.previousQuarry={...quarry};
     }
     return [];
+  }
+
+  /** Locked together, hawk and quarry fall, strike the ground and drag to a stop. */
+  private settle(dt: number, ground: (x:number,z:number)=>number, open?: HawkGround): FalconryEvent[] {
+    const v=this.velocity, drag=Math.exp(-dt*(this.groundSeconds>0 ? GOSHAWK.groundDrag : GOSHAWK.airDrag));
+    v.x*=drag;v.z*=drag;
+    let x=this.position.x+v.x*dt,z=this.position.z+v.z*dt;
+    // Never on ground the handler cannot reach: past the fence, or on the rock.
+    const clear=open?.({x,z}) ?? {x,z},off=Math.hypot(clear.x-x,clear.z-z);
+    if (off>.01) {
+      const pull=Math.min(1,GOSHAWK.openGroundSpeed*dt/off);
+      x+=(clear.x-x)*pull;z+=(clear.z-z)*pull;v.x*=.8;v.z*=.8;
+    }
+    const floor=ground(x,z)+.22;
+    v.y=Math.max(-GOSHAWK.boundFall,v.y-GOSHAWK.boundGravity*dt);
+    let y=this.position.y+v.y*dt;
+    if (this.groundSeconds>0 || y<=floor) {y=floor;v.y=0;this.groundSeconds+=dt;}
+    this.position={x,y,z};
+    if (this.groundSeconds<=0 || off>.1 || Math.hypot(v.x,v.z)>.35) return [];
+    this.phase='on-quarry';this.phaseSeconds=0;this.velocity={x:0,y:0,z:0};
+    return [{type:'landed',birdId:this.targetId!,position:{...this.position}}];
   }
 }
 
@@ -184,4 +250,13 @@ export function evadeGoshawk(body: FlightPoint & {vxW:number;vzW:number;airMs:nu
   const vx=body.vxW,vz=body.vzW;
   body.vxW=vx*Math.cos(angle)-vz*Math.sin(angle);
   body.vzW=vx*Math.sin(angle)+vz*Math.cos(angle);
+}
+
+/** A bird pressed low by a hawk goes round a barn or a tree, not through it. */
+export function rounding(body: { x: number; z: number; vxW: number; vzW: number }, solids: FlightSolids): void {
+  const speed=Math.hypot(body.vxW,body.vzW);
+  if (speed<1) return;
+  const heading=Math.atan2(body.vzW,body.vxW),clear=clearHeading(body,heading,solids);
+  if (clear===heading) return;
+  body.vxW=Math.cos(clear)*speed;body.vzW=Math.sin(clear)*speed;
 }

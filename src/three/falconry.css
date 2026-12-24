@@ -4,47 +4,50 @@
 .falconry-hunt #touch-controls [data-action="lower"],
 .falconry-hunt #touch-controls [data-action="fire"] { display:none; }
 .falconry-hunt .shotgun-sensitivity { display:none; }
+/* The status and the two or three things that can be done now, on one low
+ * strip: the flight is the picture, and nothing sits across it. */
 #falconry-controls {
-  position:fixed;z-index:12;bottom:22px;left:50%;transform:translateX(-50%);
-  width:min(490px,calc(100vw - 32px));box-sizing:border-box;padding:13px 16px 12px;
-  background:rgba(30,37,31,.91);color:#f2eedb;border-radius:12px;
-  box-shadow:0 2px 5px #0002,0 12px 30px #0003;backdrop-filter:blur(8px);
-  font:13px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  position:fixed;z-index:12;bottom:22px;left:calc(50% + 48px);transform:translateX(-50%);
+  display:flex;align-items:center;gap:12px;box-sizing:border-box;width:max-content;max-width:min(680px,calc(100vw - 420px));
+  padding:6px 7px 6px 14px;background:rgba(24,31,26,.72);color:#f2eedb;border-radius:9px;
+  font:13px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;
 }
-.falconry-label {font-size:10px;letter-spacing:.17em;color:#c6cba7;margin-bottom:5px;}
-#falconry-status {min-height:38px;text-wrap:pretty;}
-.falconry-actions {display:flex;gap:6px;margin-top:8px;}
-.falconry-actions button {flex:1;min-height:40px;padding:6px 8px;border:1px solid #d3d9ba30;border-radius:7px;background:#515e46;color:#fff9e8;font:inherit;cursor:pointer;transition:transform .14s ease,background-color .14s ease,opacity .14s ease;}
+#falconry-status {text-wrap:pretty;}
+.falconry-actions {display:flex;flex:none;gap:5px;}
+.falconry-actions button {min-height:32px;padding:4px 10px;border:1px solid #d3d9ba2b;border-radius:6px;background:#515e46;color:#fff9e8;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:transform .14s ease,background-color .14s ease;}
+.falconry-actions button[hidden] {display:none;}
 .falconry-actions button:active {transform:scale(.96);}
-.falconry-actions button:disabled {opacity:.42;cursor:default;}
-.falconry-actions button[aria-pressed="true"] {background:#7b854e;}
 .falconry-actions button:focus-visible {outline:2px solid #e3daaa;outline-offset:3px;}
-.falconry-actions button kbd { margin-left:4px; font-size:10px; }
+.falconry-actions button kbd { margin-left:5px; font-size:10px; }
 body:has(#field-overlay:not([hidden])) #falconry-controls,
 .field-paused #falconry-controls,.field-map-open #falconry-controls,
 body:has(#hunt-summary:not([hidden])) #falconry-controls {display:none;}
+/* No room beside the field panel at the lower left: sit above it. */
+@media(max-width:1200px) { #falconry-controls {left:50%;max-width:calc(100vw - 32px);bottom:104px;} }
 @media(max-height:550px) {
   .falconry-hunt #controls {display:none;}
-  #falconry-controls {width:min(425px,calc(100vw - 240px));bottom:10px;padding:8px 10px;}
-  #falconry-status {font-size:11px;min-height:30px;}
-  .falconry-actions {margin-top:5px;}
-  .falconry-actions button {font-size:11px;}
+  #falconry-controls {bottom:10px;max-width:calc(100vw - 260px);font-size:12px;}
 }
 
-@media(max-height:550px) and (min-width:600px) {
-  #falconry-controls {left:auto;right:110px;transform:none;width:min(360px,calc(100vw - 360px));}
-}
+/* Out with the hawk: the hunter's compass, dog bearings and key list describe
+ * a view the player is not in. */
+#falconry-cut {position:fixed;inset:0;z-index:1;background:#0d120f;pointer-events:none;}
+.falconry-flight-view #hunt-hud,.falconry-flight-view #controls,.falconry-flight-view #reticle,
+.falconry-flight-view #dog-callout {visibility:hidden;}
 
-body.touch-controls-active #falconry-controls { left:auto;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));transform:none;width:min(330px,46vw);padding:10px 12px; }
-body.touch-controls-active .falconry-actions { display:grid;grid-template-columns:repeat(3,minmax(0,1fr)); }
-body.touch-controls-active .falconry-actions button { min-height:46px;padding:7px 5px;touch-action:none;user-select:none;-webkit-touch-callout:none; }
+body.touch-controls-active #falconry-controls { left:auto;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));transform:none;flex-direction:column;align-items:flex-end;gap:7px;max-width:min(330px,46vw);padding:0;background:none; }
+body.touch-controls-active .falconry-actions { gap:7px;flex-wrap:wrap;justify-content:flex-end; }
+body.touch-controls-active .falconry-actions button { min-height:46px;min-width:76px;padding:7px 12px;background:rgba(68,80,59,.9);touch-action:none;user-select:none;-webkit-touch-callout:none; }
 body.touch-controls-active .falconry-actions button kbd { display:none; }
-body.touch-controls-active #falconry-status { font-size:11px;min-height:0;line-height:1.4; }
-body.touch-controls-active .falconry-label { font-size:9px; }
+body.touch-controls-active #falconry-status { font-size:12px;padding:5px 10px;border-radius:7px;background:rgba(24,31,26,.72); }
 body.touch-controls-active.falconry-hunt #touch-controls { left:max(24px,env(safe-area-inset-left));right:auto;bottom:158px;grid-template-columns:82px; }
 body.touch-controls-active.falconry-hunt #touch-look-guide { left:47%;bottom:196px;right:auto; }
+@media (max-height:550px) {
+  /* Beside the move guide, below the field panels, on a phone held sideways. */
+  body.touch-controls-active.falconry-hunt #touch-controls { left:calc(max(24px,env(safe-area-inset-left)) + 128px);bottom:26px; }
+}
 @media (orientation:portrait) {
-  body.touch-controls-active #falconry-controls { width:calc(100vw - 28px);bottom:max(14px,env(safe-area-inset-bottom)); }
+  body.touch-controls-active #falconry-controls { max-width:calc(100vw - 28px);bottom:max(14px,env(safe-area-inset-bottom)); }
   body.touch-controls-active.falconry-hunt #touch-move-guide { bottom:230px; }
   body.touch-controls-active.falconry-hunt #touch-controls { bottom:354px; }
   body.touch-controls-active.falconry-hunt #touch-look-guide { left:auto;right:25px;bottom:270px; }

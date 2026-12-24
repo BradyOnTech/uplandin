@@ -1127,6 +1127,20 @@ export class Hunt3DSystem implements Subsystem {
     return this.simulation.bindQuarry(id, this.worldToSim(x,z,{x:0,y:0}));
   }
 
+  settleQuarryWorld(id: number, x: number, z: number): boolean {
+    return this.simulation.settleQuarry(id, this.worldToSim(x, z, { x: 0, y: 0 }));
+  }
+
+  /** The nearest ground to (x, z) the handler can walk to: inside the fence
+   * and off the rock, where a hawk on its quarry can be picked up. */
+  hawkGround(x: number, z: number): { x: number; z: number } {
+    const at = this.worldToSim(x, z, { x: 0, y: 0 }), world = this.area.world, inset = FALL_FENCE_INSET;
+    const inside = { x: Math.min(Math.max(at.x, world.x + inset), world.x + world.w - inset),
+      y: Math.min(Math.max(at.y, world.y + inset), world.y + world.h - inset) };
+    const open = this.landscape.openPropertyNear(inside.x, inside.y, { x: 0, y: 0 });
+    return open.x === at.x && open.y === at.y ? { x, z } : this.simToWorld(open.x, open.y, { x: 0, z: 0 });
+  }
+
   recoverQuarry(id: number): boolean { return this.simulation.recoverQuarry(id); }
 
   /** Convert a presentation-space ground contact into the shared fall. */

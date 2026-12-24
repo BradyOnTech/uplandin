@@ -40,6 +40,12 @@ A passing front turns the wind on about a third of eligible Quick Hunts (**Wind:
 
 Before a turn, the wind readout shows the target and countdown (for example **BREEZY · NW 3:02**), then **TURNING NW**; the survey map spells out the opening wind, target and strength. To reproduce, use a fresh profile with Quail Fields, Weather **Any**, Wind **Any**, then open [Quick Hunt with `seed=1`](../../index3d.html?play=quick&seed=1). At 3:02 active time the wind turns toward NW and rises from breezy to strong.
 
+## Hunting with the goshawk
+
+Start a [goshawk practice flight](../../index3d.html?play=quick&method=goshawk&practice=slip). Walk in on the point, face the flush and press `Space`. The view goes with the hawk, then returns to you after the catch or miss. Press `F` to come back early, or to go out again while the hawk is flying. You stay where you were standing the whole time.
+
+After a catch, walk to the hawk and press `E` within arm’s reach. With reduced motion on, the view stays with you unless you press `F`. On a phone, **Follow hawk** does the same as `F`.
+
 ## Cattail Coverts entries
 
 In [Cattail Coverts preparation](../../prepare3d.html?mode=quick&area=pheasant-coverts&step=ground), **Truck entry** offers **1. South Gate**, **2. West Track** and **3. Stock Pond**. Stock Pond starts at the north hayfield gate, follows the CRP edge and the pond’s east and south shores, then crosses fences to the farm junction. Old entries keep layout and seed order. The Home Place still starts at West Track.

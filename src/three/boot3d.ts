@@ -184,7 +184,7 @@ if (launchProfile.brace) {
 // Flying birds draw at true size up close and ease to the readable enlargement
 // by shotgun range (birdScale.ts). `?birds=readable` or `?birds=true` compare.
 engine.register(new BirdsSystem({ size: resolveBirdSize(params.get('birds')) }));
-engine.register(new FalconrySystem());
+engine.register(new FalconrySystem(landscape));
 engine.register(new GunSystem());
 engine.register(new HuntHudSystem());
 engine.register(new SunGlareSystem(launchArea.id, !params.has('capture')));
@@ -428,6 +428,7 @@ engine.start(fieldInterface.loading).then((started) => {
       targets: () => [
         ...engine.ctx.get<BirdsSystem>('birds').firstUsePrewarmTargets(),
         ...engine.ctx.get<GunSystem>('gun').firstUsePrewarmTargets(),
+        ...engine.ctx.get<FalconrySystem>('falconry').firstUsePrewarmTargets(),
       ],
       renderTarget: screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null,
       signal: warmupLifetime.signal,
@@ -447,6 +448,8 @@ function readTelemetry() {
     falconry: hunt.falconry ? {phase:hunt.falconry.phase, position:{...hunt.falconry.position}, targetId:hunt.falconry.targetId, flights:hunt.falconry.flights, catches:hunt.falconry.catches, recovered:hunt.falconry.recovered, misses:hunt.falconry.misses, recalls:hunt.falconry.recalls} : null,
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z,
       yawDeg: camera.rotation.y * 180 / Math.PI, pitchDeg: camera.rotation.x * 180 / Math.PI, fov: camera.fov },
+    view: engine.ctx.view ? { x: engine.ctx.view.position.x, y: engine.ctx.view.position.y, z: engine.ctx.view.position.z,
+      quaternion: engine.ctx.view.quaternion.toArray(), fov: engine.ctx.view.fov, aspect: engine.ctx.view.aspect } : null,
     dog: { ...position, heading: dog.heading, state: dog.state, scentStage: dog.scentStage, carryingBirdId: dog.carryingBirdId },
     pointedBird: pointedWorld ? { ...pointedWorld, id: pointed!.id } : null,
     rise: hunt.lastFlushInfo(),

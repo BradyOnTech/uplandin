@@ -9,6 +9,7 @@ import type { Ctx, Subsystem } from '../engine';
 import { quailTrackDistanceAt } from './quailTracks';
 import { sampleQuailGroundHeights } from './quailGroundGeometry';
 import { applyQuailFoliageLight, QuailFoliageInstances } from './quailFoliage';
+import { viewCamera } from '../viewCamera';
 
 /** Authored refuge clumps share the hunting cover from the entries to the
  * windmill and return. Three accepted assets retain six material batches. */
@@ -107,8 +108,8 @@ export class QuailKitSystem implements Subsystem {
     } finally {for(const result of results)if(result.status==='fulfilled')release(result.value.scene);}
   }
   update(ctx: Ctx) {
-    ctx.camera.updateMatrixWorld();
-    this.projectionView.multiplyMatrices(ctx.camera.projectionMatrix,ctx.camera.matrixWorldInverse);
+    viewCamera(ctx).updateMatrixWorld();
+    this.projectionView.multiplyMatrices(viewCamera(ctx).projectionMatrix,viewCamera(ctx).matrixWorldInverse);
     this.frustum.setFromProjectionMatrix(this.projectionView);
     this.foliageInstances.forEach(batch=>batch.update(this.frustum));
   }

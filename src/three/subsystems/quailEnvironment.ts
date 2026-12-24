@@ -23,6 +23,7 @@ import { SolidShotGeometry } from '../solidShotGeometry';
 import { quailBurnAt, quailCreekDistance, quailFeatureBare } from '../../game/quailFeatures';
 import { buildQuailHistory } from './quailHistory';
 import { groundKitTrunks, type KitTrunk } from '../groundKit/groundKit';
+import { viewCamera } from '../viewCamera';
 
 const TILE = 40; // yards; local batches remain independently culled.
 const COLOR = { straw: 0xb6a574, dry: 0x919273, sage: 0x435f43, sageLight: 0x64794b, bark: 0x615343, leaf: 0x506c4e, leafLight: 0x748158 };
@@ -398,7 +399,7 @@ export class QuailEnvironmentSystem implements Subsystem {
     this.wind.value = ctx.time;
     this.huntWind.update();
     for (const batch of this.batches) {
-      const distance = Math.hypot(ctx.camera.position.x - batch.x, ctx.camera.position.z - batch.z);
+      const distance = Math.hypot(viewCamera(ctx).position.x - batch.x, viewCamera(ctx).position.z - batch.z);
       batch.mesh.visible = distance < batch.range + (batch.padding ?? TILE * 0.75) && distance >= batch.minRange;
       batch.mesh.castShadow = batch.shadows !== false && batch.range > 200 && distance < 115;
     }

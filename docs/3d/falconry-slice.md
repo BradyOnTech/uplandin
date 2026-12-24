@@ -20,8 +20,8 @@ The regular Quick Hunt screen also offers Goshawk in the Hunt loadout picker. Th
 | Q | Recall the dog; cast off again when the hawk is back |
 | Space / Slip | Offer a visible airborne bird to the goshawk |
 | R / Recall hawk | End the pursuit and bring the hawk back |
-| F / Watch hawk | Toggle tracking from the handler's position |
-| E / Pick up | At arm’s reach, offer the glove and lift the hawk; the dog waits beside it |
+| F / Follow hawk | Go with the hawk in flight, or return to your own eyes. The view goes by itself at the slip, except with reduced motion |
+| E / Pick up | Shown within 4 yards. At arm’s reach, offer the glove and lift the hawk; the dog waits beside it |
 | M / Esc | Survey map / pause |
 
 Touch retains movement and looking on the field and exposes separate hawk action buttons. A missed slip does not automatically offer another bird. An unsuccessful flight returns the hawk; a successful one leaves it with its quarry until the handler walks in and picks it up. Recall cannot take the hawk off quarry. After return, whistle to restart the dog's search.
@@ -134,9 +134,24 @@ The review scene records 43 draw calls and about 102,000 triangles in the paused
 
 The production build passed with the existing bundle-size advisory, and the full suite passed 103 files and 768 tests. Studio captures had no page errors. Fresh ordinary-input practice runs verified both catch and escape: the catch stayed on quarry despite waiting and recall, the dog guarded, the handler picked up, and the miss returned empty. Both completed summary and restart checks. The field screenshot also confirms that reeds no longer cut through the perched bird. One earlier diagnostic was interrupted by a development-server reload during editing; these results come from clean reruns after edits stopped.
 
-**Future flight views and control**
+**The flight view, strike and landing (December 23)**
 
-F remains a handler-position watch toggle. A detached follow camera and playable hawk are explicitly open design options, not ruled out by the hunter viewpoint. Neither mode is enabled in this slice. A future follow camera should consume `flightSubject()` and use its own render camera, preserving the handler’s physical transform for movement, range checks and pickup. A future control mode can supply `GoshawkGuidance`; common turn limits, ground clearance and catch adjudication remain in `GoshawkFlight`. Camera choice must not choose the chase outcome. Returning and recovery continue to use their own rules.
+At the slip the picture leaves the hunter and rides behind the hawk, on the line to the quarry. It slides past trunks, rises over cover, swings side-on after the catch and comes home by itself: 2.4 seconds after the pair lies still, 1.5 seconds after a miss or recall, or at once with F. Beyond 14 metres, or with reduced motion, it cuts through a dark frame instead of flying back. With reduced motion the view also stays with the hunter until F is pressed.
+
+| Part | Where | What to know |
+| --- | --- | --- |
+| Two cameras | `viewCamera.ts`, `Ctx.view` | `ctx.camera` is always the hunter and still decides movement, range, bearings and pickup. `viewCamera(ctx)` is whichever eye the frame is drawn from; anything visual (grass, sky, level of detail, sound direction) must read that. |
+| The rig | `flightCamera.ts` | Pure: takes a subject and a world, returns position, rotation and field of view. All distances are in `FLIGHT_VIEW`. |
+| The catch | `game/falconry.ts` | The hawk strikes, the bound pair carries on, falls and drags to a stop. `landed` fires once, and the quarry's resting place follows it. A pair cannot settle outside the fence or on rock. |
+| Going round things | `clearHeading`, `rounding` | Hawk and quarry steer round barns and tree trunks. Before this both flew straight through them, which the distant view hid. |
+| Wings | `assets/goshawk.ts` | Open wings with an arm, a hand and separate primaries; flap, glide, strike, flare, mantle and struggle poses. |
+| Panel | `falconry.css` | One low strip showing only what can be done now. The hunter's compass, dog bearings and key list hide while the view is away. |
+
+The camera never decides the chase. Catch radius, speed limits and the pursuit limit are unchanged. Twelve practice seeds, each slipped at 0.35 and 0.9 seconds, were caught 24 times out of 24 both before and after, at nearly the same times. A prompt practice slip therefore almost always succeeds; that is a tuning question left open.
+
+Checks: `test/flightCamera.test.ts`, the strike, landing and avoidance cases in `test/falconry.test.ts`, and `tools3d/falconry-playthrough.mjs`, which now asserts that the view follows, the hunter does not move and the view comes home. In real time on an M2 the slip and chase held 60 frames a second on high and lite with no slow frame. The packaged build repeated a catch and a miss with real key input. No physical phone has been used.
+
+A playable hawk remains open. It can supply `GoshawkGuidance`; turn limits, ground clearance and catch adjudication stay in `GoshawkFlight`.
 
 The dog’s down stay represents its protective presence. There are no attacking predatory birds or protection combat mechanics in this slice.
 

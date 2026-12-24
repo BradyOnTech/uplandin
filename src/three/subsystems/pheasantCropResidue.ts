@@ -6,6 +6,7 @@ import type { Ctx, Subsystem } from '../engine';
 import { PHEASANT_MATERIALS } from '../palette';
 import { createPheasantFarmMap, samplePheasantFarm, type PheasantFarmMap, type PheasantFarmSample } from './pheasantCropSurface';
 import { pheasantPlantClear } from './pheasantLandscape';
+import { viewCamera } from '../viewCamera';
 
 /** Row spacing of each crop's residue instances, in metres. Corn and beans
  * match the terrain shader's rows exactly so stalks stand on the drawn rows. */
@@ -175,7 +176,7 @@ export class PheasantCropResidueSystem implements Subsystem {
 
   update(ctx: Ctx): void {
     if (!this.material) return;
-    const cx = ctx.camera.position.x, cz = ctx.camera.position.z;
+    const cx = viewCamera(ctx).position.x, cz = viewCamera(ctx).position.z;
     let built = 0;
     const reach = Math.ceil(this.ranges.build / CHUNK);
     const ix = Math.floor(cx / CHUNK), iz = Math.floor(cz / CHUNK);

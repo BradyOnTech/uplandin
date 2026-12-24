@@ -17,6 +17,7 @@ import { createWeatherParticles, type WeatherParticles } from '../weatherParticl
 import { snapShadowTarget } from '../shadowPlacement';
 import { createSharptailCloudAtlas, SHARPTAIL_CLOUD_ATLAS_GLSL } from './sharptailCloudAtlas';
 import { CLOUD_BANKS, cloudBankUniforms, createQuailCloudAtlas, EMPTY_QUAIL_CLOUD_TEXTURE, QUAIL_CLOUD_ATLAS_GLSL } from './quailCloudAtlas';
+import { viewCamera } from '../viewCamera';
 
 /*
  * SKY subsystem: graded dome, sun disc + glow, layered distant ridges,
@@ -1225,7 +1226,7 @@ export class SkySystem implements Subsystem {
     if (this.particles) {
       // Particles take the sky's light: dim under a deck, warm at evening.
       this.particleLight.setHex(spec.ambientSky).multiplyScalar(.55 + .25 * spec.ambientIntensity).lerp(this.sun.color, .25);
-      this.particles.update(ctx.camera.position, { x: toward.x, z: toward.y, strength: this.windLevel }, ctx.time, this.particleLight);
+      this.particles.update(viewCamera(ctx).position, { x: toward.x, z: toward.y, strength: this.windLevel }, ctx.time, this.particleLight);
     }
   }
 
@@ -1262,16 +1263,16 @@ export class SkySystem implements Subsystem {
     this.writeField(ctx, spec);
 
     // The dome and ridge rings ride the camera so the horizon never recedes.
-    this.dome.position.copy(ctx.camera.position);
+    this.dome.position.copy(viewCamera(ctx).position);
     for (let l = 0; l < this.ridges.length; l++) {
-      const y = ctx.camera.position.y;
-      this.ridges[l].position.set(ctx.camera.position.x,
-        this.horizon ? this.horizon.ringHeight(l, y) : y * (this.ridgeProfile.verticalFollow ?? 0), ctx.camera.position.z);
+      const y = viewCamera(ctx).position.y;
+      this.ridges[l].position.set(viewCamera(ctx).position.x,
+        this.horizon ? this.horizon.ringHeight(l, y) : y * (this.ridgeProfile.verticalFollow ?? 0), viewCamera(ctx).position.z);
     }
     // Preserve the broad midground coverage while anchoring the depth grid
     // to whole light-space texels. Ground elevation matters on every property.
-    const cam = ctx.camera.position;
-    ctx.camera.getWorldDirection(this.fwd);
+    const cam = viewCamera(ctx).position;
+    viewCamera(ctx).getWorldDirection(this.fwd);
     const ax = cam.x + this.fwd.x * 55;
     const az = cam.z + this.fwd.z * 55;
     const ty = this.landscape?.heightAtWorld(cam.x, cam.z) ?? 0;

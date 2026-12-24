@@ -19,6 +19,7 @@ import { sharptailBandSurfaceTexture, SHARPTAIL_BAND_SURFACE_FRAGMENT } from './
 import { sharptailMeadowNormalTexture, SHARPTAIL_SURFACE_COLOR_FRAGMENT, SHARPTAIL_SURFACE_NORMAL_FRAGMENT } from './sharptailMeadowSurface';
 import { groundKitPaint, groundKitStyle, groundKitSurface, type GroundKitSurface } from '../groundKit/groundKit';
 import { GroundWeather, groundCloudShade } from './groundWeather';
+import { viewCamera } from '../viewCamera';
 
 type Paint = (landscape: LandscapeModel, x: number, y: number, out: THREE.Color) => THREE.Color;
 
@@ -567,7 +568,7 @@ export class PropertyTerrain {
     this.weather.update(ctx, ctx.timeOfDay, dt, this.writeWeather);
     this.light.uCloudT.value = ctx.time;
     for (const tile of this.tiles) {
-      const near = quailGroundUsesNear(tile.x, tile.z, ctx.camera.position.x, ctx.camera.position.z, this.nearDistance);
+      const near = quailGroundUsesNear(tile.x, tile.z, viewCamera(ctx).position.x, viewCamera(ctx).position.z, this.nearDistance);
       tile.near.visible = near;
       tile.far.visible = !near;
     }

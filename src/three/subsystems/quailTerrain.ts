@@ -9,6 +9,7 @@ import { quailGrassClearingAt, quailGrassMassAt, quailGrassStockingAt, quailSout
 import { quailBurnAt, quailFeatureBare } from '../../game/quailFeatures';
 import { QUAIL_GROUND_DIVISIONS, drawnQuailGroundHeight, quailGroundNearDistance, quailGroundTiles, quailGroundUsesNear } from './quailGroundGeometry';
 import { groundKitPaint, groundKitStyle, groundKitSurface, type GroundKitSurface } from '../groundKit/groundKit';
+import { viewCamera } from '../viewCamera';
 
 export { QUAIL_TERRAIN_TILE } from './quailGroundGeometry';
 const PAINT = {
@@ -432,7 +433,7 @@ export class QuailTerrain {
   }
 
   update(ctx: Ctx): void {
-    const x = ctx.camera.position.x; const z = ctx.camera.position.z;
+    const x = viewCamera(ctx).position.x; const z = viewCamera(ctx).position.z;
     for (const tile of this.tiles) {
       const near = quailGroundUsesNear(tile.x, tile.z, x, z, this.nearDistance);
       tile.near.visible = near; tile.far.visible = !near;

@@ -68,6 +68,11 @@ try {
     } else if(sawPoint&&pointTarget){await look(pointTarget,state);await move(true);}
   } else if(['launching','chasing'].includes(h.phase)) {
     await move(false);await look(h.position,state);
+    // The view goes with the hawk; the hunter it left behind has not moved.
+    if(state.t.view){const c=state.t.camera,v=state.t.view;manifest.followed=true;
+      manifest.hunterStood??={x:c.x,z:c.z};
+      if(Math.hypot(c.x-manifest.hunterStood.x,c.z-manifest.hunterStood.z)>1)throw new Error('The flight view moved the hunter');
+      if(h.phase==='chasing'&&Math.hypot(v.x-h.position.x,v.z-h.position.z)>9)throw new Error('The view lost the hawk');}
     if(outcome==='recall'&&!recallSent){await page.keyboard.press('KeyR');recallSent=true;}
   } else if(h.phase==='on-quarry'){
     if(outcome!=='catch')throw new Error('Expected an unsuccessful flight');
@@ -75,6 +80,8 @@ try {
       await move(false);const position={...h.position};
       await page.keyboard.press('KeyR');await sleep(10000);
       const held=await read();
+      if(!manifest.followed)throw new Error('The view did not go with the hawk');
+      if(held.t.view)throw new Error('The view did not come back to the hunter');
       if(held.t.falconry.phase!=='on-quarry'||held.t.falconry.recovered!==0||JSON.stringify(held.t.falconry.position)!==JSON.stringify(position))throw new Error('Hawk returned from a catch without pickup');
       manifest.checkedCatchHold=true;await event('catch-stays-without-pickup',held,true);
     }

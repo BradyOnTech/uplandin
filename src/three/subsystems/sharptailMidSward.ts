@@ -13,6 +13,7 @@ import { VegetationWind, VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL } f
 import type { PrairieCanopySurface } from './propertyTerrain';
 import { sampleSharptailHorizonSurface } from './sharptailHorizonGeometry';
 import { sampleQuailGroundHeights } from './quailGroundGeometry';
+import { viewCamera } from '../viewCamera';
 
 /** Spatial chunks share one twelve-triangle opaque bunch. The whole stored
  * property is larger than the old sheet budget, but only nearby chunks enter
@@ -228,7 +229,7 @@ vPrairieSheen = smoothstep(.62, 1.0, sin(sheenPhase) * .5 + .5 + sheenSwell) * p
     this.clock.value = ctx.time;
     for (const mesh of this.meshes) {
       const bounds = mesh.boundingSphere!;
-      mesh.visible = Math.hypot(ctx.camera.position.x - bounds.center.x, ctx.camera.position.z - bounds.center.z)
+      mesh.visible = Math.hypot(viewCamera(ctx).position.x - bounds.center.x, viewCamera(ctx).position.z - bounds.center.z)
         < mesh.userData.range + bounds.radius;
     }
   }

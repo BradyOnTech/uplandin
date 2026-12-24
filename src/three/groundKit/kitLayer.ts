@@ -6,6 +6,7 @@ import { lightThroughLeaves } from '../foliageLight';
 import { VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL, type VegetationWind } from '../subsystems/vegetationWind';
 import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
 import { UPLAND_WOODY } from '../atmosphere';
+import { viewCamera } from '../viewCamera';
 
 /** Instance data a layer's fill writes for one chunk. */
 export class InstanceSink {
@@ -245,7 +246,7 @@ export class KitLayer {
   constructor(private readonly landscape: LandscapeModel, private readonly spec: KitLayerSpec) {}
 
   update(ctx: Ctx): void {
-    const { spec } = this, cam = ctx.camera.position;
+    const { spec } = this, cam = viewCamera(ctx).position;
     this.landscape.worldToProperty(cam.x, cam.z, this.property);
     const size = spec.chunkYards, reach = Math.ceil(spec.range / (size * .9144)) + 1;
     const cx = Math.floor(this.property.x / size), cy = Math.floor(this.property.y / size);

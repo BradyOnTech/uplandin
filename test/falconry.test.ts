@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GoshawkFlight, selectSlipTarget, sweptSeparation, type QuarryTarget } from '../src/game/falconry';
+import { GOSHAWK, GoshawkFlight, clearHeading, rounding, selectSlipTarget, sweptSeparation, type QuarryTarget } from '../src/game/falconry';
 import { createThreeHuntSetup } from '../src/game/gameplayMode';
 import { normalizeQuickConfig } from '../src/game/quick';
 import { HuntSimulation } from '../src/game/huntSimulation';
@@ -98,6 +98,39 @@ describe('goshawk flights',()=>{
     expect(hawk.heading).toBeGreaterThan(0);
     hawk.recall();for(let i=0;i<300;i++)hawk.step(1/30,fist,[],ground);
     expect(hawk.phase).toBe('fist');expect(hawk.catches).toBe(0);
+  });
+  it('carries a bound pair on, drops it, and drags it to a stop on open ground',()=>{
+    const hawk=new GoshawkFlight(),q={...quarry(10,14),y:4};hawk.slip({...fist,y:3},q);
+    const heights:number[]=[];let bound:{x:number;y:number;z:number}|null=null,landed=null,last=0;
+    for(let i=0;i<30*8&&hawk.phase!=='on-quarry';i++){
+      q.x+=q.vx/30;
+      for(const e of hawk.step(1/30,fist,[q],ground)){if(e.type==='bound')bound=e.position;if(e.type==='landed')landed=e.position;}
+      if(hawk.phase==='settling'){heights.push(hawk.position.y);if(last)expect(Math.abs(hawk.position.x-last)).toBeLessThan(GOSHAWK.speed/30);last=hawk.position.x;}
+    }
+    expect(bound).not.toBeNull();expect(landed).toEqual(hawk.position);
+    // It travels on from the strike, comes down without a jump, and stops.
+    expect(hawk.position.x-bound!.x).toBeGreaterThan(1);expect(hawk.position.x-bound!.x).toBeLessThan(15);
+    for(let i=1;i<heights.length;i++)expect(Math.abs(heights[i]-heights[i-1])).toBeLessThan(.3);
+    expect(hawk.position.y).toBeCloseTo(.22);
+  });
+  it('never leaves a bound pair where the handler cannot walk',()=>{
+    const hawk=new GoshawkFlight(),q=quarry(10,14);hawk.slip(fist,q);
+    for(let i=0;i<30*20&&hawk.phase!=='on-quarry';i++){q.x+=q.vx/30;hawk.step(1/30,fist,[q],ground,at=>({x:Math.min(at.x,14),z:at.z}));}
+    expect(hawk.phase).toBe('on-quarry');expect(hawk.position.x).toBeLessThan(14.2);
+  });
+  it('rounds a barn and leaves a clear line alone',()=>{
+    const barn=[{x:20,y:-3,radius:4},{x:20,y:0,radius:4},{x:20,y:3,radius:4}],solids=()=>barn;
+    expect(clearHeading({x:0,z:0},Math.PI,solids)).toBe(Math.PI);
+    expect(clearHeading({x:0,z:0},0,()=>[])).toBe(0);
+    const bird={x:0,z:.5,vxW:18,vzW:0};
+    for(let i=0;i<30*4;i++){
+      // Its own line keeps pulling it straight on.
+      bird.vxW=18;bird.vzW=0;rounding(bird,solids);
+      expect(Math.hypot(bird.vxW,bird.vzW)).toBeCloseTo(18);
+      bird.x+=bird.vxW/30;bird.z+=bird.vzW/30;
+      for(const c of barn)expect(Math.hypot(bird.x-c.x,bird.z-c.y)).toBeGreaterThan(c.radius);
+    }
+    expect(bird.x).toBeGreaterThan(40);
   });
   it('uses swept interception for a fast crossing and does not intersect a nearby parallel pass',()=>{
     expect(sweptSeparation({x:-2,y:0,z:0},{x:2,y:0,z:0})).toBe(0);

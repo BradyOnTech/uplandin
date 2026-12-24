@@ -74,6 +74,9 @@ describe('visible flight and shot sampling', () => {
     // Falconry's external hold must not interpolate from an old airborne point.
     f.birds.holdQuarry(1, 5, .3, -9); f.ctx.fixedAlpha = 0; f.birds.update(f.ctx, 0);
     expect(f.slot.root.position.toArray()).toEqual([5, .3, -9]);
+    // Carried on from there, it is drawn between ticks.
+    f.birds.holdQuarry(1, 5.4, .3, -9); f.ctx.fixedAlpha = .5; f.birds.update(f.ctx, 0);
+    expect(f.slot.root.position.x).toBeCloseTo(5.2);
     f.birds.dispose(f.ctx);
   });
 

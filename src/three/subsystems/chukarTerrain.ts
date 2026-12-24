@@ -15,6 +15,7 @@ import { QUAIL_TERRAIN_TILE, drawnQuailGroundHeight, quailGroundTiles, quailGrou
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { chukarPlantGroupAt } from './chukarSurface';
 import { GROUND_DETAIL_GLSL, groundDetailStyle, groundReliefFragment } from '../groundKit/groundDetail';
+import { viewCamera } from '../viewCamera';
 
 /** Ground colour comes from the land's habitat: bleached cheat on the sunny
  * slopes, tawny bluebunch on the shaded ones, silver sage in the draws and on
@@ -367,7 +368,7 @@ export class ChukarTerrain {
     return drawnQuailGroundHeight(this.landscape,x,z,viewX,viewZ,this.nearDistance,()=>this.detail,FAR_SINK);
   }
   update(ctx:Ctx):void {
-    for(const tile of this.tiles)tile.near.visible=quailGroundUsesNear(tile.x,tile.z,ctx.camera.position.x,ctx.camera.position.z,this.nearDistance);
+    for(const tile of this.tiles)tile.near.visible=quailGroundUsesNear(tile.x,tile.z,viewCamera(ctx).position.x,viewCamera(ctx).position.z,this.nearDistance);
   }
   dispose(ctx:Ctx):void {
     for(const mesh of [...this.tiles.map(tile=>tile.near),...this.far,...this.distant]){ctx.scene.remove(mesh);mesh.geometry.dispose();}

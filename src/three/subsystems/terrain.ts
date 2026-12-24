@@ -6,6 +6,7 @@ import { QuailTerrain } from './quailTerrain';
 import { ChukarTerrain } from './chukarTerrain';
 import { PropertyTerrain, type PrairieCanopySurface } from './propertyTerrain';
 import { GroundWeather, groundCloudShade } from './groundWeather';
+import { viewCamera } from '../viewCamera';
 
 /*
  * TERRAIN subsystem: the ground under the hunt. Gentle rolling prairie —
@@ -543,7 +544,7 @@ export class TerrainSystem implements Subsystem {
 
   /** One uniform write per frame: the cloud-shade mask drifts with time. */
   update(ctx: Ctx, dt = 0): void {
-    this.view.x = ctx.camera.position.x; this.view.z = ctx.camera.position.z;
+    this.view.x = viewCamera(ctx).position.x; this.view.z = viewCamera(ctx).position.z;
     if (this.mesh) this.weather.update(ctx, ctx.timeOfDay, dt, this.writeWeather);
     this.quail?.update(ctx);
     this.chukar?.update(ctx);
