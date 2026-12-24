@@ -36,7 +36,7 @@ import { mulberry32 } from '../../game/math';
 import { getSpecies, SPECIES, TRAINING_SPECIES, type SpeciesConfig } from '../../game/species';
 import { CLOSE_FLUSH_THRESHOLD, closeFlushIntensity } from '../../game/closeFlush';
 import { BELOW_CONTOUR, countsAgainstCap, holdsSky, inTheShot, laneLift, RISE_RANGE_M, lanesClearOfTheGun, lanesOffTheHill, planRise, riseScoreFor, waveLanes, waveMayRise, type RiseGun, type RiseWave, type WaveLane } from '../../game/riseScore';
-import { evadeGoshawk, rounding, type QuarryTarget } from '../../game/falconry';
+import { QuarryEvasion, rounding, type QuarryTarget } from '../../game/falconry';
 import { huntingDoctrine } from '../../game/huntDoctrine';
 import { HUNT_SHOT_RANGE } from '../../game/huntSimulation';
 import { ObstacleIndex } from '../../game/obstacleIndex';
@@ -506,6 +506,8 @@ export class BirdsSystem implements Subsystem {
   private pendingFlights = new Map<number, FlightContext>();
   private riseActive = false;
   private riseSeq = 0;
+  /** How the bird the hawk is after is saving itself. */
+  private evasion?: { id: number; flight: number; model: QuarryEvasion };
   private riseSeed = RISE_SEED;
   private riseRng: () => number = mulberry32(RISE_SEED);
   /** Escape bearing (unit, world xz) and its right axis — the fan plane. */
@@ -1308,12 +1310,15 @@ export class BirdsSystem implements Subsystem {
         // into its landing keeps the pace its line gives it.
         const out = THREE.MathUtils.smoothstep(Math.hypot(s.x - flight.hunterX, s.z - flight.hunterZ), RISE_RANGE_M, RISE_RANGE_M + 12);
         const into = s.line.target ? THREE.MathUtils.clamp((Math.hypot(s.line.target.x - s.x, s.line.target.z - s.z) - 12) / 20, 0, 1) : 1;
-        const boost = 1 + (LEAVING_SPEED_MULT - 1) * out * into;
+        // A hawk's quarry is not leaving a gun's range: it flies its own pace.
+        const hunted = !departing && this.hunt.falconry?.targetId === s.simId;
+        const boost = hunted ? 1 : 1 + (LEAVING_SPEED_MULT - 1) * out * into;
         s.vxW *= boost; s.vzW *= boost;
       }
       const hawk = this.hunt.falconry;
       if (!departing && hawk?.targetId === s.simId && (hawk.phase === 'launching' || hawk.phase === 'chasing')) {
-        evadeGoshawk(s, s.simId, hawk.position);
+        if (this.evasion?.id !== s.simId || this.evasion.flight !== hawk.flights) this.evasion = { id: s.simId, flight: hawk.flights, model: new QuarryEvasion((s.simId * 31 + this.riseSeed % 9973 + this.riseSeq * 7) % 100003) };
+        this.evasion.model.step(s, hawk, dt);
         if (s.y - this.terrain.heightAt(s.x, s.z) < 8) rounding(s, this.flightSolids);
       }
       this.updateBank(s, dt);

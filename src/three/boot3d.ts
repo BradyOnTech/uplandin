@@ -445,7 +445,7 @@ function readTelemetry() {
   const pointedWorld = pointed ? hunt.simToWorld(pointed.pos.x, pointed.pos.y, { x: 0, z: 0 }) : null;
   return {
     ...engine.telemetry(),
-    falconry: hunt.falconry ? {phase:hunt.falconry.phase, position:{...hunt.falconry.position}, targetId:hunt.falconry.targetId, flights:hunt.falconry.flights, catches:hunt.falconry.catches, recovered:hunt.falconry.recovered, misses:hunt.falconry.misses, recalls:hunt.falconry.recalls} : null,
+    falconry: hunt.falconry ? {phase:hunt.falconry.phase, position:{...hunt.falconry.position}, targetId:hunt.falconry.targetId, flights:hunt.falconry.flights, catches:hunt.falconry.catches, recovered:hunt.falconry.recovered, misses:hunt.falconry.misses, recalls:hunt.falconry.recalls, passes:hunt.falconry.passes} : null,
     camera: { x: camera.position.x, y: camera.position.y, z: camera.position.z,
       yawDeg: camera.rotation.y * 180 / Math.PI, pitchDeg: camera.rotation.x * 180 / Math.PI, fov: camera.fov },
     view: engine.ctx.view ? { x: engine.ctx.view.position.x, y: engine.ctx.view.position.y, z: engine.ctx.view.position.z,

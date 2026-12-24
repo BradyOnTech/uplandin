@@ -4,7 +4,7 @@ import { GoshawkFlight, type QuarryTarget } from '../src/game/falconry';
 
 it('lets a pursuing hawk finish a catch beyond the hunter shot range', () => {
   const hawk=new GoshawkFlight(),fist={x:0,y:1.3,z:0};
-  const q:QuarryTarget={id:1,x:40,y:5,z:0,vx:18.5,vy:0,vz:0};
+  const q:QuarryTarget={id:1,x:16,y:5,z:0,vx:18,vy:0,vz:0};
   hawk.slip(fist,q);
   let expired=false;
   for(let tick=0;tick<450&&!hawk.catches&&!hawk.misses;tick++) {

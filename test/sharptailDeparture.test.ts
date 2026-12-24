@@ -34,7 +34,7 @@ function fixture(speciesId = 'sharptail') {
   const hunt = { areaConfig: () => getArea('sharptail-prairie'), huntState: () => ({ birds, hunterPos: { x: 0, y: 0 }, wind: 0 }),
     simToWorld: (x: number, y: number, out: { x: number; z: number }) => Object.assign(out, { x, z: y }),
     coverPatches: () => [], resolveBird, finishRise: vi.fn(), riseSlopeApproach: () => null,
-    falconry: undefined as undefined | { targetId: number; phase: string; position: { x: number; y: number; z: number } } };
+    falconry: undefined as undefined | { targetId: number; phase: string; flights: number; position: { x: number; y: number; z: number }; velocity: { x: number; y: number; z: number } } };
   internal.mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   internal.hunt = hunt; internal.terrain = { heightAt: () => 0 };
   internal.frozen = true; internal.riseActive = true;
@@ -95,7 +95,7 @@ describe('every escaping bird leaves honestly', () => {
       expect(f.resolveBird).toHaveBeenCalledExactlyOnceWith(1, 'escaped'); f.system.dispose(f.ctx);
     }
     const pursued = fixture();
-    pursued.hunt.falconry = { targetId: 1, phase: 'chasing', position: { x: 25, y: 2, z: 0 } };
+    pursued.hunt.falconry = { targetId: 1, phase: 'chasing', flights: 1, position: { x: 25, y: 2, z: 0 }, velocity: { x: 20, y: 0, z: 0 } };
     for (let i = 0; i < 3; i++) pursued.internal.tickBirds(1000 / 30);
     expect(pursued.slot.x).toBeGreaterThan(80); expect(pursued.slot.status).toBe('flying');
     expect(pursued.resolveBird).not.toHaveBeenCalled();

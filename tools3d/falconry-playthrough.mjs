@@ -7,7 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const outcome=process.argv[2]??'catch',seed=process.argv[3]??'61';
 const practice=process.argv.includes('--practice');
-const slipDelay=Number(process.argv.find(arg=>arg.startsWith('--slip-delay-ms='))?.split('=')[1]??(outcome==='escape'?3500:0));
+const slipDelay=Number(process.argv.find(arg=>arg.startsWith('--slip-delay-ms='))?.split('=')[1]??(outcome==='escape'?2600:0));
 if(!Number.isFinite(slipDelay)||slipDelay<0)throw new Error('Invalid slip delay');
 const out=resolve('output/playwright/falconry');mkdirSync(out,{recursive:true});
 const prefix=`${out}/${practice?'practice-':''}${outcome}-${seed}`;

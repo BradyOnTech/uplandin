@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { buildPlainsTree, type PlainsTreeSpecies } from '../assets/plainsTree';
-import { plainsFoliageMaterial, plainsWoodMaterial } from '../assets/plainsTreeMaterials';
+import { buildPlainsTree, buildRedCedar, cedarFronds, leafSprays, roundCrown, type PlainsTreeGeometry, type PlainsTreeSpecies } from '../assets/plainsTree';
+import { plainsFoliageMaterial, plainsWoodMaterial, redCedarMaterial } from '../assets/plainsTreeMaterials';
+import { NearSprays } from './nearSprays';
+import { viewCamera } from '../viewCamera';
 import type { GroundSample, LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
 import { pheasantWestFence } from '../../game/pheasantHabitat';
@@ -131,7 +133,11 @@ export class PheasantScenerySystem implements Subsystem {
   }
 
   private woodMaterial?: THREE.MeshStandardMaterial;
-  private leafMaterial?: THREE.MeshStandardMaterial;
+  private leafMaterial?: THREE.MeshLambertMaterial;
+  /** Leaves on the trees around the eye, whole within the first reach. */
+  private sprayMaterial?: THREE.MeshLambertMaterial;
+  private sprayReach: readonly [number, number] = [26, 62];
+  private readonly sprays: NearSprays[] = [];
 
   constructor(private readonly landscape: LandscapeModel) {}
 
@@ -140,8 +146,12 @@ export class PheasantScenerySystem implements Subsystem {
 
   update(ctx: Ctx): void {
     this.water.update(ctx);
-    const time = this.leafMaterial?.userData.time as { value: number } | undefined;
-    if (time) time.value = ctx.time;
+    for (const material of [this.leafMaterial, this.sprayMaterial]) {
+      const time = material?.userData.time as { value: number } | undefined;
+      if (time) time.value = ctx.time;
+    }
+    const eye = viewCamera(ctx).position;
+    for (const near of this.sprays) near.update(eye);
     if (this.rotor) this.rotor.rotation.z = -ctx.time * .32;
   }
 
@@ -223,8 +233,10 @@ export class PheasantScenerySystem implements Subsystem {
         `);
     };
     this.woodMaterial = plainsWoodMaterial();
-    this.leafMaterial = plainsFoliageMaterial();
-    this.materials.push(this.woodMaterial, this.leafMaterial);
+    if (ctx.quality === 'lite') this.sprayReach = [14, 34];
+    this.leafMaterial = plainsFoliageMaterial(this.sprayReach);
+    this.sprayMaterial = plainsFoliageMaterial(this.sprayReach, true);
+    this.materials.push(this.woodMaterial, this.leafMaterial, this.sprayMaterial);
     const fenceMaterial = new THREE.MeshStandardMaterial({ color: 0x776854, roughness: 1, flatShading: true });
     const wireMaterial = new THREE.MeshStandardMaterial({ color: 0x343836, roughness: 0.92 });
     this.materials.push(
@@ -298,6 +310,7 @@ export class PheasantScenerySystem implements Subsystem {
       own: resource => { if (resource instanceof THREE.BufferGeometry) this.geometries.push(resource); else this.materials.push(resource); },
       tree: (species, seed, height) => this.buildTree(species, seeded(this.landscape.area.terrain.seed, seed), height, castShadow),
     });
+    this.sprayGrown(ctx);
   }
 
   /** Three-wire section fences along the farm's field lines. Openings are
@@ -487,7 +500,7 @@ export class PheasantScenerySystem implements Subsystem {
     const variants = planted.map(({ species, seed }) => ({ species, tree: buildPlainsTree(species, seeded(this.landscape.area.terrain.seed, seed)), matrices: [] as THREE.Matrix4[] }));
     const distant = (['elm', 'ash', 'cottonwood'] as const).map((species, i) => ({ species,
       tree: buildPlainsTree(species, seeded(this.landscape.area.terrain.seed, 70 + i), 'distant'), matrices: [] as THREE.Matrix4[] }));
-    for (const v of [...variants, ...distant]) this.geometries.push(v.tree.wood, v.tree.foliage);
+    for (const v of [...variants, ...distant]) { roundCrown(v.tree); this.geometries.push(v.tree.wood, v.tree.foliage); }
     const position = new THREE.Vector3(), scale = new THREE.Vector3(), rotation = new THREE.Quaternion(), matrix = new THREE.Matrix4();
     const up = new THREE.Vector3(0, 1, 0);
     const rng = mulberry32(seeded(this.landscape.area.terrain.seed, 641));
@@ -527,11 +540,9 @@ export class PheasantScenerySystem implements Subsystem {
     }
     // Plains windbreaks carry an evergreen row: dark eastern red cedars on
     // the field side of each belt give the farm its winter silhouette.
-    const cedarGeo = new THREE.ConeGeometry(1, 1, 7, 2);
-    cedarGeo.translate(0, .5, 0);
-    const cedarMaterial = new THREE.MeshStandardMaterial({ color: 0x3f4d3c, roughness: 1, flatShading: true });
-    this.geometries.push(cedarGeo); this.materials.push(cedarMaterial);
-    const cedars: THREE.Matrix4[] = [];
+    const cedarKinds = [3, 4, 5].map(salt => seeded(this.landscape.area.terrain.seed, salt)).map(seed => ({ seed, geometry: buildRedCedar(seed), matrices: [] as THREE.Matrix4[] }));
+    const cedarMaterial = redCedarMaterial(this.sprayReach), frondMaterial = redCedarMaterial(this.sprayReach, true);
+    this.geometries.push(...cedarKinds.map(kind => kind.geometry)); this.materials.push(cedarMaterial, frondMaterial);
     for (const belt of pheasantShelterbelts(this.landscape.area)) {
       const cedarRng = mulberry32(seeded(this.landscape.area.terrain.seed, Math.round(belt.x * 17 + belt.y * 29) ^ 0xcedd));
       const count = Math.max(3, Math.round(belt.length / 5.5));
@@ -546,12 +557,13 @@ export class PheasantScenerySystem implements Subsystem {
         if (ground.moisture > .72) continue;
         this.landscape.propertyToWorld(x, y, this.world);
         const height = 4.2 + cedarRng() * 3.2, radius = height * (.2 + cedarRng() * .06);
-        for (const [lift, h, r] of [[0, 1, 1], [.34, .78, .72]] as const) {
-          position.set(this.world.x + (cedarRng() - .5) * .3, ground.height - .15 + height * lift, this.world.z + (cedarRng() - .5) * .3);
-          rotation.setFromAxisAngle(up, cedarRng() * Math.PI * 2);
-          scale.set(radius * r, height * h, radius * r * (.85 + cedarRng() * .25));
-          cedars.push(matrix.compose(position, rotation, scale).clone());
-        }
+        // Eight draws a tree, as the two-tiered cedars took, so every later
+        // cedar and its trunk stays where it stood.
+        const [dx, dz, turn, depth] = [cedarRng(), cedarRng(), cedarRng(), cedarRng()]; for (let k = 0; k < 4; k++) cedarRng();
+        position.set(this.world.x + (dx - .5) * .3, ground.height - .15, this.world.z + (dz - .5) * .3);
+        rotation.setFromAxisAngle(up, turn * Math.PI * 2);
+        scale.set(radius * 1.06, height * 1.10, radius * 1.06 * (.85 + depth * .25));
+        cedarKinds[Math.floor(turn * 97) % cedarKinds.length].matrices.push(matrix.compose(position, rotation, scale).clone());
         this.obstacles.push({ x: this.world.x, z: this.world.z, radius: radius * .7 });
       }
     }
@@ -600,7 +612,26 @@ export class PheasantScenerySystem implements Subsystem {
       addBatch(v.tree.wood, this.woodMaterial!, v.matrices, 'Neighbouring windbreak wood', false, false);
       addBatch(v.tree.foliage, this.leafMaterial!, v.matrices, 'Neighbouring windbreak crowns', false, false);
     }
-    addBatch(cedarGeo, cedarMaterial, cedars, 'Pheasant shelterbelt cedars', false, true);
+    for (const kind of cedarKinds) addBatch(kind.geometry, cedarMaterial, kind.matrices, 'Pheasant shelterbelt cedars', false, true);
+    const high = ctx.quality === 'high';
+    for (const kind of cedarKinds) this.addNear(ctx, cedarFronds(kind.seed, high ? 1100 : 640, high ? 1 : 1.2), frondMaterial, kind.matrices, 'Cedar fronds');
+    for (const [i, v] of variants.entries()) this.addSprays(ctx, v.tree, seeded(this.landscape.area.terrain.seed, 410 + i), v.species === 'cottonwood' ? 17 : 10, v.matrices);
+  }
+
+  /** Leaves for every tree in `trees`, drawn on those near the eye. */
+  private addSprays(ctx: Ctx, tree: PlainsTreeGeometry, seed: number, heightM: number, trees: readonly THREE.Matrix4[]): void {
+    if (!trees.length) return;
+    // A grown cottonwood carries more sprays, and coarser ones, than an ash.
+    const grown = Math.sqrt(heightM / 10), high = ctx.quality === 'high';
+    const geometry = leafSprays(tree, seed, heightM, (high ? 46 : 18) * grown, (high ? .36 : .52) * grown);
+    this.addNear(ctx, geometry, this.sprayMaterial!, trees, 'Leaf sprays');
+  }
+
+  private addNear(ctx: Ctx, geometry: THREE.BufferGeometry, material: THREE.Material, trees: readonly THREE.Matrix4[], name: string): void {
+    const near = new NearSprays(geometry, material, trees, this.sprayReach[1], name);
+    // A cedar's spire already casts its shape.
+    near.mesh.castShadow = ctx.quality === 'high' && material === this.sprayMaterial;
+    this.geometries.push(geometry); ctx.scene.add(near.mesh); this.objects.push(near.mesh); this.sprays.push(near);
   }
 
   /** A slough cottonwood: grown, gold and ragged, the tallest thing on the farm. */
@@ -608,9 +639,18 @@ export class PheasantScenerySystem implements Subsystem {
     return this.buildTree('cottonwood', seed, height, castShadow);
   }
 
+  /** Single trees, given their leaves once they have been planted. */
+  private readonly grown: { root: THREE.Group; tree: PlainsTreeGeometry; seed: number; height: number }[] = [];
+  private sprayGrown(ctx: Ctx): void {
+    for (const { root, tree, seed, height } of this.grown.splice(0)) {
+      root.updateWorldMatrix(true, true);
+      this.addSprays(ctx, tree, seed ^ 0x5a17, height, [root.children[0].matrixWorld.clone()]);
+    }
+  }
+
   private buildTree(species: PlainsTreeSpecies, seed: number, height: number, castShadow: boolean): THREE.Group {
     const root = new THREE.Group();
-    const tree = buildPlainsTree(species, seed);
+    const tree = buildPlainsTree(species, seed); roundCrown(tree);
     this.geometries.push(tree.wood, tree.foliage);
     const wood = new THREE.Mesh(tree.wood, this.woodMaterial!), crown = new THREE.Mesh(tree.foliage, this.leafMaterial!);
     for (const mesh of [wood, crown]) {
@@ -619,6 +659,7 @@ export class PheasantScenerySystem implements Subsystem {
       root.add(mesh);
     }
     this.shotWood.push(wood);
+    this.grown.push({ root, tree, seed, height });
     return root;
   }
 
@@ -755,7 +796,7 @@ export class PheasantScenerySystem implements Subsystem {
     this.geometries.length = 0;
     this.materials.length = 0;
     this.obstacles.length = 0; this.lodgeObstacles.length = 0; this.lodgesMerged = false;
-    this.shotWood.length = 0;
+    this.shotWood.length = 0; this.sprays.length = 0; this.grown.length = 0;
     this.rotor = undefined;
   }
 }

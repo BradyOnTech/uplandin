@@ -55,7 +55,7 @@ export class FalconrySystem implements Subsystem {
   private drills: HTMLButtonElement[]=[];
   private fist=new THREE.Vector3();
   private forward=new THREE.Vector3();
-  private offset=new THREE.Vector3(-.43,-.48,-.88);
+  private offset=new THREE.Vector3();
   private lastHandler=new THREE.Vector3();
   private movement=0;
   private pickupFrom=new THREE.Vector3();
@@ -154,6 +154,10 @@ export class FalconrySystem implements Subsystem {
   }
 
   private fistPosition(ctx:Ctx):THREE.Vector3 {
+    // Held to the left on a wide screen; on an upright phone, further in and
+    // further out, so the hawk stands inside the narrower view.
+    const upright=1-THREE.MathUtils.smoothstep(ctx.camera.aspect,.5,1.2);
+    this.offset.set(-.43+upright*.27,-.48-upright*.02,-.88-upright*.30);
     return this.fist.copy(this.offset).applyQuaternion(ctx.camera.quaternion).add(ctx.camera.position);
   }
   private say(message:string):void {this.message=message;this.messageUntil=this.time+3;}
@@ -257,7 +261,8 @@ export class FalconrySystem implements Subsystem {
         this.hunt.recoverQuarry(event.birdId);this.say('Quarry recovered. Whistle the dog on.');
       } else if(event.type==='landed') {
         this.hunt.settleQuarryWorld(event.birdId,event.position.x,event.position.z);this.leaveIn=VIEW.onQuarry;
-      } else if(event.type==='missed') {this.leaveIn=VIEW.onMiss;this.say('Missed. The hawk is coming back.');}
+      } else if(event.type==='missed') {this.leaveIn=VIEW.onMiss;this.say(event.why==='winded'?'Outflown. The hawk is coming back.':'It made cover. The hawk is coming back.');}
+      else if(event.type==='passed')this.say('It broke away. The hawk is coming round.');
       else if(event.type==='recalled') { playWhistle();this.leaveIn=VIEW.onMiss;this.say('Recalled. The hawk is coming back.'); }
       else this.say('Back on the fist. Whistle the dog on.');
     }
@@ -372,7 +377,7 @@ export class FalconrySystem implements Subsystem {
     const descriptions={
       fist:heeled?'Hawk on fist. Whistle the dog on.':'Walk in on the point. Slip at the flush.',
       launching:'Away.',
-      chasing:'In pursuit.',
+      chasing:hawk.wind<.35?'Tiring.':hawk.passes?'Coming round again.':'In pursuit.',
       settling:'Bound.',
       'on-quarry':`Hawk on quarry · ${range} yd`,
       'picking-up':'Picking up.',

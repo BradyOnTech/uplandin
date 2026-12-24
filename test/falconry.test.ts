@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GOSHAWK, GoshawkFlight, clearHeading, rounding, selectSlipTarget, sweptSeparation, type QuarryTarget } from '../src/game/falconry';
+import { GOSHAWK, GoshawkFlight, QuarryEvasion, clearHeading, rounding, selectSlipTarget, sweptSeparation, type FalconryEvent, type QuarryTarget } from '../src/game/falconry';
 import { createThreeHuntSetup } from '../src/game/gameplayMode';
 import { normalizeQuickConfig } from '../src/game/quick';
 import { HuntSimulation } from '../src/game/huntSimulation';
@@ -71,7 +71,7 @@ describe('goshawk flights',()=>{
   });
   it('ends pursuit when quarry reaches cover and can recall without counting a catch or automatic re-slip',()=>{
     const hawk=new GoshawkFlight();hawk.slip(fist,quarry());
-    expect(hawk.step(1/30,fist,[],ground)).toEqual([{type:'missed'}]);
+    expect(hawk.step(1/30,fist,[],ground)).toEqual([{type:'missed',why:'lost'}]);
     for(let i=0;i<300;i++)hawk.step(1/30,fist,[],ground);
     hawk.slip(fist,quarry());
     expect(hawk.recall()).toEqual([{type:'recalled'}]);expect(hawk.recall()).toEqual([]);
@@ -131,6 +131,51 @@ describe('goshawk flights',()=>{
       for(const c of barn)expect(Math.hypot(bird.x-c.x,bird.z-c.y)).toBeGreaterThan(c.radius);
     }
     expect(bird.x).toBeGreaterThan(40);
+  });
+  /** A rooster lining out ahead of the fist, saving itself as it does in the field. */
+  const chase=(seed:number,delay:number)=>{
+    const hawk=new GoshawkFlight(),evasion=new QuarryEvasion(seed),body={x:8,y:1.4,z:0,vxW:0,vzW:0,airMs:0};
+    const events:string[]=[];let turned=0;
+    for(let i=0;i<30*16;i++){
+      body.airMs+=1000/30;const speed=17*Math.min(1,body.airMs/1300);body.vxW=speed;body.vzW=0;
+      if(hawk.phase==='launching'||hawk.phase==='chasing')evasion.step(body,hawk,1/30);
+      turned=Math.max(turned,Math.abs(Math.atan2(body.vzW,body.vxW)));
+      body.x+=body.vxW/30;body.z+=body.vzW/30;
+      const q={id:1,x:body.x,y:body.y,z:body.z,vx:body.vxW,vy:0,vz:body.vzW};
+      if(!hawk.flights&&body.airMs>=delay*1000)hawk.slip(fist,q);
+      for(const e of hawk.step(1/30,fist,[q],ground))events.push(e.type);
+      if(events.includes('bound')||events.includes('missed'))break;
+    }
+    return {hawk,evasion,events,turned};
+  };
+  it('rewards a prompt slip: the later the hawk goes, the fewer it catches',()=>{
+    const share=(delay:number)=>{let n=0;for(let seed=1;seed<=80;seed++)n+=chase(seed*13,delay).hawk.catches;return n/80;};
+    const quick=share(.3),usual=share(.9),late=share(2.4);
+    expect(quick).toBeGreaterThan(.65);
+    expect(usual).toBeGreaterThan(.35);expect(usual).toBeLessThan(quick);
+    expect(late).toBeLessThan(usual-.2);
+  });
+  it('lets a pressed bird break across the hawk, which comes round for another pass',()=>{
+    const flights=Array.from({length:40},(_,i)=>chase(i*13+5,.9));
+    const passed=flights.filter(f=>f.events.includes('passed'));
+    expect(passed.length).toBeGreaterThan(10);
+    expect(passed.every(f=>f.evasion.breaks>0&&f.turned>.6)).toBe(true);
+    expect(passed.some(f=>f.hawk.catches===1)).toBe(true);
+    // The same bird flies the same way every time.
+    expect(chase(44,.9).events).toEqual(chase(44,.9).events);
+  });
+  it('gives a bird still clawing up out of the cover no break to make',()=>{
+    const evasion=new QuarryEvasion(3),body={x:1,y:1,z:0,vxW:6,vzW:0,airMs:500};
+    evasion.step(body,{position:{x:0,y:1,z:0},velocity:{x:20,y:0,z:0}},1/30);
+    expect(evasion.breaks).toBe(0);
+    body.airMs=1500;evasion.step(body,{position:{x:0,y:1,z:0},velocity:{x:20,y:0,z:0}},1/30);
+    expect(evasion.breaks).toBe(1);
+  });
+  it('spends its sprint and gives up a chase it has lost',()=>{
+    const hawk=new GoshawkFlight(),q=quarry(30,20);hawk.slip(fist,q);
+    expect(hawk.wind).toBe(1);let ended:FalconryEvent|undefined;
+    for(let i=0;i<30*13&&!ended;i++){q.x+=20/30;ended=hawk.step(1/30,fist,[q],ground).find(e=>e.type==='missed');}
+    expect(ended).toEqual({type:'missed',why:'winded'});expect(hawk.wind).toBeLessThan(.3);expect(hawk.elapsed).toBeLessThan(10);
   });
   it('uses swept interception for a fast crossing and does not intersect a nearby parallel pass',()=>{
     expect(sweptSeparation({x:-2,y:0,z:0},{x:2,y:0,z:0})).toBe(0);

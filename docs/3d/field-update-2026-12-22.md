@@ -44,6 +44,8 @@ Before a turn, the wind readout shows the target and countdown (for example **BR
 
 Start a [goshawk practice flight](../../index3d.html?play=quick&method=goshawk&practice=slip). Walk in on the point, face the flush and press `Space`. The view goes with the hawk, then returns to you after the catch or miss. Press `F` to come back early, or to go out again while the hawk is flying. You stay where you were standing the whole time.
 
+Slip promptly. The hawk has about five seconds of sprint, and the later it goes the fewer it catches. A pressed bird breaks across it at the last moment; while the hawk has wind left it comes round for another pass, and when it is outflown it gives up and returns.
+
 After a catch, walk to the hawk and press `E` within arm’s reach. With reduced motion on, the view stays with you unless you press `F`. On a phone, **Follow hawk** does the same as `F`.
 
 ## Cattail Coverts entries

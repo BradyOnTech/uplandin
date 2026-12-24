@@ -56,11 +56,11 @@ The drill retains one holding rooster, a finished dog, favorable scent and a nea
 
 **Implementation**
 
-`src/game/falconry.ts` owns pursuit, commitment to one quarry, swept interception, recall, landing and handler recovery in metres and seconds. The existing 3D bird controller supplies live quarry positions and velocities; nearby quarry can jink in response to pursuit. Both advance on the existing fixed 30 Hz clock. This slice adds a shared pursuit model without moving the existing shotgun flight controller out of the 3D adapter.
+`src/game/falconry.ts` owns pursuit, commitment to one quarry, swept interception, recall, landing and handler recovery in metres and seconds. The existing 3D bird controller supplies live quarry positions and velocities; a pressed quarry breaks across the hawk's line. Both advance on the existing fixed 30 Hz clock. This slice adds a shared pursuit model without moving the existing shotgun flight controller out of the 3D adapter.
 
 A caught bird enters `held`, which the dog cannot retrieve. The hunt records the catch once, waits for the completed hand pickup before bag credit, and blocks ending the session while the hawk is away or quarry remains held. The dog returns toward the handler during the flight. After a catch it approaches a spot beside the hawk and takes a down stay, remaining there as the hunter walks in. A whistle does not release that stay while the hawk holds quarry. After pickup, whistle to resume hunting. Shotgun construction and input are disabled in falconry.
 
-The model and glove are editable procedural studies in `src/three/assets/goshawk.ts`. They can be replaced by a finished asset without changing hunt rules. The current bird uses pale cream and taupe plumage from the supplied references, with stronger streaks on the breast and nape, a pale eyebrow and yellow iris.
+The hawk is an editable procedural study in `src/three/assets/goshawk.ts`, its feathers in `plumage.ts` and the gauntlet in `falconryGlove.ts`. They can be replaced by a finished asset without changing hunt rules. The current bird uses pale cream and taupe plumage from the supplied references, with stronger streaks on the breast and nape, a pale eyebrow and yellow iris.
 
 **Validation**
 
@@ -147,9 +147,33 @@ At the slip the picture leaves the hunter and rides behind the hawk, on the line
 | Wings | `assets/goshawk.ts` | Open wings with an arm, a hand and separate primaries; flap, glide, strike, flare, mantle and struggle poses. |
 | Panel | `falconry.css` | One low strip showing only what can be done now. The hunter's compass, dog bearings and key list hide while the view is away. |
 
-The camera never decides the chase. Catch radius, speed limits and the pursuit limit are unchanged. Twelve practice seeds, each slipped at 0.35 and 0.9 seconds, were caught 24 times out of 24 both before and after, at nearly the same times. A prompt practice slip therefore almost always succeeds; that is a tuning question left open.
+The camera never decides the chase. It changed no catch radius, speed or time limit. A prompt slip almost always succeeded at that point (24 of 24 practice flights); the next section changes that.
 
 Checks: `test/flightCamera.test.ts`, the strike, landing and avoidance cases in `test/falconry.test.ts`, and `tools3d/falconry-playthrough.mjs`, which now asserts that the view follows, the hunter does not move and the view comes home. In real time on an M2 the slip and chase held 60 frames a second on high and lite with no slow frame. The packaged build repeated a catch and a miss with real key input. No physical phone has been used.
+
+**A chase that can be lost, a new hawk, and trees up close (December 23)**
+
+| Part | Where | What to know |
+| --- | --- | --- |
+| The quarry's break | `QuarryEvasion`, `EVASION` in `game/falconry.ts` | A pressed bird snaps across the hawk's line, holds the turn, then needs a moment before it can do it again, each time a little weaker. It cannot break until it has cleared the cover. The hawk reads a turn 0.13 seconds late and, once committed to a strike, turns less, so a well-timed break carries it past. |
+| The hawk's wind | `GOSHAWK`, `GoshawkFlight.wind` | Five seconds of sprint, then it fades to 68% of its speed over 2.6 seconds. A chase it can no longer win ends with "Outflown"; one lost in cover ends with "It made cover". |
+| Another pass | the `passed` event | A hawk carried past comes round while it still has the wind for it. |
+| Speed | `subsystems/birds.ts` | A hawk's quarry no longer gets the burst given to birds leaving a gun's range. |
+| The hawk | `assets/goshawk.ts`, `assets/plumage.ts` | One feather atlas laid over lofted surfaces. About 33,000 triangles in 15 meshes, down from 169,000 in 55. |
+| The gauntlet | `assets/falconryGlove.ts` | A closed hand with stitched cuff, jesses and sleeve, in three meshes. On an upright phone the fist moves inward; the hawk used to stand outside the picture there. |
+| Leaves | `plainsTree.ts`, `subsystems/nearSprays.ts` | Beside the eye the leaf masses of a tree draw in and separate leaves grow out to replace them, by distance, so nothing pops. Only trees within 62 metres (34 on lite) draw leaves. Positions and obstacles are unchanged. |
+| Red cedars | `buildRedCedar`, `cedarFronds` | The two-tiered cones are now one dense spire, with feathery fronds near the eye. |
+
+No dice decide a catch: the same bird, slipped at the same moment, flies the same way. Twelve practice seeds gave this, by how long after the flush the hawk was slipped (two late runs never had a bird to slip at):
+
+| Slip after | Caught |
+| --- | --- |
+| 0.3 s | 11 of 12 |
+| 0.9 s | 8 of 11 |
+| 1.6 s | 8 of 11 |
+| 2.4 s | 1 of 12 |
+
+Checks: `test/falconry.test.ts` (slip timing, breaks, wind), `test/falconryAssets.test.ts` (sound surfaces, triangle budgets, feet on the glove, near-tree culling). The hawk stayed in frame through 18 recorded flights, six of them at phone size. The slip and chase held 60 frames a second on an M2 at high and lite.
 
 A playable hawk remains open. It can supply `GoshawkGuidance`; turn limits, ground clearance and catch adjudication stay in `GoshawkFlight`.
 

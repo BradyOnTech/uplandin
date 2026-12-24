@@ -41,7 +41,10 @@ const SPECIES: Record<PlainsTreeSpecies, SpeciesShape> = {
     bark: 0x7e7667, leaves: [0x8e9a4e, 0xa7a355, 0x7f8c48, 0xb59c4c] },
 };
 
-export interface PlainsTreeGeometry { wood: THREE.BufferGeometry; foliage: THREE.BufferGeometry; triangles: number }
+/** One mass of leaves in a crown, at unit height, and where its faces are. */
+export interface LeafMass { center: THREE.Vector3; radius: number; color: THREE.Color; shade: number; firstVertex: number; vertices: number }
+export interface PlainsTreeGeometry { wood: THREE.BufferGeometry; foliage: THREE.BufferGeometry; triangles: number;
+  masses: LeafMass[]; /** Middle of the crown. */ middle: THREE.Vector3; leaves: readonly number[]; trunk: number }
 
 export function buildPlainsTree(species: PlainsTreeSpecies, seed: number, detail: 'full' | 'distant' = 'full'): PlainsTreeGeometry {
   const shape = SPECIES[species], rng = mulberry32(seed);
@@ -78,6 +81,7 @@ export function buildPlainsTree(species: PlainsTreeSpecies, seed: number, detail
     limb(mid, to, (r0 + r1) / 2, r1, sides);
   };
 
+  const masses: LeafMass[] = [];
   const ico = new THREE.IcosahedronGeometry(1, 0).toNonIndexed();
   const icoPos = ico.getAttribute('position') as THREE.BufferAttribute;
   const clump = (center: THREE.Vector3, radius: number, crownCenter: THREE.Vector3) => {
@@ -85,6 +89,7 @@ export function buildPlainsTree(species: PlainsTreeSpecies, seed: number, detail
     // Clumps deep in the crown or on its shaded underside are darker.
     const outward = center.clone().sub(crownCenter);
     const exposure = THREE.MathUtils.clamp(.55 + outward.y * 1.6 + outward.length() * 1.1, .55, 1.08);
+    masses.push({ center: center.clone(), radius, color: base.clone(), shade: exposure, firstVertex: leaves.length / 3, vertices: icoPos.count });
     const jitter = new Map<string, THREE.Vector3>();
     const vertex = (i: number) => {
       const p = new THREE.Vector3().fromBufferAttribute(icoPos, i);
@@ -172,5 +177,139 @@ export function buildPlainsTree(species: PlainsTreeSpecies, seed: number, detail
     geometry.computeBoundingSphere();
     return geometry;
   };
-  return { wood: build(wood, woodColor), foliage: build(leaves, leafColor), triangles: (wood.length + leaves.length) / 9 };
+  for (const mass of masses) { mass.center.divideScalar(top); mass.radius /= top; }
+  return { wood: build(wood, woodColor), foliage: build(leaves, leafColor), triangles: (wood.length + leaves.length) / 9,
+    masses, middle: center.divideScalar(top), leaves: shape.leaves, trunk: shape.trunk * 1.25 / top };
+}
+
+/** Let each leaf mass take light as a round body of leaves: the facets stay
+ * in the outline and stop reading as cut stone. */
+export function roundCrown(tree: PlainsTreeGeometry, roundness = .72): void {
+  const at = tree.foliage.getAttribute('position'), normals = tree.foliage.getAttribute('normal');
+  const p = new THREE.Vector3(), n = new THREE.Vector3(), out = new THREE.Vector3();
+  // Where each mass draws in to when its leaves take over beside the eye.
+  const middles = new Float32Array(at.count * 3);
+  tree.foliage.setAttribute('massAt', new THREE.BufferAttribute(middles, 3));
+  for (const mass of tree.masses) for (let i = mass.firstVertex; i < mass.firstVertex + mass.vertices; i++) {
+    p.fromBufferAttribute(at, i); n.fromBufferAttribute(normals, i); mass.center.toArray(middles, i * 3);
+    out.copy(p).sub(mass.center).normalize().multiplyScalar(.65).add(p.sub(tree.middle).normalize().multiplyScalar(.35)).normalize();
+    n.lerp(out, roundness).normalize(); normals.setXYZ(i, n.x, n.y, n.z);
+  }
+}
+
+/** Sprays of leaves standing out of the leaf masses, for the trees near the
+ * eye. Each vertex knows where its spray is rooted (`sprayRoot`), so the
+ * material can grow it out of the crown as the eye comes near. `leafM` is a
+ * leaf cluster's length for a tree of `heightM`. */
+export function leafSprays(tree: PlainsTreeGeometry, seed: number, heightM: number, perMass: number, leafM = .30): THREE.BufferGeometry {
+  const rng = mulberry32(seed), size = leafM / heightM;
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], root: number[] = [];
+  const d = new THREE.Vector3(), from = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), normal = new THREE.Vector3(), tone = new THREE.Color(), drop = new THREE.Vector3(0, -1, 0);
+  const typical = tree.masses.reduce((sum, mass) => sum + mass.radius, 0) / Math.max(1, tree.masses.length);
+  const vertex = (p: THREE.Vector3, shade: number) => { pos.push(p.x, p.y, p.z); nor.push(normal.x, normal.y, normal.z); col.push(tone.r * shade, tone.g * shade, tone.b * shade); root.push(from.x, from.y, from.z); };
+  for (const mass of tree.masses) {
+    const count = Math.round(perMass * THREE.MathUtils.clamp((mass.radius / typical) ** 2, .5, 2.6));
+    for (let i = 0; i < count; i++) {
+      do d.set(rng() * 2 - 1, rng() * 2 - 1, rng() * 2 - 1); while (d.lengthSq() > 1 || d.lengthSq() < .02);
+      d.normalize();
+      from.set(d.x * mass.radius, d.y * mass.radius * .82, d.z * mass.radius).multiplyScalar(.60 + rng() * .32).add(mass.center);
+      // Nothing grows where another mass already covers it.
+      if (tree.masses.some(other => other !== mass && other.center.distanceTo(from) < other.radius * .66)) continue;
+      normal.copy(from).sub(tree.middle).normalize().multiplyScalar(.4).addScaledVector(d, .75).normalize();
+      const twig = new THREE.Vector3(rng() - .5, rng() - .5, rng() - .5).multiplyScalar(2.3).add(d).addScaledVector(drop, .25).normalize();
+      tone.copy(mass.color).lerp(new THREE.Color(tree.leaves[Math.floor(rng() * tree.leaves.length)]), .35);
+      const shade = mass.shade * THREE.MathUtils.lerp(.72, 1.12, THREE.MathUtils.smoothstep(d.y, -.8, .7)) * (.86 + rng() * .3);
+      // Three leaves to a spray: one leading, one off each side of the twig.
+      for (let leaf = 0; leaf < 3; leaf++) {
+        const long = size * (.72 + rng() * .56) * (leaf ? .82 : 1);
+        side.set(rng() - .5, rng() - .5, rng() - .5).cross(twig).normalize();
+        way.copy(twig).addScaledVector(side, leaf ? (leaf === 1 ? .9 : -.9) : 0).normalize();
+        const base = from.clone().addScaledVector(twig, size * (leaf ? .15 + rng() * .5 : .55)), across = new THREE.Vector3().crossVectors(way, normal).normalize();
+        across.addScaledVector(normal, (rng() - .5) * .9).normalize();
+        const mid = base.clone().addScaledVector(way, long * .46), tip = base.clone().addScaledVector(way, long).addScaledVector(drop, long * .12), wide = long * .30;
+        const left = mid.clone().addScaledVector(across, wide), right = mid.clone().addScaledVector(across, -wide), light = shade * (.88 + rng() * .24);
+        vertex(base, light * .8); vertex(left, light); vertex(tip, light * 1.08);
+        vertex(base, light * .8); vertex(tip, light * 1.08); vertex(right, light * .94);
+      }
+    }
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geometry.setAttribute('sprayRoot', new THREE.Float32BufferAttribute(root, 3));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** Eastern red cedar at unit height and unit base radius: a dense dark spire,
+ * branched to the ground, its outline broken by upswept sprays. */
+export function buildRedCedar(seed: number): THREE.BufferGeometry {
+  const rng = mulberry32(seed), pos: number[] = [], nor: number[] = [], col: number[] = [];
+  const DARK = new THREE.Color(0x435039), GREEN = new THREE.Color(0x66754a), RUST = new THREE.Color(0x8c7850), tone = new THREE.Color();
+  const root: number[] = [], reach = cedarReach(rng() * 9);
+  const put = (p: THREE.Vector3, n: THREE.Vector3, c: THREE.Color, k: number, from = p) => { pos.push(p.x, p.y, p.z); nor.push(n.x, n.y, n.z); col.push(c.r * k, c.g * k, c.b * k); root.push(from.x, from.y, from.z); };
+  const RINGS = 9, SIDES = 11;
+  const ring = (r: number, k: number) => { const y = r / RINGS, a = (k % SIDES) / SIDES * Math.PI * 2 + (r % 2) * .28, w = reach(y, a) * .90; return new THREE.Vector3(Math.cos(a) * w, y, Math.sin(a) * w); };
+  // Unit height is several times unit radius once scaled, so light the spire as the slim thing it is.
+  const facing = (p: THREE.Vector3) => new THREE.Vector3(p.x, .30 * Math.hypot(p.x, p.z) + .02, p.z).normalize();
+  for (let r = 0; r < RINGS; r++) for (let k = 0; k < SIDES; k++) {
+    const a = ring(r, k), b = ring(r, k + 1), c = ring(r + 1, k), d = ring(r + 1, k + 1), dark = .74 + rng() * .30;
+    for (const [i, j, l] of [[a, c, b], [b, c, d]]) for (const v of [i, j, l]) put(v, facing(v), DARK, dark * (.8 + v.y * .35));
+  }
+  const SPRAYS = 210;
+  for (let i = 0; i < SPRAYS; i++) {
+    const y = Math.pow(rng(), 1.25) * .95, a = rng() * Math.PI * 2, w = reach(y, a), out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), side = new THREE.Vector3(-out.z, 0, out.x);
+    const base = out.clone().multiplyScalar(w * .80).setY(y), long = (.20 + rng() * .16) * (.45 + w * .6), rise = .055 + rng() * .05, n = facing(base).addScaledVector(side, (rng() - .5) * .8).normalize();
+    const tip = base.clone().addScaledVector(out, long).addScaledVector(side, (rng() - .5) * long * .8); tip.y += rise;
+    const low = base.clone().addScaledVector(out, long * .5).addScaledVector(side, long * .34), high = base.clone().addScaledVector(out, long * .42).addScaledVector(side, -long * .34); low.y += rise * .15; high.y += rise * .62;
+    tone.copy(DARK).lerp(GREEN, .35 + rng() * .65).lerp(RUST, rng() < .3 ? rng() * .55 : 0);
+    const k = .86 + rng() * .3;
+    put(base, n, tone, k * .68, base); put(low, n, tone, k * .92, base); put(tip, n, tone, k * 1.14, base);
+    put(base, n, tone, k * .68, base); put(tip, n, tone, k * 1.14, base); put(high, n, tone, k, base);
+  }
+  return rooted(pos, nor, col, root);
+}
+
+/** Skirt drawn in at the ground, fullest a quarter of the way up. */
+function cedarReach(phase: number): (y: number, a: number) => number {
+  return (y, a) => (THREE.MathUtils.smoothstep(y, -.08, .16) * .35 + .65) * Math.pow(Math.max(0, 1 - y), .78)
+    * (.92 + .10 * Math.sin(a * 3 + phase + y * 7) + .07 * Math.sin(a * 5 - phase + y * 17));
+}
+
+/** Vertices that each know the point they grow from, for the near and far forms to trade places by. */
+function rooted(pos: number[], nor: number[], col: number[], root: number[]): THREE.BufferGeometry {
+  const geometry = new THREE.BufferGeometry();
+  for (const [name, list] of [['position', pos], ['normal', nor], ['color', col], ['sprayRoot', root]] as const) geometry.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/** The feathery fronds of the cedar `buildRedCedar(seed)`, for beside the eye:
+ * a slim stem with slivers either side, sweeping up and out of the spire. */
+export function cedarFronds(seed: number, count: number, size = 1): THREE.BufferGeometry {
+  const pos: number[] = [], nor: number[] = [], col: number[] = [], root: number[] = [];
+  const reach = cedarReach(mulberry32(seed)() * 9), rng = mulberry32(seed ^ 0x3f0d), tone = new THREE.Color();
+  const DARK = new THREE.Color(0x3d4a34), GREEN = new THREE.Color(0x74845a), RUST = new THREE.Color(0x8c7850);
+  // A cedar stands a little over four times as tall as its radius.
+  const TALL = 4.4, at = (p: THREE.Vector3) => new THREE.Vector3(p.x, p.y / TALL, p.z);
+  for (let i = 0; i < count; i++) {
+    // Evenly over the spire's surface, by rejection on its girth.
+    let y = rng() * .97; const a = rng() * Math.PI * 2; while (rng() > .12 + reach(y, a)) y = rng() * .97;
+    const w = reach(y, a), out = new THREE.Vector3(Math.cos(a), 0, Math.sin(a)), across = new THREE.Vector3(-out.z, 0, out.x);
+    const base = out.clone().multiplyScalar(w * (.66 + rng() * .20)).setY(y * TALL);
+    const along = out.clone().addScaledVector(across, (rng() - .5) * 1.1).setY(.35 + rng() * .9 + y * .7).normalize();
+    const flat = new THREE.Vector3().crossVectors(along, out.clone().applyAxisAngle(along, (rng() - .5) * 2.2)).normalize();
+    const long = (.32 + rng() * .24) * (.42 + w * .58) * size, normal = new THREE.Vector3(out.x, .3, out.z).addScaledVector(across, (rng() - .5) * .9).normalize();
+    tone.copy(DARK).lerp(GREEN, .25 + rng() * .75).lerp(RUST, rng() < .22 ? rng() * .5 : 0);
+    const from = at(base), light = .82 + rng() * .32;
+    const point = (t: number, s: number) => at(base.clone().addScaledVector(along, long * t).addScaledVector(flat, long * s).setY(base.y + along.y * long * t + flat.y * long * s - long * .16 * t * t));
+    const sliver = (t0: number, s0: number, t1: number, s1: number, t2: number, s2: number) => {
+      for (const [t, s] of [[t0, s0], [t1, s1], [t2, s2]]) {
+        const p = point(t, s), k = light * (.5 + .72 * t);
+        pos.push(p.x, p.y, p.z); nor.push(normal.x, normal.y, normal.z); col.push(tone.r * k, tone.g * k, tone.b * k); root.push(from.x, from.y, from.z);
+      }
+    };
+    sliver(0, -.075, 0, .075, 1, 0);
+    for (const side of [-1, 1]) for (const t of [.16, .42]) sliver(t, 0, t + .22, 0, t + .36, side * (.30 - t * .22));
+  }
+  return rooted(pos, nor, col, root);
 }

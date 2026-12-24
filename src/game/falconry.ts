@@ -12,13 +12,22 @@ export type GoshawkGuidance = (subject: {position: FlightPoint; heading: number}
 export type GoshawkPhase = 'fist' | 'launching' | 'chasing' | 'settling' | 'on-quarry' | 'picking-up' | 'returning';
 export type FalconryEvent = { type: 'bound' | 'recovered'; birdId: number; position: FlightPoint }
   | { type: 'landed'; birdId: number; position: FlightPoint }
-  | { type: 'missed' | 'recalled' | 'returned' };
+  | { type: 'missed'; why: 'winded' | 'lost' }
+  | { type: 'passed' | 'recalled' | 'returned' };
 /** Moves a point off ground the handler could not walk to. */
 export type HawkGround = (at: { x: number; z: number }) => { x: number; z: number };
 export const GOSHAWK = {
   slipRange: 55, catchRadius: .65, recoveryRange: 1.35, pickupSeconds: 1.15,
   launchSeconds: .42, maxPursuitSeconds: 12, speed: 23, acceleration: 13,
   turnRate: 2.5, returnSpeed: 15,
+  /** A goshawk is a sprinter: full speed this long, then it fades to a share of it. */
+  sprintSeconds: 5, fadeSeconds: 2.6, windedShare: .68,
+  /** Feet thrown forward for the bind, it is committed: inside this range it steers this much less. */
+  commitRange: 3.2, commitTurn: .42,
+  /** It answers what the quarry did this long ago. */
+  reaction: .13,
+  /** A pass is a miss inside this many metres; blown and falling back past this, it gives up. */
+  passRange: 2.4, giveUpRange: 6, blownSeconds: 1.2,
   /** Bound together they carry on, dropping, and drag to a stop on the ground. */
   boundCarry: .62, boundGravity: 8.5, boundFall: 7, airDrag: 1.7, groundDrag: 5.5,
   /** How fast a pair down past a fence or on a rock is worked back to open ground. */
@@ -101,6 +110,14 @@ export class GoshawkFlight {
   private speed = 0;
   private previousQuarry: FlightPoint | null = null;
   private groundSeconds = 0;
+  /** How the quarry was flying, as the hawk has taken it in so far. */
+  private read: { x: number; y: number; z: number } | null = null;
+  private nearest = Infinity;
+  /** Passes at this quarry that failed to bind. */
+  passes = 0;
+
+  /** The sprint it has left: 1 fresh, 0 blown. */
+  get wind(): number { return 1-clamp((this.elapsed-GOSHAWK.sprintSeconds)/GOSHAWK.fadeSeconds,0,1); }
 
   get holdsDog(): boolean { return this.phase !== 'fist'; }
   get canEnd(): boolean { return this.phase === 'fist'; }
@@ -111,6 +128,7 @@ export class GoshawkFlight {
     this.targetId=target.id; this.previousQuarry={...target};
     this.heading=Math.atan2(target.z-origin.z,target.x-origin.x);
     this.phase='launching'; this.phaseSeconds=0; this.elapsed=0; this.speed=5;
+    this.read={x:target.vx,y:target.vy,z:target.vz};this.nearest=Infinity;this.passes=0;
     this.flights++;
     return true;
   }
@@ -161,9 +179,11 @@ export class GoshawkFlight {
     const quarry=returning ? undefined : targets.find(q=>q.id===this.targetId);
     this.elapsed+=dt;
     if (!returning && (!quarry || this.elapsed>GOSHAWK.maxPursuitSeconds)) {
-      this.phase='returning';this.targetId=null;this.misses++;this.phaseSeconds=0;
-      return [{type:'missed'}];
+      return this.giveUp(quarry ? 'winded' : 'lost');
     }
+    const gap=quarry ? distance(this.position,quarry) : 0;
+    const blown=this.elapsed-GOSHAWK.sprintSeconds-GOSHAWK.fadeSeconds;
+    if (quarry && (this.wind<.3 && gap>GOSHAWK.giveUpRange || blown>GOSHAWK.blownSeconds)) return this.giveUp('winded');
     const destination=quarry ?? fist;
     // At the glove, flare and reach for the hand rather than continuing a
     // banked turn. The hand moves as the handler watches the approaching hawk;
@@ -180,16 +200,22 @@ export class GoshawkFlight {
       return [];
     }
     const before={...this.position};
-    const lead=quarry ? clamp(distance(before,quarry)/55,.06,.38) : 0;
-    const aim=quarry && this.guidance ? this.guidance({position:{...before},heading:this.heading},{...quarry}) : {x:destination.x+(quarry?.vx ?? 0)*lead,y:destination.y+(quarry?.vy ?? 0)*lead,z:destination.z+(quarry?.vz ?? 0)*lead};
+    const lead=quarry ? clamp(gap/55,.06,.38) : 0,seen=1-Math.exp(-dt/GOSHAWK.reaction);
+    const read=this.read ??= {x:0,y:0,z:0};
+    if (quarry) {read.x+=(quarry.vx-read.x)*seen;read.y+=(quarry.vy-read.y)*seen;read.z+=(quarry.vz-read.z)*seen;}
+    // Where the quarry would be had it flown on as the hawk last understood.
+    const behind=quarry ? Math.min(GOSHAWK.reaction,gap/20) : 0;
+    const aim=quarry && this.guidance ? this.guidance({position:{...before},heading:this.heading},{...quarry}) : quarry
+      ? {x:quarry.x+(read.x-quarry.vx)*behind+read.x*lead,y:quarry.y+(read.y-quarry.vy)*behind+read.y*lead,z:quarry.z+(read.z-quarry.vz)*behind+read.z*lead} : {...fist};
     const tx=aim.x,tz=aim.z;
     let desired=Math.atan2(tz-before.z,tx-before.x);
     // Above the roofs and crowns there is nothing to go round.
     if (solids && before.y-ground(before.x,before.z)<8 && distance(before,destination)>1.5) desired=clearHeading(before,desired,solids);
-    const turn=clamp(wrap(desired-this.heading),-GOSHAWK.turnRate*dt,GOSHAWK.turnRate*dt);
+    const agility=GOSHAWK.turnRate*(quarry && gap<GOSHAWK.commitRange ? GOSHAWK.commitTurn : 1)*dt;
+    const turn=clamp(wrap(desired-this.heading),-agility,agility);
     this.heading+=turn;
     const turnCost=1-.23*Math.min(1,Math.abs(turn)/Math.max(.001,GOSHAWK.turnRate*dt));
-    let maxSpeed=(returning ? GOSHAWK.returnSpeed : GOSHAWK.speed)*turnCost;
+    let maxSpeed=(returning ? GOSHAWK.returnSpeed : GOSHAWK.speed*(GOSHAWK.windedShare+(1-GOSHAWK.windedShare)*this.wind))*turnCost;
     if (returning) maxSpeed=Math.min(maxSpeed,Math.max(1,distance(before,fist)*2))*Math.max(.15,Math.cos(wrap(desired-this.heading)));
     this.speed+=clamp(maxSpeed-this.speed,-18*dt,GOSHAWK.acceleration*dt);
     const nx=before.x+Math.cos(this.heading)*this.speed*dt;
@@ -213,8 +239,18 @@ export class GoshawkFlight {
         return [{type:'bound',birdId:quarry.id,position:{...this.position}}];
       }
       this.previousQuarry={...quarry};
+      // Close by and drawing away again: that pass failed, and it comes round.
+      const now=distance(this.position,quarry);
+      if (now<this.nearest) this.nearest=now;
+      else if (this.nearest<GOSHAWK.passRange && now>this.nearest+1.6) {this.nearest=Infinity;this.passes++;return [{type:'passed'}];}
+      else if (this.nearest>=GOSHAWK.passRange) this.nearest=now;
     }
     return [];
+  }
+
+  private giveUp(why: 'winded' | 'lost'): FalconryEvent[] {
+    this.phase='returning';this.targetId=null;this.misses++;this.phaseSeconds=0;
+    return [{type:'missed',why}];
   }
 
   /** Locked together, hawk and quarry fall, strike the ground and drag to a stop. */
@@ -239,17 +275,58 @@ export class GoshawkFlight {
   }
 }
 
-/** Threatened quarry jinks sideways. Cover remains its escape destination.
- * This changes flight geometry, so both the hawk and the player see the miss.
- */
-export function evadeGoshawk(body: FlightPoint & {vxW:number;vzW:number;airMs:number}, id:number, hawk: FlightPoint): void {
-  const d=distance(body,hawk);
-  if (d>11 || d<.01) return;
-  const sign=id%2 ? 1 : -1;
-  const angle=sign*.55*(1-d/11)*Math.sin(body.airMs/1000*5.5);
-  const vx=body.vxW,vz=body.vzW;
-  body.vxW=vx*Math.cos(angle)-vz*Math.sin(angle);
-  body.vzW=vx*Math.sin(angle)+vz*Math.cos(angle);
+export const EVASION = {
+  /** Seconds in the air before a bird can do anything but climb: a quick slip beats it. */
+  ready: 1.15,
+  /** It breaks when the hawk will be on it this soon, or is this near. */
+  contactSeconds: .30, contactRange: 2.6,
+  /** The break: how far it turns, how fast, and how long it holds the new line. */
+  turn: [.85, 1.45], snapSeconds: .22, holdSeconds: .55, easeSeconds: 1.3,
+  /** Then it needs a moment, and each break is a little weaker than the last. */
+  restSeconds: 1.0, tire: .80,
+} as const;
+
+/** How a hunted bird saves itself: it weaves while pressed and, at the last
+ * moment, breaks hard across the hawk, whose speed carries it past. It only
+ * changes the flight, so both the hawk and the player see why one is missed.
+ * Every bird flies its own, repeatable way. */
+export class QuarryEvasion {
+  breaks = 0;
+  private offset = 0;
+  private aim = 0;
+  private held = 0;
+  private rest = 0;
+  private readonly nerve: number;
+  private readonly twist: number;
+
+  constructor(seed: number) {
+    const mix=(n: number) => { const v=Math.sin(seed*12.9898+n*78.233)*43758.5453;return v-Math.floor(v); };
+    this.nerve=mix(1);this.twist=mix(2);
+  }
+
+  /** Turns this tick's velocity, which its flight line sets afresh each tick. */
+  step(body: FlightPoint & { vxW: number; vzW: number; airMs: number }, hawk: { position: FlightPoint; velocity: FlightPoint }, dt: number): void {
+    const d=distance(body,hawk.position),speed=Math.hypot(body.vxW,body.vzW);
+    this.rest=Math.max(0,this.rest-dt);
+    if (speed<.5) return;
+    const heading=Math.atan2(body.vzW,body.vxW),flown=heading+this.offset;
+    const dx=body.x-hawk.position.x,dz=body.z-hawk.position.z;
+    const closing=((hawk.velocity.x-Math.cos(flown)*speed)*dx+(hawk.velocity.z-Math.sin(flown)*speed)*dz)/Math.max(.1,d);
+    const soon=d<EVASION.contactRange || (closing>1 && d/closing<EVASION.contactSeconds+this.nerve*.10);
+    if (this.held>0) this.held-=dt;
+    else if (soon && this.rest<=0 && d<14 && body.airMs>EVASION.ready*1000) {
+      // Away from the side the hawk is coming in on; dead astern, its own habit.
+      const across=Math.sin(Math.atan2(dz,dx)-flown),side=Math.abs(across)>.10 ? Math.sign(across) : (this.breaks+(this.twist>.5 ? 1 : 0))%2 ? 1 : -1;
+      const [least,most]=EVASION.turn;
+      this.aim=clamp(this.offset+side*(least+(most-least)*((this.nerve+this.breaks*.37)%1))*Math.pow(EVASION.tire,this.breaks),-1.7,1.7);
+      this.held=EVASION.holdSeconds;this.rest=EVASION.restSeconds+EVASION.holdSeconds+this.twist*.5;this.breaks++;
+    } else this.aim*=Math.exp(-dt/EVASION.easeSeconds);
+    const rate=(this.held>0 ? EVASION.turn[1]/EVASION.snapSeconds : 2.2)*dt;
+    this.offset+=clamp(this.aim-this.offset,-rate,rate);
+    const weave=d<11 ? (this.twist>.5 ? 1 : -1)*.30*(1-d/11)*Math.sin(body.airMs/1000*5.5) : 0;
+    const to=heading+this.offset+weave;
+    body.vxW=Math.cos(to)*speed;body.vzW=Math.sin(to)*speed;
+  }
 }
 
 /** A bird pressed low by a hawk goes round a barn or a tree, not through it. */
