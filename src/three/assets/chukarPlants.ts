@@ -95,6 +95,8 @@ class PlantSurface {
     }
   }
 
+  vertices():number[] { return this.positions; }
+
   geometry(kind:string):THREE.BufferGeometry {
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(this.positions,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(this.colors,3));g.computeVertexNormals();g.computeBoundingSphere();
@@ -186,8 +188,81 @@ export function chukarSageGeometry(lite:boolean):THREE.BufferGeometry {
   // the trunks' feet show beneath; full cores give the bush its silver
   // mass at a distance.
   const lobes=[{c:[0,.7,0] as Point,r:[.36,.2,.32] as Point},...tips.flat().map(t=>({c:[t[0]*1.12,t[1]+.02,t[2]*1.12] as Point,r:[.25+rng()*.06,.16+rng()*.04,.23+rng()*.05] as Point}))];
-  lobes.forEach((lobe,i)=>{if(lite&&i>=4)return;surface.leafyLobe(lobe.c,lobe.r,lite?5:9,lite?.17:.11,rng,lite,.8);});
+  // Each lobe's middle, so its mass can draw in where sprigs take over (sageSprigGeometry).
+  const massAt:number[]=surface.vertices().slice();
+  lobes.forEach((lobe,i)=>{if(lite&&i>=4)return;surface.leafyLobe(lobe.c,lobe.r,lite?5:9,lite?.17:.11,rng,lite,.8);
+    while(massAt.length<surface.vertices().length)massAt.push(...lobe.c);});
   // Broken basal litter gives the wood a root bed, not a floating canopy.
   for(let leaf=0;leaf<(lite?2:4);leaf++)surface.leaf([0,.02,0],leaf*2.399+.4,.33+leaf*.035,.04,.57);
-  return surface.geometry('chukar-silver-sage');
+  massAt.push(...surface.vertices().slice(massAt.length));
+  const geometry=surface.geometry('chukar-silver-sage');
+  geometry.setAttribute('massAt',new THREE.Float32BufferAttribute(massAt,3));
+  geometry.userData.lobes=lobes;return geometry;
+}
+
+/**
+ * The same bush's leaves, for the few around the hunter: twigs grown out of
+ * each lobe with narrow silver leaves in whorls at their ends, and the year's
+ * spent flower stalks standing above the crown. `sprayRoot` is where a sprig
+ * leaves the bush, so it can grow out of it by distance.
+ */
+export function sageSprigGeometry(lite:boolean):THREE.BufferGeometry {
+  const bush=chukarSageGeometry(false),lobes=bush.userData.lobes as {c:Point;r:Point}[];bush.dispose();
+  const rng=mulberry32(5521),pos:number[]=[],nor:number[]=[],col:number[]=[],root:number[]=[];
+  const from=new THREE.Vector3(),out=new THREE.Vector3(),normal=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+  const tri=(points:readonly THREE.Vector3[],shades:Point,tint:Point)=>points.forEach((p,i)=>{
+    pos.push(p.x,Math.max(.01,p.y),p.z);nor.push(normal.x,normal.y,normal.z);root.push(from.x,from.y,from.z);
+    col.push(shades[i]*tint[0],shades[i]*tint[1],shades[i]*tint[2]);});
+  const blade=(base:THREE.Vector3,way:THREE.Vector3,long:number,wide:number,shade:number,tint:Point)=>{
+    const across=new THREE.Vector3(rng()-.5,rng()-.5,rng()-.5).cross(way).normalize().multiplyScalar(wide),tip=base.clone().addScaledVector(way,long),mid=base.clone().addScaledVector(way,long*.62);
+    tri([base,mid.clone().add(across),tip],[shade*.72,shade,shade*1.10],tint);tri([base,tip,mid.clone().sub(across)],[shade*.72,shade*1.10,shade*.93],tint);
+  };
+  const bark:Point=[1.24,1,.76],area=lobes.map(l=>l.r[0]*l.r[2]),total=area.reduce((a,b)=>a+b,0),sprigs=lite?150:190;
+  // Sagebrush's own leaf: a narrow wedge, broadest at its blunt tip.
+  const wedge=(base:THREE.Vector3,way:THREE.Vector3,long:number,wide:number,shade:number)=>{
+    const across=new THREE.Vector3(rng()-.5,rng()-.5,rng()-.5).cross(way).normalize().multiplyScalar(wide),tip=base.clone().addScaledVector(way,long);
+    tri([base,tip.clone().add(across),tip.sub(across)],[shade*.70,shade*1.08,shade],[1,1,1]);
+  };
+  const sprig=(end:THREE.Vector3,shade:number,i:number)=>{
+    const stem=end.clone().sub(from),long=stem.length();stem.normalize();
+    const across=new THREE.Vector3(-stem.z,0,stem.x).normalize().multiplyScalar(.0045);
+    tri([from.clone().add(across),from.clone().sub(across),end],[.5,.5,.66],bark);
+    const leaves=lite?8:13;
+    for(let l=0;l<leaves;l++){
+      const t=.26+.74*(l+1)/leaves,turn=l*2.399+i;
+      const way=stem.clone().multiplyScalar(.6+t*.5).addScaledVector(up,.3).add(new THREE.Vector3(Math.sin(turn),.1,Math.cos(turn)).multiplyScalar(1-t*.35)).normalize();
+      wedge(from.clone().addScaledVector(stem,long*t),way,.048+rng()*.028,lite?.0125:.0095,shade*(.84+t*.2)*(.92+rng()*.16));
+    }
+  };
+  lobes.forEach((lobe,k)=>{
+    const count=Math.round(sprigs*area[k]/total),golden=Math.PI*(3-Math.sqrt(5));
+    for(let i=0;i<count;i++){
+      const y=1-(i+.5)/count*1.55,ring=Math.sqrt(Math.max(0,1-y*y)),a=i*golden+k+rng()*.6;
+      out.set(Math.sin(a)*ring,y,Math.cos(a)*ring);
+      from.set(lobe.c[0]+out.x*lobe.r[0]*.42,lobe.c[1]+out.y*lobe.r[1]*.42,lobe.c[2]+out.z*lobe.r[2]*.42);
+      // Buried in a neighbour, a sprig would never be seen.
+      const end=new THREE.Vector3(lobe.c[0]+out.x*lobe.r[0],lobe.c[1]+out.y*lobe.r[1],lobe.c[2]+out.z*lobe.r[2]);
+      if(lobes.some((o,j)=>j!==k&&Math.hypot((end.x-o.c[0])/o.r[0],(end.y-o.c[1])/o.r[1],(end.z-o.c[2])/o.r[2])<.62))continue;
+      end.addScaledVector(up,.03+rng()*.05).lerp(from,rng()*.22);
+      normal.copy(out).multiplyScalar(.6).addScaledVector(up,.6).normalize();
+      sprig(end,(.80+.40*THREE.MathUtils.smoothstep(y,-.6,.8))*(.90+rng()*.2),i);
+    }
+  });
+  // Young shoots off the wood below, so the crown comes down to its trunks.
+  for(let i=0;i<(lite?10:26);i++){
+    const a=i*2.399,r=.10+rng()*.16,y=.14+rng()*.24;from.set(Math.sin(a)*r,y,Math.cos(a)*r);
+    normal.set(Math.sin(a)*.5,.8,Math.cos(a)*.5).normalize();
+    sprig(new THREE.Vector3(Math.sin(a)*(r+.10+rng()*.10),y+.10+rng()*.08,Math.cos(a)*(r+.10+rng()*.10)),.74+rng()*.18,i);
+  }
+  // Spent flower stalks: thin straw-coloured plumes over the crown.
+  for(let i=0;i<(lite?5:11);i++){
+    const a=i*2.399+.7,r=Math.sqrt((i+.5)/11)*.42;from.set(Math.sin(a)*r,.66-r*.28,Math.cos(a)*r);normal.set(Math.sin(a)*.4,.9,Math.cos(a)*.4).normalize();
+    const lean=new THREE.Vector3(Math.sin(a)*(.18+rng()*.2),1,Math.cos(a)*(.18+rng()*.2)).normalize(),long=.24+rng()*.20,end=from.clone().addScaledVector(lean,long),across=new THREE.Vector3(Math.cos(a),0,-Math.sin(a)).multiplyScalar(.004);
+    tri([from.clone().add(across),from.clone().sub(across),end],[.62,.62,.9],[1.32,1.12,.80]);
+    for(let n=0;n<(lite?4:7);n++){const t=.45+n*.08,turn=n*2.399+i;blade(from.clone().addScaledVector(lean,long*t),lean.clone().add(new THREE.Vector3(Math.sin(turn),0,Math.cos(turn)).multiplyScalar(.55)).normalize(),.045,.008,.92+rng()*.16,[1.34,1.16,.82]);}
+  }
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geometry.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+  geometry.setAttribute('color',new THREE.Float32BufferAttribute(col,3));geometry.setAttribute('sprayRoot',new THREE.Float32BufferAttribute(root,3));
+  geometry.computeBoundingSphere();geometry.userData={kind:'chukar-sage-sprigs',triangles:pos.length/9};return geometry;
 }

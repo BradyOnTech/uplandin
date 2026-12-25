@@ -30,9 +30,8 @@ function appendPose(geometry: THREE.BufferGeometry, deform: (point: THREE.Vector
 /** Alternate poses share the flight mesh/topology and begin at zero weight.
  * No new draw calls, per-frame vertex edits or changes to hit geometry. */
 export function addCarriedBirdPoses(body: THREE.BufferGeometry, left: THREE.BufferGeometry,
-  right: THREE.BufferGeometry, speciesId: string): void {
-  // Ringnecks already have an authored relaxed neck used on the ground.
-  if (speciesId !== 'ringneck') appendPose(body, point => {
+  right: THREE.BufferGeometry): void {
+  appendPose(body, point => {
     const amount = THREE.MathUtils.smoothstep(point.z, .040, .105);
     const angle = amount * .95, y = point.y - .012, z = point.z - .052;
     if (amount > 0) { point.y = .012 + y * Math.cos(angle) - z * Math.sin(angle); point.z = .052 + y * Math.sin(angle) + z * Math.cos(angle); }
@@ -52,8 +51,8 @@ export function addCarriedBirdPoses(body: THREE.BufferGeometry, left: THREE.Buff
   });
 }
 
-function poseWeight(mesh: THREE.Mesh, weight: number): void {
-  const index = mesh.morphTargetDictionary?.[CARRY_MORPH];
+function poseWeight(mesh: THREE.Mesh, weight: number, name = CARRY_MORPH): void {
+  const index = mesh.morphTargetDictionary?.[name];
   if (index !== undefined && mesh.morphTargetInfluences) mesh.morphTargetInfluences[index] = weight;
 }
 
@@ -71,6 +70,8 @@ const relaxedWing = new THREE.Quaternion();
 /** Called after the normal folded-wing pose, only for an attached bird. */
 export function poseCarriedBird(parts: CarriedBirdParts, presence: number, elapsed: number, moving: boolean): void {
   poseWeight(parts.body, presence); poseWeight(parts.wingLMesh, presence); poseWeight(parts.wingRMesh, presence);
+  // A painted bird's fold is a morph too: it opens as the limp pose takes over.
+  poseWeight(parts.wingLMesh, 1 - presence, 'folded'); poseWeight(parts.wingRMesh, 1 - presence, 'folded');
   parts.wingL.quaternion.slerp(relaxedWing, presence);
   parts.wingR.quaternion.slerp(relaxedWing, presence);
   // Quiet unequal pendulum motion, not a wingbeat. It disappears as the

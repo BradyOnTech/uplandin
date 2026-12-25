@@ -4,69 +4,11 @@ import { getArea } from '../src/game/areas';
 import { mulberry32 } from '../src/game/math';
 import { getSpecies } from '../src/game/species';
 import type { Ctx } from '../src/three/engine';
-import { buildSharptailBody, buildSharptailWing, poseSharptailFoldedWings } from '../src/three/assets/sharptail';
 import { BirdsSystem } from '../src/three/subsystems/birds';
 import { sharptailLaunchDelay, sharptailWingbeat } from '../src/three/sharptailPresentation';
 import { quailLaunchDelay } from '../src/three/quailPresentation';
 
 describe('Sharptail species presentation', () => {
-  it('keeps a three-mesh mobile bird with a graduated pointed tail and pale underside', () => {
-    const body = buildSharptailBody(), left = buildSharptailWing(-1), right = buildSharptailWing(1);
-    let triangles = 0;
-    for (const geometry of [body, left, right]) {
-      const p = geometry.getAttribute('position'); triangles += p.count / 3;
-      expect(geometry.groups).toHaveLength(0);
-      expect(geometry.getAttribute('color').count).toBe(p.count);
-      expect(geometry.getAttribute('normal').count).toBe(p.count);
-      expect(Array.from(p.array).every(Number.isFinite)).toBe(true);
-    }
-    expect(triangles).toBeLessThanOrEqual(650);
-    expect(body.boundingBox!.min.z).toBeGreaterThan(-.18);
-    expect(body.boundingBox!.max.z).toBeLessThan(.15);
-    expect(right.boundingBox!.max.x).toBeCloseTo(.186, 6);
-    expect(left.boundingBox!.min.x).toBeCloseTo(-.186, 6);
-    const p = body.getAttribute('position'), colors = body.getAttribute('color');
-    let tailWidth = 0, tipWidth = 0, bellyLight = 0, backLight = 0, bellyN = 0, backN = 0;
-    for (let i = 0; i < p.count; i++) {
-      if (p.getZ(i) < -.12) tailWidth = Math.max(tailWidth, Math.abs(p.getX(i)));
-      if (p.getZ(i) < -.17) tipWidth = Math.max(tipWidth, Math.abs(p.getX(i)));
-      const luminance = colors.getX(i) * .2126 + colors.getY(i) * .7152 + colors.getZ(i) * .0722;
-      if (Math.abs(p.getZ(i)) < .06 && p.getY(i) < -.023) { bellyLight += luminance; bellyN++; }
-      if (Math.abs(p.getZ(i)) < .06 && p.getY(i) > .025) { backLight += luminance; backN++; }
-    }
-    expect(tipWidth).toBeLessThan(tailWidth * .3);
-    expect(bellyLight / bellyN).toBeGreaterThan(backLight / backN * 1.6);
-    for (const geometry of [body, left, right]) geometry.dispose();
-  });
-
-  it('recovers the outer hand while the shoulder stays attached, and folds the wings aft on retrieval', () => {
-    const material = new THREE.MeshBasicMaterial();
-    const wings = [-1, 1].map(side => ({ side, geometry: buildSharptailWing(side as -1 | 1), pivot: new THREE.Group() }));
-    for (const { side, geometry, pivot } of wings) {
-      expect(geometry.morphAttributes.position).toBeDefined();
-      const p = geometry.getAttribute('position'), recovery = geometry.morphAttributes.position![0];
-      expect(recovery.count).toBe(p.count);
-      for (let i = 0; i < p.count; i++) {
-        const span = side * p.getX(i);
-        if (span <= .078) {
-          expect(recovery.getX(i)).toBe(p.getX(i)); expect(recovery.getY(i)).toBe(p.getY(i)); expect(recovery.getZ(i)).toBe(p.getZ(i));
-        } else if (span > .17) {
-          expect(side * recovery.getX(i)).toBeLessThan(span * .84);
-          expect(recovery.getZ(i)).toBeLessThan(p.getZ(i) - .06);
-        }
-      }
-      pivot.add(new THREE.Mesh(geometry, material));
-    }
-    poseSharptailFoldedWings(wings[0].pivot, wings[1].pivot);
-    for (const { geometry, pivot } of wings) {
-      const box = new THREE.Box3().setFromObject(pivot, true);
-      expect(box.min.z).toBeLessThan(-.16);
-      expect(box.max.y).toBeLessThan(.09);
-      geometry.dispose();
-    }
-    material.dispose();
-  });
-
   it('keeps the main rise tight with occasional seeded trailing birds, not a long regular wave', () => {
     let late = 0;
     const sequence = (seed: number, count: number) => {

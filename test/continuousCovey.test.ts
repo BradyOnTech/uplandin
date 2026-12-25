@@ -1,5 +1,6 @@
 import type { SlopeApproach } from '../src/game/fieldcraft';
-import { buildPheasantBody, pheasantWingbeat } from '../src/three/assets/pheasant';
+import { pheasantWingbeat } from '../src/three/assets/pheasant';
+import { buildGamebird } from '../src/three/assets/gamebird';
 import { shownWingHz } from '../src/three/birdIdentity';
 import * as audio from '../src/audio';
 import * as THREE from 'three';
@@ -215,7 +216,7 @@ describe('continuous Quail coveys', () => {
     const f=fixture();f.add(1,1,4,0);f.birds[0].speciesId='ringneck';
     f.runtime.tickBirds(1000/30);
     const slot=f.runtime.slots[0];
-    Object.assign(slot,{body:new THREE.Mesh(buildPheasantBody()),airMs:7000,y:3,wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1});
+    Object.assign(slot,{body:new THREE.Mesh(buildGamebird('ringneck').body),airMs:7000,y:3,wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1});
     slot.root.rotation.set(-.3,.8,.1,'YXZ');const hit=slot.root.quaternion.clone();
     f.birds[0].state='downed';f.runtime.downBird(1);
     const render=()=> (f.runtime as unknown as {update(ctx:unknown,dt:number):void}).update({},0);
@@ -286,7 +287,7 @@ describe('continuous Quail coveys', () => {
     const f=fixture('pheasant-coverts');f.add(1,1,4,0);f.birds[0].speciesId='ringneck';
     f.runtime.tickBirds(1000/30);
     const slot=f.runtime.slots[0];
-    Object.assign(slot,{body:new THREE.Mesh(buildPheasantBody()),wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1,x:4,y:8,z:2,vxW:10,vyW:0,vzW:0});
+    Object.assign(slot,{body:new THREE.Mesh(buildGamebird('ringneck').body),wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1,x:4,y:8,z:2,vxW:10,vyW:0,vzW:0});
     f.birds[0].state='downed';f.runtime.downBird(1);
     slot.reaction=createHitReaction('spiral',slot.airMs,0,0,mulberry32(8));
     const render=()=> (f.runtime as unknown as {update(ctx:unknown,dt:number):void}).update({},0);

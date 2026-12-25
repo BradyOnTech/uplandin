@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { describe,expect,it } from 'vitest';
 import { getArea } from '../src/game/areas';
-import { chukarGrassGeometry,chukarSageGeometry } from '../src/three/assets/chukarPlants';
+import { chukarGrassGeometry,chukarSageGeometry,sageSprigGeometry } from '../src/three/assets/chukarPlants';
 import { chukarPlantGroupAt,chukarTrackSectionAt } from '../src/three/subsystems/chukarSurface';
 
 describe('Chukar rooted vegetation finish',()=>{
@@ -34,6 +34,37 @@ describe('Chukar rooted vegetation finish',()=>{
     geometry.computeBoundingBox();const size=geometry.boundingBox!.getSize(new THREE.Vector3());
     expect(size.y).toBeGreaterThan(.8);expect(size.x).toBeGreaterThan(.95);
     geometry.dispose();
+  });
+});
+
+describe('Chukar sage beside the hunter',()=>{
+  it.each([false,true])('grows %s sprigs out of the bush they cover, without making it a bigger one',lite=>{
+    const bush=chukarSageGeometry(lite),sprigs=sageSprigGeometry(lite);
+    bush.computeBoundingBox();sprigs.computeBoundingBox();
+    const was=bush.boundingBox!.getSize(new THREE.Vector3()),now=sprigs.boundingBox!;
+    // The bush the shot, the dog and the hunter meet stays the size it was: leaves reach a hand past it.
+    expect(now.min.y).toBeGreaterThanOrEqual(0);
+    expect(now.max.x-now.min.x).toBeLessThan(was.x+.3);expect(now.max.z-now.min.z).toBeLessThan(was.z+.3);
+    expect(now.max.y).toBeLessThan(1.25);
+    const p=sprigs.getAttribute('position'),root=sprigs.getAttribute('sprayRoot');
+    expect(root.count).toBe(p.count);
+    for(let i=0;i<p.count;i++){
+      expect(Number.isFinite(p.getX(i)+p.getY(i)+p.getZ(i))).toBe(true);
+      expect(Math.hypot(p.getX(i)-root.getX(i),p.getY(i)-root.getY(i),p.getZ(i)-root.getZ(i))).toBeLessThan(.55);
+    }
+    expect(p.count/3).toBeLessThanOrEqual(lite?1500:3200);
+    bush.dispose();sprigs.dispose();
+  });
+
+  it.each([false,true])('draws in only the leaves of the %s bush, never its wood',lite=>{
+    const bush=chukarSageGeometry(lite),p=bush.getAttribute('position'),at=bush.getAttribute('massAt');
+    expect(at.count).toBe(p.count);let still=0,moved=0;
+    for(let i=0;i<p.count;i++){
+      const d=Math.hypot(p.getX(i)-at.getX(i),p.getY(i)-at.getY(i),p.getZ(i)-at.getZ(i));
+      if(d<1e-6)still++;else moved++;
+      expect(d).toBeLessThan(.6);if(p.getY(i)<.08)expect(d).toBeLessThan(1e-6);
+    }
+    expect(still).toBeGreaterThan(8);expect(moved).toBeGreaterThan(still);bush.dispose();
   });
 });
 

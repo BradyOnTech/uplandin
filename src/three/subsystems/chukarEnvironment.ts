@@ -10,7 +10,7 @@ import { chukarLandmarkClearance } from './chukarLandmarks';
 import { applyChukarRockWeathering } from './chukarRockMaterial';
 import { chukarPlantGroupAt, chukarTrackSectionAt } from './chukarSurface';
 import { VegetationWind, VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL } from './vegetationWind';
-import { chukarGrassGeometry, chukarSageGeometry } from '../assets/chukarPlants';
+import { chukarGrassGeometry, chukarSageGeometry, sageSprigGeometry } from '../assets/chukarPlants';
 import { CHUKAR_GROUND_DETAIL } from './chukarTerrain';
 import { groundQuailTrackGeometry, applyQuailTrackGroundLod, sampleQuailGroundHeights } from './quailGroundGeometry';
 import { applyQuailGrassGroundLod, createQuailGrassGroundGeometry } from './quailGrassGround';
@@ -35,6 +35,11 @@ const DENSE_RANGE = { high: 45, lite: 30 } as const;
 const THIN_GRASS = 3, THIN_SAGE = 2;
 /** Share of grass and sage candidates each tier keeps up close. */
 const KEEP = { high: { grass: .62, sage: .7 }, lite: { grass: .34, sage: .4 } } as const;
+/** Metres from the eye at which a sagebush is all sprigs, and at which it is
+ * its plain far self again; between them the one grows into the other. */
+const SAGE_NEAR = { high: [7, 12], lite: [4, 7.5] } as const;
+/** The most bushes ever in sprig at once, and how far the eye moves between looks. */
+const SPRIG_MAX = 120, SPRIG_STEP = 1.5;
 /** Tiles built per frame while walking; a jump builds everything at once. */
 const TILES_PER_FRAME = 1;
 
@@ -134,6 +139,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
   private kit?: { stones: THREE.BufferGeometry[]; gravel: THREE.BufferGeometry; grass: THREE.BufferGeometry; sage: THREE.BufferGeometry; farGrass: THREE.BufferGeometry; farSage: THREE.BufferGeometry;
     rockMat: THREE.Material; leafMat: THREE.Material; sageMat: THREE.Material };
   private quality: 'high' | 'lite' = 'high';
+  private sprigs?: THREE.InstancedMesh;
+  private sprigsFrom = new THREE.Vector3(Infinity, 0, 0);
   private modulesByTile = new Map<number, ChukarRimModule[]>();
   private lastStream = new THREE.Vector2(Infinity, Infinity);
   constructor(private readonly landscape: LandscapeModel) {
@@ -243,7 +250,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
     this.plantDepth.onBeforeCompile = shader => this.plantVertexShader(shader);
     this.plantDepth.customProgramCacheKey = () => 'chukar-hunt-wind-ground-depth-v2';
     this.materials.add(this.plantDepth);
-    const plantMaterial = (tilt: number) => {
+    const near = SAGE_NEAR[ctx.quality], grown = `float sageNear = 1.0 - smoothstep(${near[0].toFixed(1)}, ${near[1].toFixed(1)}, distance((modelMatrix * vec4(instanceMatrix[3].xyz, 1.0)).xyz, uChukarViewPosition));`;
+    const plantMaterial = (tilt: number, sage = false) => {
       const material = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, side: THREE.DoubleSide });
       material.onBeforeCompile = shader => {
         shader.uniforms.uChukarLeafFill = this.leafFill;
@@ -252,13 +260,44 @@ export class ChukarEnvironmentSystem implements Subsystem {
         shader.vertexShader = shader.vertexShader.replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
             objectNormal=normalize(mix(objectNormal,vec3(0.,1.,0.),${tilt.toFixed(2)}));`);
         this.plantVertexShader(shader);
+        if (sage) {
+          // Beside the hunter the lobes draw in to the bush's shaded inside, and sprigs cover it.
+          shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 massAt;\nvarying float vSageNear;')
+            .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grown}\nvSageNear = sageNear * step(.0001, distance(position, massAt)); transformed -= (position - massAt) * .66 * sageNear;`);
+          shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSageNear;')
+            .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - .46 * vSageNear;');
+        }
         lightThroughLeaves(shader, .7);
       };
-      material.customProgramCacheKey = () => `chukar-hunt-wind-plant-ground-v6-${tilt}`;
+      material.customProgramCacheKey = () => `chukar-hunt-wind-plant-ground-v8-${tilt}-${sage}`;
       this.materials.add(material); return material;
     };
-    const leafMat = plantMaterial(.55), sageMat = plantMaterial(.5);
+    const leafMat = plantMaterial(.55), sageMat = plantMaterial(.5, true);
     this.materials.add(rockMat); this.materials.add(rimMat);
+    const sprigMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+    sprigMat.onBeforeCompile = shader => {
+      shader.uniforms.uChukarLeafFill = this.leafFill; shader.uniforms.uChukarWind = this.wind; shader.uniforms.uChukarViewPosition = this.viewPosition;
+      shader.uniforms.uChukarWindDirection = this.huntWind.direction; shader.uniforms.uChukarWindStrength = this.huntWind.strength;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec3 sprayRoot;\nuniform float uChukarWind;\nuniform vec2 uChukarWindDirection;\nuniform float uChukarWindStrength;\nuniform vec3 uChukarViewPosition;' + VEGETATION_GUST_GLSL + VEGETATION_INSTANCE_WIND_GLSL)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          ${grown}
+          transformed = mix(sprayRoot, transformed, sageNear);
+          float gust = vegetationGust(uChukarWind, instanceMatrix[3].xz, uChukarWindDirection);
+          transformed += vegetationInstanceWind(uChukarWindDirection) * gust * uChukarWindStrength * position.y * position.y * .035;
+          transformed += (transformed - sprayRoot) * sin(uChukarWind * 5.3 + dot(sprayRoot, vec3(71.0, 53.0, 67.0))) * .05 * uChukarWindStrength;`);
+      // Each leaf is lit as part of its bush, whichever way it faces.
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uChukarLeafFill;')
+        .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
+        .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uChukarLeafFill;');
+      lightThroughLeaves(shader, .55);
+    };
+    sprigMat.customProgramCacheKey = () => `chukar-sage-sprigs-v2-${near.join('-')}`;
+    const sprigGeometry = sageSprigGeometry(lite); this.geometries.add(sprigGeometry); this.materials.add(sprigMat);
+    this.sprigs = new THREE.InstancedMesh(sprigGeometry, sprigMat, SPRIG_MAX);
+    this.sprigs.setColorAt(0, new THREE.Color(1, 1, 1));
+    this.sprigs.name = 'Chukar sage sprigs near the hunter'; this.sprigs.count = 0; this.sprigs.frustumCulled = false; this.sprigs.receiveShadow = true;
+    this.root.add(this.sprigs);
     this.kit = { stones, gravel, grass, sage, farGrass, farSage, rockMat, leafMat, sageMat };
 
     this.rimrock = new ChukarRimrock(this.landscape, ctx.quality, rimMat);
@@ -419,6 +458,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
     const jumped = Math.hypot(camera.x - this.lastStream.x, camera.z - this.lastStream.y) > 60;
     if (this.kit) this.stream(camera, jumped || dt === 0);
     this.lastStream.set(camera.x, camera.z);
+    this.gatherSprigs(camera);
     this.rimrock?.update(camera);
     for (const tile of this.tiles.values()) for (const batch of tile.batches) {
       const distance = Math.hypot(camera.x - batch.center.x, camera.z - batch.center.z);
@@ -427,6 +467,24 @@ export class ChukarEnvironmentSystem implements Subsystem {
       batch.mesh.castShadow = batch.shadow && distance < batch.shadowRange + batch.radius;
       if (batch.farGeometry) batch.mesh.geometry = distance > batch.detailRange + batch.radius * .5 ? batch.farGeometry : batch.nearGeometry;
     }
+  }
+
+  /** The bushes around the eye, taken from the tiles that hold them. The material
+   * has already shrunk a bush's sprigs to nothing by the edge, so this never shows. */
+  private gatherSprigs(eye: THREE.Vector3): void {
+    const sprigs = this.sprigs;
+    if (!sprigs || Math.hypot(eye.x - this.sprigsFrom.x, eye.z - this.sprigsFrom.z) < SPRIG_STEP) return;
+    this.sprigsFrom.copy(eye);
+    const reach = SAGE_NEAR[this.quality][1] + SPRIG_STEP, matrix = new THREE.Matrix4(), color = new THREE.Color();
+    let n = 0;
+    for (const tile of this.tiles.values()) for (const { mesh, center, radius, total } of tile.batches) {
+      if (mesh.material !== this.kit!.sageMat || Math.hypot(eye.x - center.x, eye.z - center.z) > radius + reach) continue;
+      const at = mesh.instanceMatrix.array;
+      for (let i = 0; i < total && n < SPRIG_MAX; i++) if (Math.hypot(at[i * 16 + 12] - eye.x, at[i * 16 + 14] - eye.z) < reach) {
+        mesh.getMatrixAt(i, matrix); mesh.getColorAt(i, color); sprigs.setMatrixAt(n, matrix); sprigs.setColorAt(n++, color);
+      }
+    }
+    sprigs.count = n; sprigs.visible = n > 0; sprigs.instanceMatrix.needsUpdate = true; if (sprigs.instanceColor) sprigs.instanceColor.needsUpdate = true;
   }
 
   /** Telemetry for reviews: streamed tiles and rim triangles. */
@@ -441,6 +499,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
     for (const tile of this.tiles.values()) this.disposeTile(tile);
     this.rimrock?.dispose();
     for (const geometry of this.geometries) geometry.dispose(); for (const material of this.materials) material.dispose();
+    this.sprigs?.dispose(); this.sprigs = undefined;
     this.root.clear(); this.tiles.clear(); this.obstacles.length = 0; this.geometries.clear(); this.materials.clear();
   }
 }

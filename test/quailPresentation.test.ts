@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest';
 import * as THREE from 'three';
 import { QUAIL_WORLD_SCALE, quailLaunchDelay } from '../src/three/quailPresentation';
-import { buildBobwhiteBody } from '../src/three/assets/bobwhite';
+import { buildGamebird } from '../src/three/assets/gamebird';
 import { mulberry32 } from '../src/game/math';
 
 it('keeps the rendered bobwhite body proportionate to the metre-authored dog',()=>{
-  const body=buildBobwhiteBody();body.computeBoundingBox();
+  const {body}=buildGamebird('bobwhite');body.computeBoundingBox();
   const length=body.boundingBox!.getSize(new THREE.Vector3()).z*QUAIL_WORLD_SCALE;
   expect(length).toBeGreaterThan(.24);expect(length).toBeLessThan(.30);
   body.dispose();

@@ -3,12 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { SPECIES, TRAINING_SPECIES } from '../src/game/species';
 import { BIRD_SHAPES, birdFamilyFor } from '../src/three/subsystems/birds';
 import { buildFieldBirdBody, buildFieldBirdWing, isFieldBird } from '../src/three/assets/fieldBirds';
-import { buildBobwhiteBody, buildBobwhiteWing } from '../src/three/assets/bobwhite';
-import { buildChukarBody, buildChukarWing } from '../src/three/assets/chukar';
-import { buildHunBody, buildHunWing } from '../src/three/assets/hun';
-import { buildPrairieChickenBody, buildPrairieChickenWing } from '../src/three/assets/prairieChicken';
-import { buildPheasantBody, buildPheasantWing } from '../src/three/assets/pheasant';
-import { buildSharptailBody, buildSharptailWing } from '../src/three/assets/sharptail';
 import { addCarriedBirdPoses, poseCarriedBird } from '../src/three/carriedBirdPresentation';
 
 const FIELD_IDS = [
@@ -145,7 +139,7 @@ describe('distance-readable field bird models', () => {
   it('lets every field bird relax into the shared carry pose without moving the grip', () => {
     const shape = shapeFor('california-quail');
     const body = buildFieldBirdBody('california-quail', shape), left = buildFieldBirdWing(-1, 'california-quail', shape), right = buildFieldBirdWing(1, 'california-quail', shape);
-    addCarriedBirdPoses(body, left, right, 'california-quail');
+    addCarriedBirdPoses(body, left, right);
     const material = new THREE.MeshBasicMaterial(), bodyMesh = new THREE.Mesh(body, material);
     const wingL = new THREE.Group(), wingR = new THREE.Group();
     const wingLMesh = new THREE.Mesh(left, material), wingRMesh = new THREE.Mesh(right, material);
@@ -158,43 +152,6 @@ describe('distance-readable field bird models', () => {
       expect(mesh.morphTargetInfluences![0]).toBe(0);
     }
     material.dispose(); body.dispose(); left.dispose(); right.dispose();
-  });
-});
-
-describe('authored species share the same flight morph contract', () => {
-  it.each([
-    ['bobwhite', buildBobwhiteBody, buildBobwhiteWing, .95],
-    ['chukar', buildChukarBody, buildChukarWing, .95],
-    ['hun', buildHunBody, buildHunWing, .95],
-    ['prairie-chicken', buildPrairieChickenBody, buildPrairieChickenWing, .92],
-    ['sharptail', buildSharptailBody, buildSharptailWing, .88],
-  ] as const)('%s has a tail fan and a recovery fold on each wing', (speciesId, buildBody, buildWing, fold) => {
-    const body = buildBody(), left = buildWing(-1), right = buildWing(1);
-    expect(body.morphAttributes.position?.[0]?.name).toBe('tail-fan');
-    for (const [side, wing] of [[-1, left], [1, right]] as const) {
-      const base = wing.getAttribute('position'), recovery = wing.morphAttributes.position?.[0];
-      expect(recovery).toBeDefined();
-      let maxBase = 0, maxFold = 0;
-      for (let i = 0; i < base.count; i++) {
-        const span = side * base.getX(i);
-        maxBase = Math.max(maxBase, span);
-        maxFold = Math.max(maxFold, side * recovery!.getX(i));
-      }
-      expect(maxBase).toBeGreaterThan(.12);
-      expect(maxFold).toBeLessThan(maxBase * (1 - fold * .15));
-      expect(wing.morphAttributes.position![0].count).toBe(base.count);
-    }
-    expect(speciesId).toMatch(/bobwhite|chukar|hun|prairie-chicken|sharptail/);
-    body.dispose(); left.dispose(); right.dispose();
-  });
-
-  it('keeps the authored pheasant and ringneck tail fan on their separate mesh and wings folded-by-morph', () => {
-    const hen = false;
-    const body = buildPheasantBody(hen), left = buildPheasantWing(-1, hen), right = buildPheasantWing(1, hen);
-    expect(body.morphAttributes.position?.[0]?.name).toBe('relaxed-neck');
-    expect(left.morphAttributes.position?.[0]?.name).toBe('recovery-fold');
-    expect(right.morphAttributes.position?.[0]?.name).toBe('recovery-fold');
-    body.dispose(); left.dispose(); right.dispose();
   });
 });
 

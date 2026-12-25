@@ -135,7 +135,7 @@ describe('birds and loose feathers follow the shared motion helper', () => {
     const internal = birds as unknown as Record<string, any>;
     const sim = { id: 1, state: 'downed', speciesId: 'chukar', pos: { x: 0, y: -35 } };
     const hunt = {
-      areaConfig: () => ({ id: 'chukar-ridge' }),
+      areaConfig: () => ({ id: 'chukar-ridge', speciesMix: [{ speciesId: 'chukar', weight: 1 }] }),
       huntState: () => ({ areaId: 'chukar-ridge', gunId: 'over-under', birds: [sim], hunterPos: { x: 0, y: 0 }, wind: 0 }),
       simToWorld: (x: number, y: number, out: { x: number; z: number }) => Object.assign(out, { x, z: y }),
       coverPatches: () => [], surfaceAtWorld: () => ({ moisture: .2, vegetation: .4 }),

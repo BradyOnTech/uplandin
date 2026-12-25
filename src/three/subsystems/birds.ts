@@ -3,7 +3,8 @@ import { isFalconryPractice, FALCONRY_PRACTICE } from '../../game/falconryPracti
 import { huntStreamSeed, parseHuntSeed } from '../../game/huntSeed';
 import { birdFlightExpired } from '../../game/birdFlightLifetime';
 import { fallLine, lineFamilyFor, PASS_CLEAR_M, planFlightLine, skyBehind, stepFlightLine, type FlightLine } from '../../game/flightLine';
-import { buildPheasantBody, buildPheasantLegs, buildPheasantWing, buildPheasantTail, pheasantLegTuck, pheasantTailFan, posePheasantFoldedWings, pheasantWingbeat } from '../assets/pheasant';
+import { buildPheasantLegs, pheasantLegTuck, pheasantTailFan, pheasantWingbeat } from '../assets/pheasant';
+import { buildGamebird, gamebirdTexture, isGamebird, type GamebirdDetail, type GamebirdId } from '../assets/gamebird';
 import { addTailFanMorph, addWingRecoveryMorph } from '../assets/birdMorphs';
 import { BANK_ROLL_COUPLING, burstLiftRad, flightTailFan, GLIDE_DIHEDRAL, measureFieldBirdWingbeat, wingTwist, type FieldWingBeat } from '../birdFlightMotion';
 import { pheasantWingPhase } from '../pheasantWingMotion';
@@ -22,12 +23,7 @@ import { fallSoundDelay } from '../fallAudio';
 import { pheasantPondRadii } from '../../game/pheasantHabitat';
 import type { GroundSample } from '../../game/landscape';
 import * as THREE from 'three';
-import { buildBobwhiteBody, buildBobwhiteWing, poseBobwhiteFoldedWings } from '../assets/bobwhite';
 import { buildFieldBirdBody, buildFieldBirdWing, isFieldBird } from '../assets/fieldBirds';
-import { buildSharptailBody, buildSharptailWing, poseSharptailFoldedWings } from '../assets/sharptail';
-import { buildChukarBody, buildChukarWing, poseChukarFoldedWings } from '../assets/chukar';
-import { buildHunBody, buildHunWing, poseHunFoldedWings } from '../assets/hun';
-import { buildPrairieChickenBody, buildPrairieChickenWing, posePrairieChickenFoldedWings } from '../assets/prairieChicken';
 import { measureSharptailWingbeat, sharptailLaunchDelay, type SharptailWingPose } from '../sharptailPresentation';
 import { addCarriedBirdPoses, poseCarriedBird, restingBirdScale } from '../carriedBirdPresentation';
 import { dogRendererId } from '../dogs/rendererId';
@@ -486,6 +482,8 @@ export class BirdsSystem implements Subsystem {
   private mat?: THREE.MeshLambertMaterial;
   private geos: THREE.BufferGeometry[] = [];
   private speciesGeos = new Map<string, BirdGeometrySet>();
+  private coats = new Map<GamebirdId, THREE.MeshLambertMaterial>();
+  private detail: GamebirdDetail = 'high';
   private slots: Slot[] = [];
   private shotSamples: RayBirdTarget[] = [];
   private renderedPhase = 1;
@@ -639,33 +637,7 @@ export class BirdsSystem implements Subsystem {
     this.refinedQuail = this.hunt.areaConfig().id === 'quail-fields';
     this.viewHeight = () => ctx.renderer?.domElement?.clientHeight || 810;
 
-    // Birds keep their own colours whatever the day (fieldConditions.ts).
-    this.mat = exemptFromField(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }), 'bird');
-    // Moment round, item 1: NO emissive, NO rim — the ember-speck read
-    // was exactly the old glow kit. Bodies take the WORLD's light like
-    // everything else: warm lift on sun-facing facets, shade facets
-    // multiplied toward the hour's shadow tint with the dog's sky-grade
-    // modeling — dark against the dawn sky between camera and sun, lit
-    // buff bellies when the sun catches them.
-    const tone = this.tone;
-    this.mat.onBeforeCompile = (shader) => {
-      Object.assign(shader.uniforms, tone);
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          '#include <common>\nuniform vec3 uSunDirW;\nuniform float uWarmK;\nuniform float uCoolK;\n' +
-            'uniform vec3 uCoolTint;',
-        )
-        .replace(
-          '#include <normal_fragment_begin>',
-          '#include <normal_fragment_begin>\n' +
-            '\tvec3 gWN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );\n' +
-            '\tfloat gSplit = smoothstep( -0.15, 0.3, dot( gWN, uSunDirW ) );\n' +
-            '\tdiffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.26, 1.1, 0.88 ), gSplit * uWarmK );\n' +
-            '\tfloat gSky = clamp( gWN.y * 0.5 + 0.5, 0.0, 1.0 );\n' +
-            '\tdiffuseColor.rgb *= mix( vec3( 1.0 ), uCoolTint * mix( 0.72, 1.1, gSky ), ( 1.0 - gSplit ) * uCoolK );',
-        );
-    };
+    this.mat = this.birdMaterial({ flatShading: true });
     const applyTod = (tod: TimeOfDay): void => {
       this.tod = tod;
       const spec = fieldTimeOfDay(this.hunt.huntState().areaId,tod);
@@ -682,6 +654,10 @@ export class BirdsSystem implements Subsystem {
     ctx.events.addEventListener('tod', ((e: CustomEvent) => applyTod(e.detail)) as EventListener, { signal });
 
     this.buildPool(ctx);
+    // Paint the ground's own birds while it loads, never at the flush.
+    for (const { speciesId } of this.hunt.areaConfig().speciesMix ) {
+      this.materialFor(speciesId); if (speciesId === 'ringneck') this.materialFor('ringneck:hen');
+    }
     const pheasant = this.hunt.areaConfig().id === 'pheasant-coverts';
     const cover = pheasant ? ctx.get<Subsystem & { launchHeightAt?(x: number, z: number): number }>('grass') : undefined;
     this.launchCover = new QuailFlushDebris(ctx.quality, (x, z) => this.drawnGround(x, z),
@@ -820,7 +796,48 @@ export class BirdsSystem implements Subsystem {
 
   /* ------------------------------ build ------------------------------ */
 
+  private birdMaterial(look: THREE.MeshLambertMaterialParameters): THREE.MeshLambertMaterial {
+    // Birds keep their own colours whatever the day (fieldConditions.ts).
+    const material = exemptFromField(new THREE.MeshLambertMaterial({ vertexColors: true, ...look }), 'bird');
+    // Moment round, item 1: NO emissive, NO rim — the ember-speck read
+    // was exactly the old glow kit. Bodies take the WORLD's light like
+    // everything else: warm lift on sun-facing facets, shade facets
+    // multiplied toward the hour's shadow tint with the dog's sky-grade
+    // modeling — dark against the dawn sky between camera and sun, lit
+    // buff bellies when the sun catches them.
+    const tone = this.tone;
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, tone);
+      shader.fragmentShader = shader.fragmentShader
+        .replace(
+          '#include <common>',
+          '#include <common>\nuniform vec3 uSunDirW;\nuniform float uWarmK;\nuniform float uCoolK;\n' +
+            'uniform vec3 uCoolTint;',
+        )
+        .replace(
+          '#include <normal_fragment_begin>',
+          '#include <normal_fragment_begin>\n' +
+            '\tvec3 gWN = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );\n' +
+            '\tfloat gSplit = smoothstep( -0.15, 0.3, dot( gWN, uSunDirW ) );\n' +
+            '\tdiffuseColor.rgb *= mix( vec3( 1.0 ), vec3( 1.26, 1.1, 0.88 ), gSplit * uWarmK );\n' +
+            '\tfloat gSky = clamp( gWN.y * 0.5 + 0.5, 0.0, 1.0 );\n' +
+            '\tdiffuseColor.rgb *= mix( vec3( 1.0 ), uCoolTint * mix( 0.72, 1.1, gSky ), ( 1.0 - gSplit ) * uCoolK );',
+        );
+    };
+    return material;
+  }
+
+  /** A species' material: the painted plumage for the birds of the four grounds, painted
+   * once and kept; flat vertex colour for the rest. */
+  private materialFor(key: string): THREE.MeshLambertMaterial {
+    if (!isGamebird(key)) return this.mat!;
+    let material = this.coats.get(key);
+    if (!material) { material = this.birdMaterial({ map: gamebirdTexture(key, this.detail) }); this.coats.set(key, material); }
+    return material;
+  }
+
   private buildPool(ctx: Ctx): void {
+    this.detail = ctx.quality === 'lite' ? 'lite' : 'high';
     const rng = mulberry32(BIRD_ART_SEED);
     for (const species of [...SPECIES, ...TRAINING_SPECIES]) this.buildSpeciesGeometry(species, false);
     this.buildSpeciesGeometry(getSpecies('ringneck'), true);
@@ -889,28 +906,23 @@ export class BirdsSystem implements Subsystem {
     const wingTop = back.clone().multiplyScalar(0.9);
     const wingTopDim = wingTop.clone().multiplyScalar(0.8);
     const wingUnder = belly.clone().multiplyScalar(0.78);
-    const body = species.id === 'ringneck' ? buildPheasantBody(hen) : species.id === 'bobwhite' ? buildBobwhiteBody()
-      : species.id === 'sharptail' ? buildSharptailBody() : species.id === 'chukar' ? buildChukarBody()
-        : species.id === 'hun' ? buildHunBody() : species.id === 'prairie-chicken' ? buildPrairieChickenBody()
-          : isFieldBird(species.id) ? buildFieldBirdBody(species.id, shape)
-            : this.buildBodyGeo(back, backDim, belly, cap, throat, tail, shape);
-    const wing = (side: -1 | 1) => species.id === 'ringneck' ? buildPheasantWing(side, hen) : species.id === 'bobwhite' ? buildBobwhiteWing(side)
-      : species.id === 'sharptail' ? buildSharptailWing(side) : species.id === 'chukar' ? buildChukarWing(side)
-        : species.id === 'hun' ? buildHunWing(side) : species.id === 'prairie-chicken' ? buildPrairieChickenWing(side)
-          : isFieldBird(species.id) ? buildFieldBirdWing(side, species.id, shape)
-            : this.buildWingGeo(side, wingTop, wingTopDim, wingUnder, shape);
-    const wingL = wing(-1), wingR = wing(1);
-    const tailGeo = species.id === 'ringneck' ? buildPheasantTail(hen) : undefined;
+    const key = `${species.id}${hen ? ':hen' : ''}`, painted = isGamebird(key) ? buildGamebird(key, this.detail) : undefined;
+    const body = painted?.body ?? (isFieldBird(species.id) ? buildFieldBirdBody(species.id, shape)
+      : this.buildBodyGeo(back, backDim, belly, cap, throat, tail, shape));
+    const wing = (side: -1 | 1) => isFieldBird(species.id) ? buildFieldBirdWing(side, species.id, shape)
+      : this.buildWingGeo(side, wingTop, wingTopDim, wingUnder, shape);
+    const wingL = painted?.wingL ?? wing(-1), wingR = painted?.wingR ?? wing(1), tailGeo = painted?.tail;
     const legsGeo = species.id === 'ringneck' ? buildPheasantLegs(hen) : buildBirdLegs(species.id);
     const legSide = (side: -1 | 1) => species.id === 'ringneck' ? buildPheasantLegs(hen, [side]) : buildBirdLegs(species.id, [side]);
     const legL = legSide(-1), legR = legSide(1);
-    addCarriedBirdPoses(body, wingL, wingR, species.id);
+    // (The painted birds carry their own folded and limp poses.)
+    if (!painted) addCarriedBirdPoses(body, wingL, wingR);
     if (tailGeo) this.geos.push(tailGeo);
     if (legsGeo) this.geos.push(legsGeo, legL, legR);
     this.geos.push(body, wingL, wingR);
     wingR.computeBoundingBox();
-    const spanM = 2 * (0.03 * shape.bodyWidth + wingR.boundingBox!.max.x);
-    this.speciesGeos.set(`${species.id}${hen ? ':hen' : ''}`, { body, wingL, wingR, tail: tailGeo, legs: legsGeo, legL, legR, shape, spanM });
+    const spanM = 2 * (0.03 * shape.bodyWidth + (painted?.span ?? wingR.boundingBox!.max.x));
+    this.speciesGeos.set(key, { body, wingL, wingR, tail: tailGeo, legs: legsGeo, legL, legR, shape, spanM });
   }
 
   private applySpeciesAppearance(
@@ -952,6 +964,9 @@ export class BirdsSystem implements Subsystem {
       if (slot.legMesh) slot.legMesh.visible = false;
       if (slot.legMeshR) slot.legMeshR.visible = false;
     }
+    const coat = this.materialFor(this.speciesGeos.has(`${species.id}${sex === 'hen' ? ':hen' : ''}`) ? `${species.id}${sex === 'hen' ? ':hen' : ''}` : species.id);
+    slot.body.material = slot.wingLMesh.material = slot.wingRMesh.material = coat;
+    if (slot.tailMesh) slot.tailMesh.material = coat;
     slot.species = species;
     slot.sex = sex;
     slot.body.geometry = geometry.body;
@@ -2142,10 +2157,11 @@ export class BirdsSystem implements Subsystem {
    */
   trophyBird(speciesId: string, sex?: 'hen' | 'rooster'): THREE.Group {
     const species = getSpecies(speciesId);
-    const geometry = this.speciesGeos.get(`${species.id}${sex === 'hen' ? ':hen' : ''}`) ?? this.speciesGeos.get(species.id)!;
+    const hen = `${species.id}:hen`, key = sex === 'hen' && this.speciesGeos.has(hen) ? hen : species.id;
+    const geometry = this.speciesGeos.get(key)!, coat = this.materialFor(key);
     const root = new THREE.Group(); root.name = `Tailgate ${species.id}`;
-    const body = new THREE.Mesh(geometry.body, this.mat!);
-    const wingLMesh = new THREE.Mesh(geometry.wingL, this.mat!), wingRMesh = new THREE.Mesh(geometry.wingR, this.mat!);
+    const body = new THREE.Mesh(geometry.body, coat);
+    const wingLMesh = new THREE.Mesh(geometry.wingL, coat), wingRMesh = new THREE.Mesh(geometry.wingR, coat);
     const wingL = new THREE.Group(), wingR = new THREE.Group();
     wingL.add(wingLMesh); wingR.add(wingRMesh);
     const shape = geometry.shape;
@@ -2154,13 +2170,13 @@ export class BirdsSystem implements Subsystem {
     root.add(body, wingL, wingR);
     let tailMesh: THREE.Mesh | undefined;
     if (geometry.tail) {
-      tailMesh = new THREE.Mesh(geometry.tail, this.mat!); tailMesh.position.set(0, .004, -.085);
+      tailMesh = new THREE.Mesh(geometry.tail, coat); tailMesh.position.set(0, .004, -.085);
       tailMesh.updateMorphTargets(); root.add(tailMesh);
     }
     for (const mesh of [body, wingLMesh, wingRMesh]) mesh.updateMorphTargets();
     // As a downed bird lies in the grass: the limp shape, wings folded.
     this.foldWings({ species, wingL, wingR, wingLMesh, wingRMesh } as unknown as Slot);
-    if (body.morphTargetInfluences) body.morphTargetInfluences[0] = 1;
+    this.setMorph(body, 'relaxed-neck', 1); this.setMorph(body, 'carried-rest', 1);
     if (tailMesh?.morphTargetInfluences) tailMesh.morphTargetInfluences[0] = 0;
     root.scale.setScalar(restingBirdScale(birdFamilyFor(species.id)) * birdVisualScale(species));
     root.traverse(object => { if (object instanceof THREE.Mesh) { object.castShadow = true; object.receiveShadow = true; } });
@@ -2705,6 +2721,11 @@ export class BirdsSystem implements Subsystem {
     const angle = .2 + Math.sin(t * hz * Math.PI * 2 + slot.wobblePh) * .62;
     beating.rotation.set(0, 0, turn > 0 ? -angle : angle);
     if (mesh.morphTargetInfluences) mesh.morphTargetInfluences[0] = 0;
+    this.setMorph(mesh, 'folded', 0);
+  }
+
+  private setFold(slot: Slot, left: number, right: number): void {
+    this.setMorph(slot.wingLMesh, 'folded', left); this.setMorph(slot.wingRMesh, 'folded', right);
   }
 
   private foldWings(slot: Slot): void {
@@ -2712,18 +2733,10 @@ export class BirdsSystem implements Subsystem {
     // bird keeps its hand closed and starts its next flight open.
     if (slot.wingLMesh.morphTargetInfluences) slot.wingLMesh.morphTargetInfluences[0] = 0;
     if (slot.wingRMesh.morphTargetInfluences) slot.wingRMesh.morphTargetInfluences[0] = 0;
-    if (slot.species.id === 'ringneck') {
-      posePheasantFoldedWings(slot.wingL, slot.wingR);
-    } else if (slot.species.id === 'sharptail') {
-      poseSharptailFoldedWings(slot.wingL, slot.wingR);
-    } else if (slot.species.id === 'chukar') {
-      poseChukarFoldedWings(slot.wingL, slot.wingR);
-    } else if (slot.species.id === 'hun') {
-      poseHunFoldedWings(slot.wingL, slot.wingR);
-    } else if (slot.species.id === 'prairie-chicken') {
-      posePrairieChickenFoldedWings(slot.wingL, slot.wingR);
-    } else if (this.refinedQuail && slot.species.id === 'bobwhite') {
-      poseBobwhiteFoldedWings(slot.wingL, slot.wingR);
+    if (isGamebird(slot.species.id)) {
+      // The fold is a pose of the wing itself: coverts on the flank, hand tucked away.
+      slot.wingL.rotation.set(0, 0, 0); slot.wingR.rotation.set(0, 0, 0);
+      this.setFold(slot, 1, 1);
     } else {
       slot.wingL.rotation.set(0, 0.9, -1.35, 'XYZ');
       slot.wingR.rotation.set(0, -0.9, 1.35, 'XYZ');
@@ -2901,6 +2914,7 @@ export class BirdsSystem implements Subsystem {
           const left = wingFold(foldMs, 'left'), right = wingFold(foldMs, 'right');
           this.collapseTo.copy(s.wingL.quaternion); s.wingL.quaternion.copy(s.collapseFrom.left).slerp(this.collapseTo, left);
           this.collapseTo.copy(s.wingR.quaternion); s.wingR.quaternion.copy(s.collapseFrom.right).slerp(this.collapseTo, right);
+          this.setFold(s, left, right);
         }
         // The body balls up; the bird's own scale (and so its hit centre) is untouched.
         const ball = fallBall(collapse);
@@ -2955,6 +2969,7 @@ export class BirdsSystem implements Subsystem {
       const roll = bank * BANK_ROLL_COUPLING;
       s.wingL.rotation.set(twist, 0, -angle + roll, 'ZXY');
       s.wingR.rotation.set(twist, 0, angle + roll, 'ZXY');
+      this.setFold(s, 0, 0);
       if (s.wingLMesh.morphTargetInfluences) s.wingLMesh.morphTargetInfluences[0] = recovery;
       if (s.wingRMesh.morphTargetInfluences) s.wingRMesh.morphTargetInfluences[0] = recovery;
     }
@@ -2978,16 +2993,19 @@ export class BirdsSystem implements Subsystem {
     const targets: THREE.Object3D[] = [];
     if (this.mat) {
       const seen = new Set<THREE.BufferGeometry>();
-      const add = (geometry: THREE.BufferGeometry | undefined) => {
+      const add = (geometry: THREE.BufferGeometry | undefined, material: THREE.Material = this.mat!) => {
         if (!geometry || seen.has(geometry)) return;
         seen.add(geometry);
-        const mesh = new THREE.Mesh(geometry, this.mat!);
+        const mesh = new THREE.Mesh(geometry, material);
         mesh.castShadow = mesh.receiveShadow = false;
         mesh.updateMorphTargets();
         targets.push(mesh);
       };
-      for (const set of this.speciesGeos.values()) {
-        add(set.body); add(set.wingL); add(set.wingR); add(set.tail);
+      for (const [key, set] of this.speciesGeos) {
+        // Only birds painted for this ground can fly here; the rest stay unloaded.
+        const coat = isGamebird(key) ? this.coats?.get(key) : this.mat;
+        if (!coat) continue;
+        add(set.body, coat); add(set.wingL, coat); add(set.wingR, coat); add(set.tail, coat);
         add(set.legs); add(set.legL); add(set.legR);
       }
     }
@@ -3017,6 +3035,8 @@ export class BirdsSystem implements Subsystem {
     this.featherMat?.dispose();
     for (const g of this.geos) g.dispose();
     this.geos.length = 0;
+    for (const coat of this.coats.values()) { coat.map?.dispose(); coat.dispose(); }
+    this.coats.clear();
     this.mat?.dispose();
     this.mat = undefined;
   }
