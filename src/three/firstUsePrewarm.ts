@@ -56,7 +56,8 @@ export function firstUseProxy(source: THREE.Object3D): THREE.Object3D | null {
   }
   const instanced = source as THREE.InstancedMesh;
   if (instanced.isInstancedMesh) {
-    const proxy = new THREE.InstancedMesh(instanced.geometry, instanced.material, Math.max(1, instanced.count));
+    // One is enough to choose the program; a field layer can hold thousands.
+    const proxy = new THREE.InstancedMesh(instanced.geometry, instanced.material, 1);
     if (instanced.instanceColor) proxy.instanceColor = instanced.instanceColor;
     if (instanced.morphTexture) proxy.morphTexture = instanced.morphTexture;
     return copyRenderFlags(source, proxy);
@@ -83,6 +84,26 @@ export function firstUseProxy(source: THREE.Object3D): THREE.Object3D | null {
     return proxyGroup;
   }
   return null;
+}
+
+/**
+ * One object for each way the standing field draws a material, wherever it
+ * stands. A program is otherwise built when its first object comes into view:
+ * the bale rows, the duck blind and the wet margin on Cattail Coverts each
+ * froze the picture for a quarter of a second the first time someone turned
+ * to them. Whatever is already built costs a lookup.
+ */
+export function standingFieldTargets(scene: THREE.Object3D): THREE.Object3D[] {
+  const found = new Map<string, THREE.Object3D>();
+  scene.traverseVisible(object => {
+    const mesh = object as THREE.InstancedMesh & THREE.SkinnedMesh;
+    if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.geometry) return;
+    const { color, normal } = mesh.geometry.attributes;
+    const how = [mesh.isInstancedMesh ? 1 : 0, mesh.instanceColor ? 1 : 0, mesh.receiveShadow ? 1 : 0, color?.itemSize ?? 0, normal ? 1 : 0].join();
+    const key = `${(Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(one => one.uuid).join()}|${how}`;
+    if (!found.has(key)) found.set(key, mesh);
+  });
+  return [...found.values()];
 }
 
 const defaultSchedule = (run: () => void): void => { setTimeout(run, 0); };

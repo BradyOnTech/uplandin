@@ -19,6 +19,7 @@ import { lookCloserGunDrop } from '../lookCloser';
 import { cameraFieldFov, onCameraComfortChange, reducedMotionActive, smoothFieldFov, walkingFovPreference, type WalkingFovMode } from '../cameraComfort';
 import type { PlayerSystem } from './player';
 import { resolveShotAssistance, type ShotAssistanceProfile, type ShotTriggerSource } from '../shotAssistance';
+import { exemptHeld } from '../fieldConditions';
 import { createSportingShotgun, type ChamberState, type HullExit, type SportingShotgun } from '../assets/shotgun';
 import { DOUBLE_EJECT_S, DOUBLE_SEATED, doubleLoading, gunMechanism, reloadPose, shotgunCycleCues, shotgunReloadCues, TUBE_LOADING,
   type ShotgunActionCue, type ShotgunMechanism } from '../shotgunActionTiming';
@@ -513,9 +514,11 @@ export class GunSystem implements Subsystem {
   }
 
   private createViewmodel(gun: GunConfig): SportingShotgun {
-    return createSportingShotgun(gun.id === 'remington-870' ? 'pump'
+    const model = createSportingShotgun(gun.id === 'remington-870' ? 'pump'
       : gun.id === 'over-under' ? 'over-under'
       : gun.id === 'side-by-side' ? 'side-by-side' : 'semi-auto');
+    exemptHeld(model.root);
+    return model;
   }
 
   equippedGunId(): string { return this.gun.id; }

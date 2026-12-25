@@ -2,7 +2,7 @@
 
 For menus and settings, see the older [implementation companion](aaa-implementation-2026-12-20.md).
 
-**Scope.** Checked against current source. Everything here is in the current playable copy, build `f999c218619cb2f1` (candidate H), which replaced the earlier D copy. It has been checked in automated desktop browsers, with touch and phone sizes emulated, but not yet on a physical phone or by other players.
+**Scope.** Checked against current source on 24 December. Everything here is in candidate M, build `2e2b066249caba5f`. The playable copy is still candidate L (`3b92e740d66a1a70`), which has the new birds, the sagebrush and the bare winter thickets, but not the hawk’s season, bare big trees, new near ground or dog shadow. It has been checked in automated desktop browsers, with touch and phone sizes emulated, but not yet on a physical phone or by other players.
 
 ## Your first hunt
 
@@ -15,6 +15,12 @@ In quiet spells she may swing back across your front, still moving, for a quick 
 ## What the field looks like now
 
 Low sun shines through grass and leaves, so walking into the light shows glowing cover instead of black shapes. Sand plum on Quail Fields now stands waist to head high; you see over most of it to the dog and the country beyond. A bush you push through thins right at your face and never fills the screen. Quail Fields, Cattail Coverts and Chukar Ridge have proper piled clouds, bare ground shows its clods and grit, and deep shade stays readable. Chukar’s River Road opens on the canyon wall instead of the underside of a gate. The far side of that canyon now carries a full basalt rim. None of this changes where birds are or what hides them from the dog.
+
+Every game bird is new: rooster and hen pheasant, bobwhite, sharptail, prairie chicken, Hungarian partridge and chukar. Each has its own build and its own plumage, painted feather by feather, and its wings open, fold and fall limp as one bird from the flush to the tailgate. They fly, hold and shoot exactly as before.
+
+On Chukar Ridge the sagebrush around your boots now has twigs, small silver leaves and last summer’s flower stalks. Woody cover keeps the calendar: plum and rose are green in September, blaze in October, turn russet as the leaves drop, and stand as bare twigs by December or on any snow day. The big trees now do the same, so a December cottonwood is bare grey branches and lets the light through.
+
+Look down on Quail Fields, Cattail Coverts or Sharptail Prairie and you see crumbs of soil, grass wisps, fallen leaves, straw and small stones instead of a smooth smudge. Sharptail’s autumn grass is straw and faded russet instead of orange. In snow, the ground at your feet is white like the rest of the field; it used to show a brown circle. The dog’s shadow stays under its feet at every graphics setting.
 
 The field also speaks with one voice. When the dog points, the point is the only message: old scent hints drop at once, and the status line never repeats what the locator already says. A bell-only kit still tells you nothing the bell cannot.
 
@@ -42,9 +48,15 @@ Before a turn, the wind readout shows the target and countdown (for example **BR
 
 ## Hunting with the goshawk
 
-Start a [goshawk practice flight](../../index3d.html?play=quick&method=goshawk&practice=slip). Walk in on the point, face the flush and press `Space`. The view goes with the hawk, then returns to you after the catch or miss. Press `F` to come back early, or to go out again while the hawk is flying. You stay where you were standing the whole time.
+Choose **Goshawk** on the **Gear** step. You can now hunt it on any ground, and it is one bird with a life of its own. Give it a name on the same step.
 
-Slip promptly. The hawk has about five seconds of sprint, and the later it goes the fewer it catches. A pressed bird breaks across it at the last moment; while the hawk has wind left it comes round for another pass, and when it is outflown it gives up and returns.
+It flies twelve hunts a season, three each in October, November, December and January, and the field is dressed for the month. A hunt counts once the hawk leaves your fist. Every flight makes it fitter. Every catch teaches it that kind of bird, and it keeps the lesson for life. A new hawk does well on bobwhite and pheasant, but sharptails, chukar and Hungarian partridge will mostly outfly it until it has some seasoning. After the twelfth hunt it moults: fitness goes, the lessons stay, and the next season starts in October. The field notes tell you what each hunt did for it. Its record is kept apart from your career and goes with **Export save**.
+
+To learn the timing first, start a [goshawk practice flight](../../index3d.html?play=quick&method=goshawk&practice=slip). Walk in on the point, face the flush and press `Space`. The view goes with the hawk, then returns to you after the catch or miss. Press `F` to come back early, or to go out again while the hawk is flying. You stay where you were standing the whole time.
+
+Practice never counts toward its season.
+
+Slip promptly. A new hawk has about four seconds of sprint and one in hard condition over five, and the later it goes the fewer it catches. A pressed bird breaks across it at the last moment; while the hawk has wind left it comes round for another pass, and when it is outflown it gives up and returns.
 
 After a catch, walk to the hawk and press `E` within arm’s reach. With reduced motion on, the view stays with you unless you press `F`. On a phone, **Follow hawk** does the same as `F`.
 

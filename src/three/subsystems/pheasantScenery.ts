@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { buildPlainsTree, buildRedCedar, cedarFronds, leafSprays, roundCrown, type PlainsTreeGeometry, type PlainsTreeSpecies } from '../assets/plainsTree';
 import { plainsFoliageMaterial, plainsWoodMaterial, redCedarMaterial } from '../assets/plainsTreeMaterials';
 import { NearSprays } from './nearSprays';
+import { crownsAreBare } from '../bareCrown';
 import { viewCamera } from '../viewCamera';
 import type { GroundSample, LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
@@ -138,6 +139,7 @@ export class PheasantScenerySystem implements Subsystem {
   private sprayMaterial?: THREE.MeshLambertMaterial;
   private sprayReach: readonly [number, number] = [26, 62];
   private readonly sprays: NearSprays[] = [];
+  private readonly crownCasters: THREE.Mesh[] = [];
 
   constructor(private readonly landscape: LandscapeModel) {}
 
@@ -150,6 +152,9 @@ export class PheasantScenerySystem implements Subsystem {
       const time = material?.userData.time as { value: number } | undefined;
       if (time) time.value = ctx.time;
     }
+    // In winter the limbs and twigs throw the shadow, not the opened leaf masses.
+    const leafy = !crownsAreBare();
+    for (const crown of this.crownCasters) crown.castShadow = leafy;
     const eye = viewCamera(ctx).position;
     for (const near of this.sprays) near.update(eye);
     if (this.rotor) this.rotor.rotation.z = -ctx.time * .32;
@@ -599,6 +604,7 @@ export class PheasantScenerySystem implements Subsystem {
       // Walkable farm windbreaks need contact and canopy shadows; the sun's
       // local frustum clips distant planting out of the shadow map anyway.
       mesh.castShadow = castShadow && ctx.quality === 'high';
+      if (mesh.castShadow && material === this.leafMaterial) this.crownCasters.push(mesh);
       mesh.computeBoundingSphere();
       ctx.scene.add(mesh);
       this.objects.push(mesh);

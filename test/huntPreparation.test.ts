@@ -62,14 +62,14 @@ describe('read-only preparation snapshots', () => {
     expect(over.calendarAction).toMatchObject({ kind: 'next-season', weeks: 0 });
   });
 
-  it('offers unrestricted Quick choices while retaining the existing fixed falconry setup', () => {
+  it('offers unrestricted Quick choices while keeping falconry to its one finished dog', () => {
     const quick = quickPreparation({ ...defaultQuickConfig(), areaId: 'chukar-ridge', level: 10, breed2Id: 'english-setter' });
     expect(quick.areas.every((area) => area.selectable && area.weeks === 0)).toBe(true);
     expect(quick.availableGuns).toHaveLength(GUNS.length);
     const hawk = quickPreparation({ ...quick.config, huntingMethod: 'goshawk', breedId: 'vizsla' });
-    expect(hawk.config).toMatchObject({ huntingMethod: 'goshawk', breedId: 'gsp', level: 10, breed2Id: 'none', areaId: 'pheasant-coverts' });
+    expect(hawk.config).toMatchObject({ huntingMethod: 'goshawk', breedId: 'gsp', level: 10, breed2Id: 'none', areaId: 'chukar-ridge' });
     expect(hawk.fixedCompanions).toBe(true);
-    expect(hawk.areas.filter((area) => area.selectable).map((area) => area.area.id)).toEqual(['pheasant-coverts']);
+    expect(hawk.areas.every((area) => area.selectable)).toBe(true);
   });
 });
 
@@ -189,13 +189,13 @@ describe('validated preparation launch handoff', () => {
     expect(commitQuickLaunch(quick, 'missing').ok).toBe(false);
   });
 
-  it('retains the 3D-only goshawk launch contract and normalized fixed dog/property', () => {
+  it('retains the 3D-only goshawk launch contract and its fixed dog on the chosen ground', () => {
     const launch = commitQuickLaunch({ ...defaultQuickConfig(), huntingMethod: 'goshawk', areaId: 'chukar-ridge' });
     expect(launch.ok).toBe(true); if (!launch.ok) return;
-    expect(launch.href).toBe(`./index3d.html?play=quick&method=goshawk&drop=${getArea('pheasant-coverts').dropPoints[0].id}`);
-    expect(launch.config).toMatchObject({ breedId: 'gsp', level: 10, breed2Id: 'none', areaId: 'pheasant-coverts' });
+    expect(launch.href).toBe(`./index3d.html?play=quick&method=goshawk&drop=${getArea('chukar-ridge').dropPoints[0].id}`);
+    expect(launch.config).toMatchObject({ breedId: 'gsp', level: 10, breed2Id: 'none', areaId: 'chukar-ridge' });
     const setup = createThreeHuntSetup(search(launch.href), mulberry32(2), store(emptyCareer(), launch.config));
-    expect(setup.hunt.huntingMethod).toBe('goshawk');
+    expect(setup.hunt.huntingMethod).toBe('goshawk'); expect(setup.area.id).toBe('chukar-ridge');
   });
 });
 

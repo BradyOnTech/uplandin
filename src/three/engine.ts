@@ -5,6 +5,7 @@ import { FrameTelemetry } from './frameTelemetry';
 import { sampleVertexColorsInside } from './centroidColors';
 import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
+import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
@@ -91,6 +92,7 @@ export class Engine {
     installGroundLight();
     installFoliageLight(THREE.ShaderChunk as unknown as Record<string, string>);
     installFieldConditions();
+    installDogShade();
     renderer.shadowMap.enabled = true;
     // Filter both tiers: an unfiltered 1024 map turns a close dog's shadow
     // into large squares. Lite still uses one quarter of the shadow-map
@@ -109,6 +111,8 @@ export class Engine {
         return sys as T;
       },
     };
+    // Whatever eye draws the field: the hunter's, the hawk's, the tailgate's.
+    this.ctx.scene.onBeforeRender = (_renderer, _scene, eye) => aimDogShade(eye);
     let previousWidth = 0, previousHeight = 0, previousRatio = 0;
     const resize = () => {
       const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);

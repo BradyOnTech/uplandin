@@ -33,6 +33,10 @@ export const GOSHAWK = {
   /** How fast a pair down past a fence or on a rock is worked back to open ground. */
   openGroundSpeed: 5,
 } as const;
+/** What a hawk's fitness and craft change (hawkSeason.ts); the rest is any goshawk. */
+export interface HawkAbility { sprintSeconds: number; reaction: number; commitTurn: number }
+/** A hawk in fair condition that has seen a few birds: the practice drill's. */
+export const STEADY_HAWK: HawkAbility = { sprintSeconds: GOSHAWK.sprintSeconds, reaction: GOSHAWK.reaction, commitTurn: GOSHAWK.commitTurn };
 const distance = (a: FlightPoint, b: FlightPoint) => Math.hypot(a.x-b.x,a.y-b.y,a.z-b.z);
 const wrap = (a: number) => Math.atan2(Math.sin(a),Math.cos(a));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo,Math.min(hi,v));
@@ -94,6 +98,8 @@ export function sweptSeparation(a: FlightPoint, b: FlightPoint): number {
 
 export class GoshawkFlight {
   constructor(private readonly guidance?: GoshawkGuidance) {}
+  /** How this hawk flies; set before a slip. */
+  ability: HawkAbility = STEADY_HAWK;
   phase: GoshawkPhase = 'fist';
   position: FlightPoint = {x:0,y:0,z:0};
   velocity: FlightPoint = {x:0,y:0,z:0};
@@ -117,7 +123,7 @@ export class GoshawkFlight {
   passes = 0;
 
   /** The sprint it has left: 1 fresh, 0 blown. */
-  get wind(): number { return 1-clamp((this.elapsed-GOSHAWK.sprintSeconds)/GOSHAWK.fadeSeconds,0,1); }
+  get wind(): number { return 1-clamp((this.elapsed-this.ability.sprintSeconds)/GOSHAWK.fadeSeconds,0,1); }
 
   get holdsDog(): boolean { return this.phase !== 'fist'; }
   get canEnd(): boolean { return this.phase === 'fist'; }
@@ -182,7 +188,7 @@ export class GoshawkFlight {
       return this.giveUp(quarry ? 'winded' : 'lost');
     }
     const gap=quarry ? distance(this.position,quarry) : 0;
-    const blown=this.elapsed-GOSHAWK.sprintSeconds-GOSHAWK.fadeSeconds;
+    const blown=this.elapsed-this.ability.sprintSeconds-GOSHAWK.fadeSeconds;
     if (quarry && (this.wind<.3 && gap>GOSHAWK.giveUpRange || blown>GOSHAWK.blownSeconds)) return this.giveUp('winded');
     const destination=quarry ?? fist;
     // At the glove, flare and reach for the hand rather than continuing a
@@ -200,18 +206,18 @@ export class GoshawkFlight {
       return [];
     }
     const before={...this.position};
-    const lead=quarry ? clamp(gap/55,.06,.38) : 0,seen=1-Math.exp(-dt/GOSHAWK.reaction);
+    const lead=quarry ? clamp(gap/55,.06,.38) : 0,seen=1-Math.exp(-dt/this.ability.reaction);
     const read=this.read ??= {x:0,y:0,z:0};
     if (quarry) {read.x+=(quarry.vx-read.x)*seen;read.y+=(quarry.vy-read.y)*seen;read.z+=(quarry.vz-read.z)*seen;}
     // Where the quarry would be had it flown on as the hawk last understood.
-    const behind=quarry ? Math.min(GOSHAWK.reaction,gap/20) : 0;
+    const behind=quarry ? Math.min(this.ability.reaction,gap/20) : 0;
     const aim=quarry && this.guidance ? this.guidance({position:{...before},heading:this.heading},{...quarry}) : quarry
       ? {x:quarry.x+(read.x-quarry.vx)*behind+read.x*lead,y:quarry.y+(read.y-quarry.vy)*behind+read.y*lead,z:quarry.z+(read.z-quarry.vz)*behind+read.z*lead} : {...fist};
     const tx=aim.x,tz=aim.z;
     let desired=Math.atan2(tz-before.z,tx-before.x);
     // Above the roofs and crowns there is nothing to go round.
     if (solids && before.y-ground(before.x,before.z)<8 && distance(before,destination)>1.5) desired=clearHeading(before,desired,solids);
-    const agility=GOSHAWK.turnRate*(quarry && gap<GOSHAWK.commitRange ? GOSHAWK.commitTurn : 1)*dt;
+    const agility=GOSHAWK.turnRate*(quarry && gap<GOSHAWK.commitRange ? this.ability.commitTurn : 1)*dt;
     const turn=clamp(wrap(desired-this.heading),-agility,agility);
     this.heading+=turn;
     const turnCost=1-.23*Math.min(1,Math.abs(turn)/Math.max(.001,GOSHAWK.turnRate*dt));

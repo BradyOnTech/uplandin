@@ -281,6 +281,14 @@ progress::-moz-progress-bar { background:var(--gold); }
 .text-field { display:grid; gap:10px; }
 .text-field input { min-height:48px; padding:10px 14px; border-radius:10px; border:1px solid #ffffff2e; background:#0b1b1470; color:var(--cream); font-size:16px; }
 .text-field input:focus-visible { outline-offset:1px; }
+/* The hawk: name, season and what it knows, on the gear step. */
+.hawk-card { display:grid; gap:14px; align-content:start; }
+.hawk-card input { width:100%; min-height:48px; padding:10px 14px; border-radius:10px; border:1px solid #ffffff2e; background:#0b1b1470; color:var(--cream); font-size:16px; }
+.hawk-season { display:flex; flex-wrap:wrap; gap:4px 12px; margin:0; font-size:14px; }
+.hawk-season strong { color:var(--gold); font-weight:650; }
+.hawk-quarry { display:grid; gap:0; margin:0; }
+.hawk-quarry div { display:flex; justify-content:space-between; gap:12px; padding:8px 0; border-top:1px solid #ffffff1c; font-size:14px; }
+.hawk-quarry dd { margin:0; color:#d9dcc6; font-variant-numeric:tabular-nums; }
 .region-cards { grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); }
 .region-cards .choice { align-items:flex-start; }
 .region-choice { gap:8px; padding-right:24px; }

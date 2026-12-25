@@ -161,19 +161,37 @@ vec3 groundDetail(vec3 base, vec2 p, float distanceM, vec2 footprint, float cove
   return c;
 }
 
-/** Clods and thatch in relief, for one light: each small rise catches the sun
- * on its near side and shades the ground behind it, more the lower the sun.
- * A multiplier around 1; 1 once a clod nears a pixel. */
+/** The clod p stands on: irregular flat-topped pieces of earth, one per
+ * jittered cell. Returns (a random tilt, how near its broken edge). */
+vec3 gdClod(vec2 p, float salt) {
+  // The four nearest cells are enough while no piece strays far from its own.
+  vec2 c = floor(p - .5), f = p - c, tilt = vec2(0.0);
+  float best = 9.0, next = 9.0;
+  for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
+    vec2 o = vec2(float(x), float(y));
+    float h = gdCellHash(c + o, salt), k = fract(h * 71.37);
+    vec2 d = o + .5 + .7 * (vec2(h, k) - .5) - f;
+    float m = dot(d, d);
+    if (m < best) { next = best; best = m; tilt = vec2(fract(h * 211.7), fract(h * 437.3)) - .5; } else next = min(next, m);
+  }
+  return vec3(tilt, 1.0 - smoothstep(.0, .16, sqrt(next) - sqrt(best)));
+}
+/** Clods in relief, for one light: each flat piece turned to the sun is lit
+ * and each turned away is shaded, more the lower the sun, with a little dark
+ * in the breaks between. A multiplier around 1; 1 once a clod nears a pixel. */
 float groundRelief(vec2 p, float distanceM, vec2 footprint, float grain, vec3 toSun) {
   float px = max(footprint.x, footprint.y);
-  float coarse = (1.0 - smoothstep(.16, .55, px * 11.0)) * (1.0 - smoothstep(12.0, 24.0, distanceM));
-  if (coarse <= .001 || toSun.y <= 0.0) return 1.0;
-  float flat_ = max(length(toSun.xz), .0001), low = min(flat_ / max(toSun.y, .2), 3.0);
-  vec2 s = toSun.xz / flat_, q = mat2(.8, -.6, .6, .8) * p, r = mat2(.8, -.6, .6, .8) * s;
-  float lift = (gdNoise(q * 11.0, 53.0) - gdNoise(q * 11.0 + r * .38, 53.0)) * coarse * .55;
-  float fine = 1.0 - smoothstep(.2, .6, px * 34.0);
-  if (fine > .001) lift += (gdNoise(q * 34.0, 59.0) - gdNoise(q * 34.0 + r * .45, 59.0)) * fine;
-  return clamp(1.0 + lift * low * grain * .26, .7, 1.3);
+  float seen = (1.0 - smoothstep(.10, .42, px * 17.0)) * (1.0 - smoothstep(8.0, 18.0, distanceM));
+  if (seen <= .001 || toSun.y <= 0.0) return 1.0;
+  float flat_ = max(length(toSun.xz), .0001), low = min(flat_ / max(toSun.y, .2), 2.4) + .35;
+  // Crumbled in some places, smoothed and trodden in others.
+  seen *= .45 + .55 * smoothstep(.35, .65, gdNoise(p * 1.9 + vec2(3.3, 14.1), 71.0));
+  // Bent a little, so the pieces vary in size and never line up like tiles.
+  vec2 q = mat2(.8, -.6, .6, .8) * p * 17.0;
+  q += .42 * vec2(sin(q.y * 1.13 + sin(q.x * .41) * 2.0), sin(q.x * .97 + sin(q.y * .53) * 2.0));
+  vec3 clod = gdClod(q, 61.0);
+  float lift = dot(clod.xy, mat2(.8, -.6, .6, .8) * (toSun.xz / flat_)) * low * .15;
+  return clamp(1.0 + (lift - clod.z * .05) * grain * seen, .74, 1.24);
 }
 `;
 

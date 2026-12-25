@@ -26,8 +26,8 @@ import { SHARPTAIL_FIELD_GLSL, SHARPTAIL_SEASON, SHARPTAIL_SNOW } from './sharpt
  *   - wind: bands of sheen rolling downwind across the grass at the speed of
  *     the hunt's one wind.
  * Surfaces are weathered only near the ground (within a few metres of the
- * map's height), never the skinned dog, never the gun at the hunter's eye,
- * never a material marked with `exemptFromField` (the birds).
+ * map's height), never the skinned dog, never a material
+ * marked with `exemptFromField` (the birds, and what the hunter holds).
  *
  * Every value is a departure from neutral, so zeros leave the scene as it
  * was. A shader of another kind can adopt the layer with `FIELD_GLSL` and
@@ -38,7 +38,10 @@ import { SHARPTAIL_FIELD_GLSL, SHARPTAIL_SEASON, SHARPTAIL_SNOW } from './sharpt
  */
 
 export const FIELD_UNIFORM = 'uplandField';
+/** Defined by a material that takes its leaves through the year itself. */
+export const OWN_LEAF_YEAR = 'UPLAND_OWN_LEAF_YEAR';
 const SLOTS = 7;
+export const FIELD_SLOTS = SLOTS;
 /**
  * Slot layout (vec4 each): 0 vegetation tint - 1 (rgb), saturation - 1;
  * 1 bleach, September swales, slough ice (0 to 1), snow cover; 2 wetness, frost, frost
@@ -63,6 +66,16 @@ export function exemptFromField<T extends THREE.Material>(material: T, kind = 's
   material.defines = { ...material.defines, [FIELD_EXEMPT]: '' };
   material.userData.fieldExempt = kind;
   return material;
+}
+
+/** Keep everything under `root` out of the day's weather: the gun, the glove
+ * and the hawk are carried, not lain on. Call before it is first drawn. */
+export function exemptHeld<T extends THREE.Object3D>(root: T): T {
+  root.traverse(object => {
+    const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+    for (const one of Array.isArray(material) ? material : material ? [material] : []) if (one.defines?.[FIELD_EXEMPT] === undefined) exemptFromField(one, 'held');
+  });
+  return root;
 }
 
 /** Needs `uplandSkyMap`, `uplandGround` and `uplandNoise` (groundLight.ts). */
@@ -108,10 +121,13 @@ vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, fl
   float above = max(world.y - g.x, 0.0) * g.z;
   // Tree crowns over the ground layer keep the leaf year. Each part of the
   // day below is skipped on a day without it (the same for every fragment).
+  // The ground kit's own shader does this for its leaves (kitShader.ts).
+  #ifndef ${OWN_LEAF_YEAR}
   if (f6.z + f6.w > 0.0) {
     float crown = surface * smoothstep(3.5, 6.0, above) * uplandLeaf(c);
     if (crown > 0.0) c = uplandCrown(c, crown, f6.zw);
   }
+  #endif
   surface *= 1.0 - smoothstep(3.0, 6.0, above);
   wet = 0.0;
   if (surface <= 0.0) return c;
@@ -144,7 +160,7 @@ vec3 uplandFieldColor(vec3 c, vec3 world, vec3 n, float surface, float plant, fl
   // while roots keep the community colour.
   if (f5.a > .5) {
     float tip = sharptailWarmTip(above) * plant;
-    c = mix(c, c * vec3(1.16, 1.06, .80) + vec3(.02, .015, 0.0), tip * (.42 + f1.x * .90));
+    c = mix(c, c * vec3(1.08, 1.07, .98) + vec3(.018, .017, .010), tip * (.42 + f1.x * .90));
   }
   // Wet ground darkens; the sheen is added with the light.
   if (f2.x > 0.0) {
@@ -214,9 +230,10 @@ const SURFACE = /* glsl */`
 float uplandWet = 0.0;
 #if defined( USE_FOG ) && defined( UPLAND_FIELD_LIT ) && !defined( ${FIELD_EXEMPT} )
 {
-	// Not the skinned dog, not the gun at the eye; instanced plants and
-	// merged woody crowns are separate classes (2 grass, 3 woody).
-	float uplandSurface = min( vUplandSurface, 1.0 ) * smoothstep( 1.6, 3.0, length( vFogRay ) );
+	// Not the skinned dog; instanced plants and merged woody crowns are
+	// separate classes (2 grass, 3 woody). What the hunter holds opts out by
+	// material, so the ground is weathered right up to a low eye.
+	float uplandSurface = min( vUplandSurface, 1.0 );
 	float uplandPlant = step( 1.5, vUplandSurface ) * step( vUplandSurface, 2.5 );
 	float uplandWoody = step( 2.5, vUplandSurface );
 	vec3 uplandWorldNormal = normalize( ( vec4( normal, 0.0 ) * viewMatrix ).xyz );
@@ -296,8 +313,11 @@ const REGION_SEASON: Readonly<Record<string, Partial<Record<Month, Partial<Seaso
   'pheasant-coverts': { September: { tint: [-.02, .015, -.03], swales: .3 } },
 };
 
-export function seasonLook(areaId: string, month: Month): SeasonLook {
-  return { ...SEASON[month], ...(REGION_SEASON[areaId]?.[month] ?? {}) };
+/** Weather is rolled apart from the month, so a hunt can meet snow in any of
+ * them: by the time it snows, the leaves are down. */
+export function seasonLook(areaId: string, month: Month, condition?: Condition): SeasonLook {
+  const look = { ...SEASON[month], ...(REGION_SEASON[areaId]?.[month] ?? {}) };
+  return condition === 'snow' ? { ...look, leafGreen: 0, leafFall: Math.max(look.leafFall, .85) } : look;
 }
 
 const smoothstep = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -411,7 +431,7 @@ export interface FieldState {
 
 /** Write the day into the shared values. */
 export function writeFieldConditions(s: FieldState, out: Float32Array = FIELD): void {
-  const season = seasonLook(s.areaId, s.month), w = WEATHER[s.condition];
+  const season = seasonLook(s.areaId, s.month, s.condition), w = WEATHER[s.condition];
   out.fill(0);
   out[0] = season.tint[0]; out[1] = season.tint[1]; out[2] = season.tint[2]; out[3] = season.saturation - w.dust * .5;
   out[4] = Math.min(.6, season.bleach + w.dust); out[5] = s.condition === 'snow' ? 0 : season.swales;

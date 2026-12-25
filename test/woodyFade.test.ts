@@ -40,7 +40,7 @@ describe('woody handover fade', () => {
     expect(grass.fragment).toContain(KIT_DITHER_DISCARD_GLSL.trim());
     expect(grass.fragment).not.toContain('kitPixelThreshold');
     expect(grass.vertex).not.toContain('vKitNear');
-    expect(grass.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v4-');
+    expect(grass.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v5-');
     expect(grass.material.customProgramCacheKey()).toContain('-grow-solo');
   });
 

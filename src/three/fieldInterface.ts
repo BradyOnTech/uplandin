@@ -9,6 +9,7 @@ import './fieldJournalMenus.css';
 import { HuntArrivalController } from './huntArrivalController';
 import { arrivalDayLine, arrivalKitLine, arrivalRegionLabel } from './huntArrival';
 import { isFalconryPractice } from '../game/falconryPractice';
+import { loadHawk, seasonLine } from '../game/hawkSeason';
 import { bindTouchActionControl, bindTouchHoldControl } from './touchActionControl';
 import { bindTouchShotControl } from './touchShotControl';
 import { preferredInputMode, saveInputMode, usesTouchControls, touchSensitivity, saveTouchSensitivity, shotSightPicture, saveShotSightPicture, shotAssistancePreference, saveShotAssistancePreference, type InputMode } from './inputMode';
@@ -160,7 +161,9 @@ export class FieldInterface {
     this.overlay.querySelector('.field-tip')!.textContent=doctrine.tip;
     if (this.falconry) {
       document.body.classList.add('falconry-hunt');
-      document.getElementById('field-description')!.textContent='A goshawk on the fist. A finished pointing dog. Work the cattail edges together.';
+      document.getElementById('field-description')!.textContent=isFalconryPractice(location.search)
+        ? 'A goshawk on the fist. A finished pointing dog. Work the cover together.'
+        : (hawk => `${hawk.name} on the fist. A finished pointing dog. ${seasonLine(hawk)}`)(loadHawk());
       document.getElementById('field-method')!.textContent='GOSHAWK · FROM THE FIST · QUICK HUNT';
       const instructions=document.getElementById('field-instructions')!;
       instructions.innerHTML=`

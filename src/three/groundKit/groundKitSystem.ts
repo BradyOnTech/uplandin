@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { LandscapeModel } from '../../game/landscape';
 import type { Ctx, Quality, Subsystem } from '../engine';
 import { VegetationWind } from '../subsystems/vegetationWind';
-import { denseChunkGround, lazyChunkGround } from './chunkGround';
+import { denseChunkGround, lazyChunkGround, nearGround } from './chunkGround';
 import { Cover, coverHash, coverNoise, coverSmooth, type CoverClass, type CoverMap, type CoverSiteIndex } from './coverMap';
 import { coverCell, coverMapFor } from './coverRecipes';
 import type { CoverColorField } from './coverPalette';
@@ -15,6 +15,7 @@ import {
   cattailStandGeometry, kitCulmGeometry, kitMassGeometry, kitMatGeometry, kitStandGeometry, kitTuftGeometry,
   meadowCulmGeometry, meadowMassGeometry, meadowTuftGeometry,
 } from './kitGeometry';
+import { FLOOR_VARIANTS, floorClear, floorPieceGeometry, floorSite, NEAR_FLOOR, NEAR_FLOOR_STYLES, type FloorPiece } from './nearFloor';
 import { SHARPTAIL_GRASS_STYLE, sharptailMassGeometry, sharptailTuftGeometry } from './sharptailKit';
 import { loadWoodyKit, woodyKey, type WoodyDetail, type WoodyKit, type WoodySpecies } from './woodyKit';
 
@@ -288,8 +289,44 @@ export class GroundKitSystem implements Subsystem {
           true, .06, .18, (...a) => this.fillGrass(...a, TALL_CLASSES));
       }
     }
+    if (this.style === 'masses') this.addNearFloor(q);
     await this.addWoody(ctx);
     this.update(ctx);
+  }
+
+  /** Wisps, leaves, straw and stones lying round the boots (nearFloor.ts). */
+  private addNearFloor(quality: Quality): void {
+    const { area } = this.landscape, style = NEAR_FLOOR_STYLES[area.id];
+    if (!style) return;
+    const { band, step, chunk } = NEAR_FLOOR[quality], ground = nearGround(this.landscape, quality), floorColor = new THREE.Color();
+    const pieces = new Map<FloorPiece, THREE.BufferGeometry[]>();
+    for (const piece of Object.keys(style.mix) as FloorPiece[]) {
+      pieces.set(piece, Array.from({ length: FLOOR_VARIANTS }, (_, i) => floorPieceGeometry(piece, quality, i)));
+      this.owned.push(...pieces.get(piece)!);
+    }
+    const material = kitVegetationMaterial({ band, wind: this.wind, clock: this.clock, sway: .05, sheen: .06, upNormals: true, merged: true, jitter: 3 });
+    this.owned.push(material);
+    const fillMerged = (x0: number, y0: number, size: number, sink: MergedSink) => {
+      for (const [ix, iy] of lattice(x0, y0, size, step)) {
+        const site = floorSite(style, ix, iy, step);
+        if (!site || !this.inside(site.x, site.y)) continue;
+        const { x, y, piece } = site;
+        this.map.sample(x, y, this.cell);
+        if (this.cell.cls === Cover.water || (piece !== 'stone' && !floorClear(area, x, y))) continue;
+        this.landscape.propertyToWorld(x, y, this.world);
+        const h = ground(x, y), e = .4;
+        this.position.set(this.world.x, h, this.world.z);
+        this.normal.set(-(ground(x + e, y) - ground(x - e, y)) / (2 * e * .9144), 1, -(ground(x, y + e) - ground(x, y - e)) / (2 * e * .9144)).normalize();
+        this.rotation.setFromAxisAngle(this.up, site.yaw).premultiply(this.tilt.setFromUnitVectors(this.up, this.normal));
+        this.scale.set(site.radius, site.height, site.radius);
+        this.matrix.compose(this.position, this.rotation, this.scale);
+        const own = piece === 'wisp' ? style.straw : style[piece];
+        this.color.setHex(own[Math.floor(site.pick * own.length)]);
+        if (piece === 'wisp' || piece === 'straw') this.color.lerp(this.field.plantSample(x, y, floorColor), piece === 'wisp' ? .72 : .35);
+        sink.push(pieces.get(piece)![site.variant], this.matrix, this.color.multiplyScalar(site.tone), site.height);
+      }
+    };
+    this.layers.push(new KitLayer(this.landscape, { name: 'Kit near floor', chunkYards: chunk, range: band.out[1] + 1, material, fillMerged }));
   }
 
   /** The ground's woody plants from the shared kit, near and far: thickets

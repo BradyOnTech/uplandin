@@ -198,11 +198,12 @@ describe('falconry hunt integration',()=>{
     expect(dog.raptorDuty).toBeNull();expect(dog.state).toBe('quartering');
   });
 
-  it('pins only the falconry Quick Hunt slice and never turns a career URL into falconry',()=>{
+  it('flies on the ground it is sent to, behind one finished dog, and never turns a career URL into falconry',()=>{
     const data:Record<string,string>={};const storage={getItem:(k:string)=>data[k]??null,setItem:(k:string,v:string)=>{data[k]=v;}};
     const setup=createThreeHuntSetup('?play=quick&method=goshawk&area=chukar-ridge',mulberry32(7),storage);
-    expect(setup.area.id).toBe('pheasant-coverts');expect(setup.breed.id).toBe('gsp');expect(setup.level).toBe(10);expect(setup.brace).toBeNull();
+    expect(setup.area.id).toBe('chukar-ridge');expect(setup.breed.id).toBe('gsp');expect(setup.level).toBe(10);expect(setup.brace).toBeNull();
     expect(setup.hunt.huntingMethod).toBe('goshawk');expect(data).toEqual({});
+    expect(createThreeHuntSetup('?play=quick&method=goshawk&practice=slip&area=chukar-ridge',mulberry32(7),storage).area.id).toBe('pheasant-coverts');
     const career=createThreeHuntSetup('?play=career&area=quail-fields&method=goshawk',mulberry32(7),storage);
     expect(career.hunt.huntingMethod).not.toBe('goshawk');
     expect(normalizeQuickConfig({huntingMethod:'shotgun',areaId:'chukar-ridge',level:3}).areaId).toBe('chukar-ridge');

@@ -72,7 +72,7 @@ describe('shared preparation to classic gameplay', () => {
     expect(url.pathname).toBe('/subpath/index3d.html'); expect(url.searchParams.get('method')).toBe('goshawk');
     expect(url.searchParams.get('quality')).toBe('lite');
     const three = createThreeHuntSetup(url.search, () => .5, s.storage);
-    expect(three.hunt.huntingMethod).toBe('goshawk'); expect(three.area.id).toBe('pheasant-coverts');
+    expect(three.hunt.huntingMethod).toBe('goshawk'); expect(three.area.id).toBe(quick.areaId);
     expect(three.breed.id).toBe('gsp'); expect(three.level).toBe(10); expect(three.brace).toBeNull();
     expect(s.data).toEqual(before);
   });

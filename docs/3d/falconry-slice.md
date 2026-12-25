@@ -1,6 +1,6 @@
 # Goshawk from the fist
 
-The first falconry hunt uses Cattail Coverts, one finished GSP, and one juvenile goshawk. It is a 3D Quick Hunt. The handler walks the point, offers a slip at a visible rising bird, watches an autonomous pursuit, and recovers the hawk before the next search.
+Goshawk hunts run on every offered ground, behind one finished GSP, with one goshawk that keeps its own season. They are 3D Quick Hunts. (The first version flew only on Cattail Coverts; the practice drill still does.) The handler walks the point, offers a slip at a visible rising bird, watches an autonomous pursuit, and recovers the hawk before the next search.
 
 **Working alongside terrain design**
 
@@ -12,7 +12,7 @@ Falconry owns the new pursuit model, goshawk presentation, Quick Hunt selection,
 
 Run `npm run dev:3d -- --port 4527 --strictPort` from this worktree with a supported Node version (validation uses Node 24). Open `http://localhost:4527/index3d.html?play=quick&method=goshawk`. A `seed` query parameter replays a visit.
 
-The regular Quick Hunt screen also offers Goshawk in the Hunt loadout picker. This selects the finished GSP and Cattail Coverts and launches the 3D presentation. Shotgun setups retain their existing choices. Quick Hunt does not settle or save a career.
+The regular Quick Hunt screen also offers Goshawk in the Hunt loadout picker. This selects the finished GSP, keeps the chosen ground and launches the 3D presentation. Shotgun setups retain their existing choices. Quick Hunt does not settle or save a career.
 
 | Control | Action |
 | --- | --- |
@@ -175,10 +175,38 @@ No dice decide a catch: the same bird, slipped at the same moment, flies the sam
 
 Checks: `test/falconry.test.ts` (slip timing, breaks, wind), `test/falconryAssets.test.ts` (sound surfaces, triangle budgets, feet on the glove, near-tree culling). The hawk stayed in frame through 18 recorded flights, six of them at phone size. The slip and chase held 60 frames a second on an M2 at high and lite.
 
+**A season for the hawk, on every ground (December 24)**
+
+| Part | Where | What to know |
+| --- | --- | --- |
+| The record | `game/hawkSeason.ts`, key `uplandin.hawk.v1` | Name, this season, past seasons and a tally for each species. It is never part of the career save, but it travels in the exported save file. |
+| The calendar | `hawkMonth`, `gameplayMode.ts` | Twelve hunts a season: three each in October, November, December and January. The month dresses the field, places the birds and weighs the weather. `?month=` still overrides it. A thirteenth hunt starts the next season after the moult. |
+| Fitness | `hawkFitness` | Every flight lengthens the sprint; the moult takes that back. |
+| Craft | `hawkCraft` | Each kind of bird is learned separately, mostly from catches. The hawk answers a break sooner and turns harder in the last yards. Craft is kept for life, and about a third carries over to other birds. |
+| How it reaches the chase | `HawkAbility`, set at each slip in `subsystems/falconry.ts` | Three numbers: sprint, reaction and turn. No dice are added and the birds do not change. |
+| What counts | `beginOuting`, `recordFlight` | A hunt counts at its first slip. A catch or a miss is saved as it happens; a recalled flight counts for neither. Practice never touches the record. |
+| Where it shows | Gear step, field notes | Name, month, hunts left, fitness and what it knows of the birds on the chosen ground; after the hunt, what changed. |
+
+Share of flights that ended in a catch, over 300 simulated flights a cell, by how long after the flush the hawk was slipped:
+
+| Bird | New hawk: 0.4 / 1.0 / 1.8 s | After 40 flights: 0.4 / 1.0 / 1.8 s |
+| --- | --- | --- |
+| Bobwhite | 61 / 45 / 25% | 91 / 77 / 58% |
+| Pheasant | 60 / 53 / 25% | 86 / 79 / 66% |
+| Sharptail | 21 / 7 / 0% | 87 / 67 / 45% |
+| Hungarian partridge | 26 / 12 / 1% | 86 / 55 / 31% |
+| Chukar | 19 / 23 / 11% | 89 / 50 / 27% |
+
+The practice drill keeps the earlier fixed ability, which matches a hawk with about eight flights behind it. These are simulated flights, not play sessions.
+
+`tools3d/falconry-playthrough.mjs` takes `--area=`, `--quality=` and `--hawk=made`, and checks the record after each run.
+
+Snow now lies right up to a low eye: what the hunter carries opts out of the weather by material (`exemptHeld` in `fieldConditions.ts`) instead of by distance, which had left a brown patch round the hawk's view.
+
 A playable hawk remains open. It can supply `GoshawkGuidance`; turn limits, ground clearance and catch adjudication stay in `GoshawkFlight`.
 
 The dog’s down stay represents its protective presence. There are no attacking predatory birds or protection combat mechanics in this slice.
 
 **Limits of this slice**
 
-The asset, flight tuning and recovery presentation are a first playable study. There is no waiting-on mode, raptor career, husbandry system, 2D falconry, or multi-raptor roster. Pursuit uses a simplified speed and turn envelope, not a calibrated aerodynamic model. Physical phone play and sustained device performance require separate validation.
+The asset, flight tuning and recovery presentation are a first playable study. There is no waiting-on mode, hawk weight or feeding, career-mode falconry, 2D falconry, or multi-raptor roster. Pursuit uses a simplified speed and turn envelope, not a calibrated aerodynamic model. Physical phone play and sustained device performance require separate validation.

@@ -40,7 +40,7 @@ describe('preparation challenge rules', () => {
 describe('one-off Home Loaded field shortcut', () => {
   it.each([
     { name: 'shotgun', saved: { ...defaultQuickConfig(), areaId: 'sharptail-prairie', breedId: 'english-setter', level: 7, breed2Id: 'gsp', gunId: 'over-under', weather: 'frost' as const }, areaId: 'sharptail-prairie' },
-    { name: 'goshawk', saved: normalizeQuickConfig({ ...defaultQuickConfig(), huntingMethod: 'goshawk', areaId: 'sharptail-prairie' }), areaId: 'pheasant-coverts' },
+    { name: 'goshawk', saved: normalizeQuickConfig({ ...defaultQuickConfig(), huntingMethod: 'goshawk', areaId: 'sharptail-prairie' }), areaId: 'sharptail-prairie' },
   ])('builds a Loaded shotgun URL for $name without changing the saved Quick setup or preference', ({ saved, areaId }) => {
     const { data, storage } = memoryStorage();
     saveQuickConfig(saved, storage);

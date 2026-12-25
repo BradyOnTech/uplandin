@@ -21,7 +21,10 @@ export const SHARPTAIL_SEASON: Readonly<Partial<Record<Month, {
 }>>> = {
   // Late-summer green is limited to the swale pockets by the shader mask;
   // the uplands keep a warm, lightly cured straw with bleached tips.
-  September: { tint: [.02, -.005, -.04], saturation: .05, bleach: .02, swales: .92, snow: 0 },
+  September: { tint: [.02, -.005, -.04], saturation: -.1, bleach: .02, swales: .92, snow: 0 },
+  // Bluestem is copper, not ember: the shared October peak burned orange on
+  // hillsides that are nothing but bluestem.
+  October: { tint: [-.055, .02, .03], saturation: -.08 },
   // The Coteau carries a little snow into November and whitens through winter.
   November: { snow: .12 },
   December: { snow: .42 },

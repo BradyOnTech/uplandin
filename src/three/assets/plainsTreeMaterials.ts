@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import { UPLAND_WOODY } from '../atmosphere';
 import { lightThroughLeaves } from '../foliageLight';
 import { KIT_LEAF_GLSL } from '../groundKit/kitShader';
+import { BARE_CROWN_GLSL, BARE_GLSL, bareWood, LEAF_YEAR_VERTEX_GLSL } from '../bareCrown';
+import { OWN_LEAF_YEAR } from '../fieldConditions';
 
 const NOISE = /* glsl */`
 float barkHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -75,20 +77,29 @@ export function plainsFoliageMaterial(reach: readonly [number, number], sprays =
   const material = new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x6d5a2c, emissiveIntensity: .05, side: sprays ? THREE.DoubleSide : THREE.FrontSide });
   const time = { value: 0 };
   material.userData.time = time;
-  material.defines = { [UPLAND_WOODY]: '' };
-  material.customProgramCacheKey = () => `plains-foliage-v2-${reach.join('-')}-${sprays ? 'sprays' : 'mass'}`;
+  material.defines = { [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
+  material.customProgramCacheKey = () => `plains-foliage-v3-${reach.join('-')}-${sprays ? 'sprays' : 'mass'}`;
   material.onBeforeCompile = shader => {
     shader.uniforms.uTreeTime = time;
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', `#include <common>\nuniform float uTreeTime;\nattribute vec3 ${sprays ? 'sprayRoot' : 'massAt'};`)
+      .replace('#include <common>', `#include <common>\nuniform float uTreeTime;\n${LEAF_YEAR_VERTEX_GLSL}\nvarying float vBare;\nattribute vec3 ${sprays ? 'sprayRoot;\nattribute vec3 leafRib' : 'massAt'};`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>${SWAY}
         float sprayGrown = 1.0 - smoothstep(${reach[0].toFixed(1)}, ${reach[1].toFixed(1)}, distance(treeOrigin, cameraPosition));
-${sprays ? `        transformed = mix(sprayRoot + (transformed - position), transformed, sprayGrown);
-        ${CLEAR_OF_EYE}
-        // Leaves tremble a little on their own.
-        transformed += (position - sprayRoot) * sin(uTreeTime * 5.1 + dot(sprayRoot, vec3(71.0, 53.0, 67.0))) * .10 * sprayGrown;` : `        transformed -= (position - massAt) * .42 * sprayGrown;
+        vBare = ${BARE_GLSL};
+${sprays ? `        // A fallen leaf draws in to its rib and stands as a longer twig; a few brown ones hang on.
+        vBare *= step(.05, fract(dot(sprayRoot, vec3(157.0, 113.0, 271.0))));
+        vec3 sway = transformed - position, spray = mix(position, leafRib, .86 * vBare) + (leafRib - sprayRoot) * .55 * vBare;
+        vec4 sprayAt = vec4(sprayRoot, 1.0);
+        #ifdef USE_INSTANCING
+        sprayAt = instanceMatrix * sprayAt;
+        #endif
+        // Grown by the tree's distance, and drawn in again at the lens.
+        transformed = sway + mix(sprayRoot, spray, sprayGrown * smoothstep(.9, 2.6, distance((modelMatrix * sprayAt).xyz, cameraPosition)));
+        // Leaves tremble a little on their own; twigs hardly do.
+        transformed += (position - sprayRoot) * sin(uTreeTime * 5.1 + dot(sprayRoot, vec3(71.0, 53.0, 67.0))) * .10 * sprayGrown * (1.0 - .85 * vBare);` : `        vec3 drawnIn = (position - massAt) * mix(.42, .10, vBare) * sprayGrown;
+        transformed -= drawnIn;
         // In metres, for the leaf pattern on what still shows of a mass.
-        vKitLeaf = sprayGrown; vKitLeafAt = transformed * length(modelMatrix[1].xyz);
+        vKitLeaf = sprayGrown; vKitLeafAt = (position - drawnIn) * length(modelMatrix[1].xyz);
         #ifdef USE_INSTANCING
         vKitLeafAt *= length(instanceMatrix[1].xyz);
         #endif`}`);
@@ -103,6 +114,18 @@ ${sprays ? `        transformed = mix(sprayRoot + (transformed - position), tran
           diffuseColor.rgb *= 1.0 + ((leaf.y - .5) * .75 - smoothstep(.22, .72, leaf.x) * .50 + .12) * vKitLeaf;
         }`);
     }
+    // The leaf year: green in September, turned, then down to bare grey wood.
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vBare;${sprays ? '' : BARE_CROWN_GLSL}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+#ifdef UPLAND_FIELD_LIT
+${sprays ? '' : `        if (vBare > 0.0 && crownGap(vKitLeafAt, vViewPosition, mix(3.4, 1.0, vBare)) > 0.0) discard;
+`}${sprays ? `        // The few still hanging in winter are dry brown.
+        float hung = smoothstep(.3, .85, uplandField[6].w) * (1.0 - step(.01, vBare));
+        diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, mix(uplandField[6].zw, vec2(0.0, .34), hung)) * (1.0 - .45 * hung);
+        ${bareWood('vBare')}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), .35 * hung);` : `        diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, uplandField[6].zw);
+        ${bareWood('vBare')}`}
+#endif`);
     // Each leaf is lit as part of its mass, whichever way the card faces.
     if (sprays) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     lightThroughLeaves(shader, .42);

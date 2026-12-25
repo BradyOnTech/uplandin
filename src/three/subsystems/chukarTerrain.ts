@@ -144,7 +144,7 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
         vec4 detailStrength = uGroundDetail * (1.0 - vRockFace * .72);
         diffuseColor.rgb = groundDetail(diffuseColor.rgb, detailP, length(vScreeGround - cameraPosition.xz),
           fwidth(detailP), 1.0, uGroundTint, detailStrength);
-        ${groundReliefFragment('length(vScreeGround - cameraPosition.xz)', 'detailStrength.x')}
+        ${groundReliefFragment('length(vScreeGround - cameraPosition.xz)', 'detailStrength.x * .55')}
       `)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         // Warm canyon bounce on steep rock faces: the basalt shares the dry

@@ -94,7 +94,12 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     if (focus) {
       for (const section of pages[current] ?? []) {
         const first = section.querySelector<HTMLElement>('button:not(:disabled),[href],input,select,[tabindex="0"]');
-        if (first) { first.focus({ preventScroll: true }); break; }
+        if (!first) continue;
+        // On a touch screen focusing a text box raises the keyboard over the page.
+        if (first.matches('input:not([type]),input[type="text"]') && matchMedia('(pointer: coarse)').matches) {
+          section.tabIndex = -1; section.focus({ preventScroll: true });
+        } else first.focus({ preventScroll: true });
+        break;
       }
     }
     container.scrollTop = 0;

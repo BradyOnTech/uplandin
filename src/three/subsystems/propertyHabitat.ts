@@ -12,6 +12,8 @@ import { sharptailDrawBrushPlacements } from './sharptailDrawBrush';
 import { sampleSharptailHorizonSurface } from './sharptailHorizonGeometry';
 import { VegetationWind, VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL } from './vegetationWind';
 import { viewCamera } from '../viewCamera';
+import { crownsAreBare, openBareCrown } from '../bareCrown';
+import { OWN_LEAF_YEAR } from '../fieldConditions';
 
 type HabitatKind = 'trunk' | 'canopy' | 'shrub' | 'reed' | 'rock' | 'cactus' | 'log';
 
@@ -587,6 +589,7 @@ export class PropertyHabitatSystem implements Subsystem {
       // habitat primitives retain their existing instance-tint-only path.
       const material = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, vertexColors: !!prairieTree && kind !== 'trunk', side: prairieTree && kind === 'shrub' ? THREE.DoubleSide : THREE.FrontSide });
       if (prairieTree && kind === 'shrub') material.color.setHex(0xd4dac1);
+      if (prairieTree && kind === 'canopy') material.defines = { [OWN_LEAF_YEAR]: '' };
       material.onBeforeCompile = (shader) => {
         shader.uniforms.uPropertyHabitatWind = this.wind;
         if(prairieTree){
@@ -599,6 +602,7 @@ export class PropertyHabitatSystem implements Subsystem {
               float habitatGust=vegetationGust(uPropertyHabitatWind,instanceMatrix[3].xz,uHabitatWindDirection);
               transformed+=vegetationInstanceWind(uHabitatWindDirection)*habitatGust*uHabitatWindStrength*max(position.y,0.)*${kind==='reed'?'.14':kind==='shrub'?'.055':kind==='canopy'?'.018':'0.0'};
               #endif`);
+          if (kind === 'canopy') openBareCrown(shader);
           if (kind === 'shrub') {
             // Open sage leaves receive diffuse sky light from both sides.
             // Keep their broad facet response, but avoid black downward
@@ -620,7 +624,7 @@ export class PropertyHabitatSystem implements Subsystem {
             transformed.z += sin(uPropertyHabitatWind * .61 + habitatPhase * 1.27) * habitatSway * .58 * (position.y + .12);
             #endif`);
       };
-      material.customProgramCacheKey = () => `property-habitat-${kind}-${prairieTree ? kind === 'shrub' ? 'hunt-wind-sage-affine-v4' : 'hunt-wind-v2' : 'wind-v1'}`;
+      material.customProgramCacheKey = () => `property-habitat-${kind}-${prairieTree ? kind === 'shrub' ? 'hunt-wind-sage-affine-v4' : kind === 'canopy' ? 'hunt-wind-bare-v4' : 'hunt-wind-v2' : 'wind-v1'}`;
       const batches = new Map<string, HabitatPlacement[]>();
       for (const item of selected) {
         const key = woodland ? `${Math.floor(item.x / 80)},${Math.floor(item.z / 80)}` : 'property';
@@ -684,6 +688,8 @@ export class PropertyHabitatSystem implements Subsystem {
         if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
         mesh.name = `${area.name} ${kind} habitat`;
         mesh.computeBoundingSphere();
+        // In winter only the limbs throw a shadow, not the opened crown.
+        mesh.userData.leafShadow = !!prairieTree && kind === 'canopy' && mesh.castShadow;
         mesh.userData.habitatRange = woodland ? (kind === 'trunk' || kind === 'canopy' ? 310 : ctx.quality === 'lite' ? 85 : 130) : Infinity;
         ctx.scene.add(mesh);
         if (woodland && kind === 'trunk') this.shotTrunks.push(mesh);
@@ -701,6 +707,7 @@ export class PropertyHabitatSystem implements Subsystem {
       const sphere = mesh.boundingSphere!;
       const distance = Math.hypot(viewCamera(ctx).position.x - sphere.center.x, viewCamera(ctx).position.z - sphere.center.z);
       mesh.visible = distance < mesh.userData.habitatRange + sphere.radius;
+      if (mesh.userData.leafShadow) mesh.castShadow = !crownsAreBare();
     }
   }
 

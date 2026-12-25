@@ -13,6 +13,7 @@ import { coatLabel, coatsForBreed, defaultCoatFor, isModeledBreed, modelForBreed
 import { GUNS, type GunConfig } from '../game/guns';
 import { saveGameplayMode } from '../game/gameplayMode';
 import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge, type HuntChallenge } from '../game/huntChallenge';
+import { HAWK_NAME_MAX, craftWord, fitnessWord, hawkName, lifetimeTally, loadHawk, saveHawk, seasonLine } from '../game/hawkSeason';
 import { huntingDoctrine } from '../game/huntDoctrine';
 import { careerPreparation, commitCareerSetup, commitCareerLoadout, commitDogCoat, commitPreparationDog, commitPreparationCalendar, commitCareerLaunch, commitQuickLaunch, type PreparationCalendarKind } from '../game/huntPreparation';
 import { GEAR_NAMES } from '../game/progression';
@@ -989,7 +990,7 @@ const GROUND_CARD_CUES: Readonly<Record<string, string>> = {
 
 function groundStep(panel: HTMLElement): void {
   const preparation = careerPreparation(career);
-  const rows = mode === 'career' ? preparation.areas : OFFERED_AREAS.map(area => ({ area, selectable: !goshawk() || area.id === 'pheasant-coverts', reason: goshawk() ? 'Goshawk hunts use Cattail Coverts.' : null, isHome: false }));
+  const rows = mode === 'career' ? preparation.areas : OFFERED_AREAS.map(area => ({ area, selectable: true, reason: null as string | null, isHome: false }));
   // The hand-built properties lead with their art; the rest follow as a list.
   const groundOptions = (subset: typeof rows, featured: boolean) => subset.map(row => ({ id: row.area.id,
     label: `${row.area.name}, ${regionOfArea(row.area.id).name}${row.selectable ? '' : `. ${row.reason ?? ''}`}`,
@@ -1084,6 +1085,28 @@ function openMoreGround(rows: { area: { id: string; name: string } }[], options:
 
 /* ----------------------------------------------------------------- the gear */
 
+/** The hawk itself: its name, its season so far and what it knows. */
+function hawkCard(): HTMLElement {
+  const card = node('div', '', 'gear-guns hawk-card'); card.id = 'prep-hawk';
+  const hawk = loadHawk(), name = node('input');
+  name.id = 'hawk-name'; name.name = 'hawk-name'; name.maxLength = HAWK_NAME_MAX; name.autocomplete = 'off'; name.value = hawk.name;
+  name.addEventListener('change', () => {
+    const named = { ...loadHawk(), name: hawkName(name.value) };
+    name.value = named.name; saveHawk(named); syncLaunchSummary();
+  });
+  const label = field('Your goshawk', name), life = lifetimeTally(hawk);
+  const season = node('p', '', 'hawk-season'); season.append(node('strong', seasonLine(hawk)), node('span', fitnessWord(hawk)));
+  const area = getArea(areaId), birds = node('dl', '', 'hawk-quarry');
+  for (const { speciesId } of area.speciesMix) {
+    const row = node('div'), tally = hawk.quarry[speciesId];
+    row.append(node('dt', getSpecies(speciesId).name), node('dd', `${craftWord(hawk, speciesId)}${tally ? ` · ${tally.catches} of ${tally.flights}` : ''}`)); birds.append(row);
+  }
+  card.append(label, season, birds);
+  if (life.flights) card.append(node('p', `All seasons: ${life.catches} caught in ${life.flights} flights.`, 'help'));
+  card.append(node('p', 'A finished GSP points the birds; slip the hawk at the flush. Flying makes it fitter through the season, and it learns each kind of bird it is flown at. Open-country birds are the hardest for a young hawk.', 'help'));
+  return card;
+}
+
 function gearStep(panel: HTMLElement): void {
   const preparation = careerPreparation(career);
   if (mode === 'quick') {
@@ -1095,8 +1118,7 @@ function gearStep(panel: HTMLElement): void {
     method.classList.add('gear-method'); panel.append(method);
   }
   if (goshawk()) {
-    const note = node('p', 'Your goshawk rides on the fist. A finished GSP finds and points the birds; slip the hawk at the flush.', 'help gear-guns');
-    panel.append(note);
+    panel.append(hawkCard());
   } else {
     const unlocked = new Set((mode === 'career' ? preparation.availableGuns : GUNS).map(g => g.id));
     const current = mode === 'career' ? gunId : quick.gunId;
@@ -1179,7 +1201,7 @@ function summaries(): Record<Step, { value: string; detail: string }> {
   return {
     ground: onboardingGround ?? { value: area.name, detail: mode === 'career' && entry && !entry.selectable ? entry.reason ?? '' : drop.name },
     dog: { value: dogValue, detail: dogDetail },
-    gear: { value: goshawk() ? 'Goshawk' : gun?.name ?? 'Shotgun', detail: goshawk() ? 'From the fist' : `${gun?.shells ?? 0} shells · ${kitLabel(earnedTier)}` },
+    gear: { value: goshawk() ? loadHawk().name : gun?.name ?? 'Shotgun', detail: goshawk() ? 'Goshawk, from the fist' : `${gun?.shells ?? 0} shells · ${kitLabel(earnedTier)}` },
     day: { value: capital(light), detail: [mode === 'quick' && quick.weather !== 'random' ? capital(quick.weather) : null, HUNT_CHALLENGES[challenge].label].filter(Boolean).join(' · ') },
   };
 }
@@ -1260,7 +1282,6 @@ function render(focusId?: string): void {
   const preparation = careerPreparation(projected.ok ? projected.career : career);
   const onboarding = mode === 'career' && (preparation.needsDog || preparation.needsHome);
   if (!isOfferedArea(areaId)) areaId = 'quail-fields';
-  if (goshawk()) areaId = 'pheasant-coverts';
   const area = getArea(areaId), entry = preparation.areas.find(a => a.area.id === areaId)!;
   if (!area.dropPoints.some(drop => drop.id === dropPointId)) dropPointId = area.dropPoints[0].id;
   root.replaceChildren();

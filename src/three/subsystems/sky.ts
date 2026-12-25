@@ -1173,7 +1173,7 @@ export class SkySystem implements Subsystem {
     this.month = month;
     this.wind.update();
     this.windLevel = this.wind.strength.value;
-    const season = seasonLook(this.areaId, month);
+    const season = seasonLook(this.areaId, month, condition);
     this.far?.setLeaves(season.leafGreen, season.leafFall);
     this.apply(ctx, ctx.timeOfDay);
     if (this.particles) { ctx.scene.remove(this.particles.points); this.particles.dispose(); }

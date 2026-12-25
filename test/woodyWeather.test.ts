@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { installAtmosphere, UPLAND_WOODY } from '../src/three/atmosphere';
-import { FIELD_EXEMPT, installFieldConditions } from '../src/three/fieldConditions';
+import { FIELD_EXEMPT, FIELD_GLSL, installFieldConditions, OWN_LEAF_YEAR } from '../src/three/fieldConditions';
 import { installGroundLight } from '../src/three/groundLight';
 import { kitVegetationMaterial, type KitMaterialOptions } from '../src/three/groundKit/kitLayer';
 import type { VegetationWind } from '../src/three/subsystems/vegetationWind';
@@ -36,15 +36,30 @@ describe('woody vegetation weather class', () => {
     expect(woody.material.defines?.[UPLAND_WOODY]).toBe('');
     expect(grass.material.defines?.[UPLAND_WOODY]).toBeUndefined();
     expect(plainMerged.material.defines?.[UPLAND_WOODY]).toBeUndefined();
-    expect(woody.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v4-up-merged-in-solo-woody');
-    expect(grass.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v4-up-instanced-grow-solo');
-    expect(plainMerged.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v4-up-merged-grow-solo');
+    expect(woody.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v5-up-merged-in-solo-woody');
+    expect(grass.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v5-up-instanced-grow-solo');
+    expect(plainMerged.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v5-up-merged-grow-solo');
     // Existing fade/occlusion code paths and reserved-symbol handover stay intact.
     expect(woody.vertex).toContain('vKitNear = kitNear;');
     expect(woody.fragment).toContain('uOcclusionWeight');
     expect(woody.fragment).toContain('kitPixelThreshold(gl_FragCoord.xy)');
     expect(woody.material.customProgramCacheKey()).not.toBe(compileMaterial({ woody: true, nearDither: false, handoverOut: false }).material.customProgramCacheKey());
     expect(woody.material.customProgramCacheKey()).not.toBe(grass.material.customProgramCacheKey());
+  });
+
+  it('takes thicket leaves through the year in the kit itself, at any height, and trees elsewhere as before', () => {
+    const woody = compileMaterial({ woody: true, nearDither: true }), grass = compileMaterial({ merged: false });
+    expect(woody.material.defines?.[OWN_LEAF_YEAR]).toBe('');
+    expect(grass.material.defines?.[OWN_LEAF_YEAR]).toBeUndefined();
+    expect(grass.fragment).not.toContain('kitTurns');
+    // Leaves only: bark (kitLeaf 0) never turns, and only a crown's outer cards open into twigs.
+    expect(woody.fragment).toContain('kitTurns = step(.25, vKitLeaf)');
+    expect(woody.fragment).toContain('if (vKitLeaf > .75 && kitTwig > kitWide) discard;');
+    expect(woody.fragment).toContain('uplandCrown(diffuseColor.rgb, kitTurns, kitYear)');
+    // The field's own rule for tall crowns steps aside, so no leaf turns twice.
+    const own = FIELD_GLSL.indexOf(`#ifndef ${OWN_LEAF_YEAR}`), rule = FIELD_GLSL.indexOf('smoothstep(3.5, 6.0, above)');
+    expect(own).toBeGreaterThan(0); expect(rule).toBeGreaterThan(own);
+    expect(FIELD_GLSL.indexOf('#endif', own)).toBeGreaterThan(rule);
   });
 
   it('wires the explicit woody flag into addWoody while preserving the other lane\'s fade flags', () => {

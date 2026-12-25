@@ -1,3 +1,4 @@
+import { bareWood } from '../bareCrown';
 /**
  * Shared shader pieces for the ground kit's vegetation bands.
  *
@@ -80,12 +81,39 @@ vec2 kitLeaves(vec2 p) {
 export const KIT_LEAF_PAINT_GLSL = /* glsl */ `
 vec3 kitFacet = abs(cross(dFdx(vKitLeafAt), dFdy(vKitLeafAt)));
 float kitLeafNear = 1.0 - smoothstep(${KIT_LEAF_REACH[0].toFixed(1)}, ${KIT_LEAF_REACH[1].toFixed(1)}, length(vViewPosition));
+// The leaf year of whatever has leaves to turn: silver sage and the dark
+// evergreens keep theirs. x is how green the month is, y how far they have
+// fallen. Low thickets turn before the trees do, so only a September is green.
+float kitBare = 0.0;
+#ifdef UPLAND_FIELD_LIT
+vec3 kitHue = sqrt(max(diffuseColor.rgb, vec3(0.0)));
+vec2 kitYear = vec2(uplandField[6].z * smoothstep(.3, .55, uplandField[6].z), uplandField[6].w);
+float kitTurns = step(.25, vKitLeaf) * smoothstep(.07, .13, max(kitHue.r, max(kitHue.g, kitHue.b)) - min(kitHue.r, min(kitHue.g, kitHue.b)))
+  * smoothstep(-.02, .03, kitHue.g - kitHue.b) * smoothstep(.42, .56, kitHue.r / max(kitHue.g, 1e-3));
+kitBare = kitTurns * smoothstep(.3, .85, kitYear.y);
+#endif
+// A tree's crown opens to its limbs and the sky. A thicket is a closer tangle:
+// beside the eye its leaves go one by one (below), farther off it opens whole.
+float kitTree = smoothstep(1.8, 2.6, vKitLeafAt.y), kitOpen = kitBare * max(kitTree, 1.0 - kitLeafNear);
+if (kitOpen > 0.0 && crownGap(vKitLeafAt, vViewPosition, mix(3.4, mix(1.2, 1.0, kitTree), kitOpen)) > 0.0) discard;
 if (vKitLeaf > .25 && kitLeafNear > 0.0) {
   vec2 kitPlane = kitFacet.y > kitFacet.x && kitFacet.y > kitFacet.z ? vKitLeafAt.xz : kitFacet.x > kitFacet.z ? vKitLeafAt.zy : vKitLeafAt.xy;
   vec2 kitCell = kitLeaves(kitPlane * 11.0);
   // The gaps open onto the crown's dark cores, only on its outer cards.
-  if (vKitLeaf > .75 && kitCell.x > mix(1.6, .66, kitLeafNear)) discard;
+  if (vKitLeaf > .75 && kitBare * kitTree < .5 && kitCell.x > mix(1.6, .66, kitLeafNear)) discard;
   float kitTone = (kitCell.y - .5) * .62 - smoothstep(.25, .75, kitCell.x) * .3 + .1;
   diffuseColor.rgb *= 1.0 + kitTone * kitLeafNear;
+  // A fallen leaf leaves the twigs that held it, and gaps between them.
+  if (kitTree < .5 && kitCell.y < kitBare * .94 * kitLeafNear) {
+    float kitTwig = crownTwigs(kitPlane * 13.0), kitWide = .035 + min(length(fwidth(kitPlane)) * 4.0, .12);
+    if (vKitLeaf > .75 && kitTwig > kitWide) discard;
+    diffuseColor.rgb *= mix(1.0, .42 + .68 * (1.0 - smoothstep(kitWide * .6, kitWide * 1.4, kitTwig)), kitLeafNear);
+  }
 }
+#ifdef UPLAND_FIELD_LIT
+diffuseColor.rgb = uplandCrown(diffuseColor.rgb, kitTurns, kitYear);
+${bareWood('kitBare')}
+// Stems weather to grey in the same months; the warm bark belongs to leaf.
+if (vKitLeaf < .25) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)) * vec3(1.12, 1.0, .88), .7 * smoothstep(.3, .85, kitYear.y));
+#endif
 `;

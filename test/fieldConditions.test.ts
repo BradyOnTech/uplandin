@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { crownColor, exemptFromField, FIELD, FIELD_EXEMPT, FIELD_UNIFORM, frostBurn, installFieldConditions, seasonLook, weatherLook, weatherSpec, writeFieldConditions, type FieldState } from '../src/three/fieldConditions';
+import { createFalconryGlove, createGoshawk } from '../src/three/assets/goshawk';
+import { createSportingShotgun } from '../src/three/assets/shotgun';
+import { crownColor, exemptFromField, exemptHeld, FIELD, FIELD_EXEMPT, FIELD_UNIFORM, frostBurn, installFieldConditions, seasonLook, weatherLook, weatherSpec, writeFieldConditions, type FieldState } from '../src/three/fieldConditions';
 import { installGroundLight } from '../src/three/groundLight';
 import { installAtmosphere } from '../src/three/atmosphere';
 import { fieldTimeOfDay } from '../src/three/palette';
@@ -102,6 +104,15 @@ describe('the day on the ground', () => {
     }
   });
 
+  it('has the leaves down on a snow day in any month, and changes nothing else about it', () => {
+    for (const area of ['quail-fields', 'pheasant-coverts', 'sharptail-prairie', 'chukar-ridge']) for (const month of MONTHS) {
+      const plain = seasonLook(area, month), snow = seasonLook(area, month, 'snow');
+      expect(snow.leafFall).toBeGreaterThanOrEqual(.85); expect(snow.leafGreen).toBe(0);
+      expect({ ...snow, leafFall: plain.leafFall, leafGreen: plain.leafGreen }).toEqual(plain);
+      expect(seasonLook(area, month, 'frost')).toEqual(plain);
+    }
+  });
+
   it('keeps Southern Plains winters open and ices northern sloughs by December', () => {
     expect(seasonLook('quail-fields', 'December').snow).toBe(0);
     expect(seasonLook('pheasant-coverts', 'December').snow).toBeGreaterThan(.2);
@@ -188,5 +199,21 @@ describe('the day on the ground', () => {
     // Review tools find the birds by what they are, not by the exemption alone.
     expect(bird.userData.fieldExempt).toBe('bird');
     bird.dispose();
+  });
+
+  it('snows on the ground right up to a low eye, and never on what the hunter holds', () => {
+    const c = chunks(), shaders = lib();
+    installAtmosphere(c, shaders); installGroundLight(c, shaders); installFieldConditions(c, shaders);
+    // Not by distance: the hawk's view skims the ground, and it stayed bare there.
+    expect(c.normal_fragment_maps).not.toContain('length( vFogRay )');
+    const gun = createSportingShotgun('over-under'), hawk = createGoshawk(), glove = createFalconryGlove();
+    for (const held of [gun, hawk, glove]) {
+      exemptHeld(held.root);
+      held.root.traverse(object => {
+        const material = (object as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined;
+        for (const one of Array.isArray(material) ? material : material ? [material] : []) expect(one.defines?.[FIELD_EXEMPT]).toBe('');
+      });
+      held.dispose();
+    }
   });
 });

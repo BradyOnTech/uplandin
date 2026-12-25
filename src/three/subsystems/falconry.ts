@@ -4,8 +4,10 @@ import { nextHuntUrl } from '../../game/huntSeed';
 import * as THREE from 'three';
 import { playHawkWingbeat, playWhistle, unlockAudio } from '../../audio';
 import { selectSlipTarget, type FalconryEvent, type FlightPoint } from '../../game/falconry';
+import { beginOuting, hawkAbility, loadHawk, outingNotes, recordFlight, saveHawk, type HawkRecord } from '../../game/hawkSeason';
 import { createFalconryGlove, createGoshawk, type HawkFlightPose } from '../assets/goshawk';
 import type { Ctx, Subsystem } from '../engine';
+import { exemptHeld } from '../fieldConditions';
 import type { Hunt3DSystem } from './hunt3d';
 import type { BirdsSystem } from './birds';
 import type { TerrainSystem } from './terrain';
@@ -39,6 +41,11 @@ export class FalconrySystem implements Subsystem {
   private glove?: ReturnType<typeof createFalconryGlove>;
   private abort=new AbortController();
   private frozen=false;
+  /** The hawk as this hunt found it, and the kind of bird it is out after.
+   * Absent in practice and review, which never touch its record. */
+  private hawkBefore?: HawkRecord;
+  private counted=false;
+  private flownAt: string|null=null;
   private intent: 'slip' | 'recover' | 'recall' | null=null;
   private time=0;
   private lastWingbeat=-1;
@@ -100,7 +107,9 @@ export class FalconrySystem implements Subsystem {
     if(!this.hunt.falconry) return;
     this.birds=ctx.get<BirdsSystem>('birds');this.terrain=ctx.get<TerrainSystem>('terrain');
     this.frozen=new URLSearchParams(location.search).has('capture');
+    if(!this.frozen&&!isFalconryPractice(location.search))this.hawkBefore=loadHawk();
     this.hawk=createGoshawk();this.glove=createFalconryGlove();
+    exemptHeld(this.hawk.root);exemptHeld(this.glove.root);
     this.hawk.root.scale.setScalar(.78);
     ctx.scene.add(this.hawk.root,this.glove.root);
     document.body.classList.add('falconry-hunt');
@@ -251,9 +260,20 @@ export class FalconrySystem implements Subsystem {
     document.body.classList.toggle('falconry-flight-view',this.detached);
   }
 
+  /** Read afresh and written after every flight, so a closed tab loses nothing
+   * and a hunt in another tab is not written over. */
+  private keep(change:(record:HawkRecord)=>HawkRecord):void {if(this.hawkBefore)saveHawk(change(loadHawk()));}
+  private flightOver(caught:boolean):void {
+    const species=this.flownAt;this.flownAt=null;
+    if(species)this.keep(record=>recordFlight(record,species,caught));
+  }
+  /** What the hunt did for the hawk, for the field notes. */
+  resultNotes():string[] {return this.hawkBefore&&this.counted?outingNotes(this.hawkBefore,loadHawk()):[];}
+
   private events(events:FalconryEvent[]):void {
     for(const event of events){
       if(event.type==='bound') {
+        this.flightOver(true);
         this.birds.hawkStrike(event.birdId);
         this.hunt.bindQuarryWorld(event.birdId,event.position.x,event.position.z);
         this.say('Bound. The dog is going to the hawk.');
@@ -261,9 +281,9 @@ export class FalconrySystem implements Subsystem {
         this.hunt.recoverQuarry(event.birdId);this.say('Quarry recovered. Whistle the dog on.');
       } else if(event.type==='landed') {
         this.hunt.settleQuarryWorld(event.birdId,event.position.x,event.position.z);this.leaveIn=VIEW.onQuarry;
-      } else if(event.type==='missed') {this.leaveIn=VIEW.onMiss;this.say(event.why==='winded'?'Outflown. The hawk is coming back.':'It made cover. The hawk is coming back.');}
+      } else if(event.type==='missed') {this.flightOver(false);this.leaveIn=VIEW.onMiss;this.say(event.why==='winded'?'Outflown. The hawk is coming back.':'It made cover. The hawk is coming back.');}
       else if(event.type==='passed')this.say('It broke away. The hawk is coming round.');
-      else if(event.type==='recalled') { playWhistle();this.leaveIn=VIEW.onMiss;this.say('Recalled. The hawk is coming back.'); }
+      else if(event.type==='recalled') { this.flownAt=null;playWhistle();this.leaveIn=VIEW.onMiss;this.say('Recalled. The hawk is coming back.'); }
       else this.say('Back on the fist. Whistle the dog on.');
     }
   }
@@ -276,7 +296,11 @@ export class FalconrySystem implements Subsystem {
     if(this.intent==='slip') {
       ctx.camera.getWorldDirection(this.forward);
       const target=selectSlipTarget(fist,this.forward,targets,q=>this.visible(fist,q));
+      const species=target&&this.hunt.huntState().birds.find(bird=>bird.id===target.id)?.speciesId;
+      if(species&&this.hawkBefore&&hawk.phase==='fist')hawk.ability=hawkAbility(loadHawk(),species);
       if(target&&hawk.slip(fist,target)) {
+        this.flownAt=species??null;
+        if(!this.counted){this.counted=true;this.keep(beginOuting);}
         unlockAudio();this.say('Away.');
         // Reduced motion never starts the moving view by itself; F still does.
         this.leaveIn=Infinity;this.wantView=!this.steady;

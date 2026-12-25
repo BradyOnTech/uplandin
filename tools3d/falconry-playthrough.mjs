@@ -1,27 +1,32 @@
 /** Isolated automated browser test. Normal keyboard/mouse input, no state writes,
  * teleports, forced flushes or catches. Read-only telemetry assists aiming.
- * node tools3d/falconry-playthrough.mjs [catch|escape|recall] [seed] [--practice] [--slip-delay-ms=1000]
+ * node tools3d/falconry-playthrough.mjs [catch|escape|recall] [seed] [--practice] [--slip-delay-ms=1000] [--area=chukar-ridge] [--quality=high] [--hawk=made]
+ * `--hawk=made` starts with a well-flown hawk's record in this throwaway profile.
  */
 import puppeteer from 'puppeteer';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 const outcome=process.argv[2]??'catch',seed=process.argv[3]??'61';
 const practice=process.argv.includes('--practice');
+const option=(name,fallback)=>process.argv.find(arg=>arg.startsWith(`--${name}=`))?.split('=')[1]??fallback;
+const area=option('area','pheasant-coverts'),quality=option('quality','lite');
+const made={version:1,name:'Juno',season:{year:1,outings:6,flights:30,catches:20},past:[],quarry:Object.fromEntries(['bobwhite','ringneck','sharptail','chukar','hun'].map(id=>[id,{flights:20,catches:14}]))};
 const slipDelay=Number(process.argv.find(arg=>arg.startsWith('--slip-delay-ms='))?.split('=')[1]??(outcome==='escape'?2600:0));
 if(!Number.isFinite(slipDelay)||slipDelay<0)throw new Error('Invalid slip delay');
 const out=resolve('output/playwright/falconry');mkdirSync(out,{recursive:true});
-const prefix=`${out}/${practice?'practice-':''}${outcome}-${seed}`;
+const prefix=`${out}/${practice?'practice-':''}${area==='pheasant-coverts'?'':`${area}-`}${outcome}-${seed}`;
 const manifest={kind:practice?'staged-practice-ordinary-gameplay-input':'ordinary-gameplay-automated-input',outcome,seed,slipDelay,limitations:['Frame limiting disabled for this diagnostic; not a device performance benchmark.','Read-only telemetry guides mouse aiming; not a human usability study.','Procedural raptor asset; physical mobile performance not verified.'],events:[],errors:[]};
 console.log('Launching test browser');
 const browser=await puppeteer.launch({headless:true,args:['--autoplay-policy=no-user-gesture-required','--disable-frame-rate-limit','--disable-gpu-vsync']});
 console.log('Browser launched');
 const page=await browser.newPage();
 console.log('Test page opened');await page.setViewport({width:1280,height:720,deviceScaleFactor:1});
+if(option('hawk')==='made')await page.evaluateOnNewDocument(record=>{if(!localStorage.getItem('uplandin.hawk.v1'))localStorage.setItem('uplandin.hawk.v1',record);},JSON.stringify(made));
 page.on('pageerror',e=>{manifest.errors.push(String(e));console.error('Page error:',e);});
 page.on('console',m=>{if(m.type()==='error'){manifest.errors.push(m.text());console.error('Console:',m.text());}});
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 let mx=640,my=360,walking=false;
-const read=()=>page.evaluate(()=>({t:window.__api3d.telemetry(),hunt:window.__api3d.hunt(),birds:window.__api3d.birds(),summary:!document.getElementById('hunt-summary').hidden,summaryText:document.getElementById('hunt-summary-copy').textContent,career:localStorage.getItem('uplandin.career.v1')}));
+const read=()=>page.evaluate(()=>({t:window.__api3d.telemetry(),hunt:window.__api3d.hunt(),birds:window.__api3d.birds(),summary:!document.getElementById('hunt-summary').hidden,summaryText:document.getElementById('hunt-summary-copy').textContent,career:localStorage.getItem('uplandin.career.v1'),record:localStorage.getItem('uplandin.hawk.v1')}));
 const move=async on=>{if(walking===on)return;walking=on;await page.keyboard[on?'down':'up']('KeyW');};
 const look=async(target,state)=>{
   const c=state.t.camera,dx=target.x-c.x,dz=target.z-c.z;
@@ -34,7 +39,7 @@ const event=async(name,state,screenshot=false)=>{manifest.events.push({name,seco
 const start=Date.now();
 try {
  console.log('Loading test hunt');
- await page.goto(`http://localhost:4527/index3d.html?play=quick&method=goshawk&seed=${seed}&tod=morning&quality=lite${practice?'&practice=slip':''}`,{waitUntil:'domcontentloaded'});
+ await page.goto(`${process.env.BASE??'http://localhost:4527'}/index3d.html?play=quick&method=goshawk&area=${area}&seed=${seed}&tod=morning&quality=${quality}${practice?'&practice=slip':''}`,{waitUntil:'domcontentloaded'});
  await page.bringToFront();
  console.log('Waiting for hunt initialization');
  await sleep(5000);
@@ -47,8 +52,9 @@ try {
  await page.keyboard.press('Space');await sleep(100);
  if((await read()).t.falconry.flights!==0)throw new Error('Empty slip created a flight');
  if(!practice)await move(true);
- let sawPoint=false,slipped=false,recallSent=false,recovered=false,lastPhase='',pointTarget=null,lateUntil=0;
- while(Date.now()-start<240000){
+ const walked=[];let cover=null;
+let sawPoint=false,slipped=false,recallSent=false,recovered=false,lastPhase='',pointTarget=null,lateUntil=0;
+ while(Date.now()-start<(practice?240000:480000)){
   await sleep(60);let state=await read();const h=state.t.falconry;
   if(practice&&!sawPoint&&Date.now()-entered>10000){await event('point-timeout',state);throw new Error('No nearby point within 10 seconds');}
   if(state.t.paused&&!state.summary)throw new Error('Unexpected pause');
@@ -66,6 +72,14 @@ try {
         await sleep(80);state=await read();slipped=state.t.falconry.flights>0;
       }
     } else if(sawPoint&&pointTarget){await look(pointTarget,state);await move(true);}
+    else if(!practice&&!sawPoint&&option('area')){
+      // Big ground: walk from cover to cover, as a hunter would, and let the
+      // dog find the birds. Hidden birds are never read.
+      const c=state.t.camera,away=p=>Math.hypot(p.x-c.x,p.z-c.z);
+      if(!cover||away(cover)<14){if(cover)walked.push(cover);
+        cover=state.hunt.patches.map(p=>({x:p.cx,z:p.cz})).filter(p=>!walked.some(w=>Math.hypot(w.x-p.x,w.z-p.z)<20)).sort((a,b)=>away(a)-away(b))[0]??cover;}
+      if(cover)await look({x:cover.x,z:cover.z},state);await move(true);
+    }
   } else if(['launching','chasing'].includes(h.phase)) {
     await move(false);await look(h.position,state);
     // The view goes with the hawk; the hunter it left behind has not moved.
@@ -105,7 +119,7 @@ try {
         if(!(await read()).summary){await page.evaluate(()=>document.exitPointerLock());await page.click('#end-hunt');}
       }
       await page.waitForFunction('!document.getElementById("hunt-summary").hidden',{timeout:30000});
-      const final=await read();if(final.career!==initial.career)throw new Error('Practice changed career');
+      const final=await read();if(final.career!==initial.career||final.record!==initial.record)throw new Error('Practice changed career or the hawk’s record');
       await event('summary',final,true);
       const previousSeed=new URL(page.url()).searchParams.get('seed');
       await Promise.all([page.waitForNavigation({waitUntil:'domcontentloaded'}),page.click('#hunt-again')]);
@@ -130,9 +144,14 @@ try {
     await page.click('#enter-field');await page.keyboard.press('KeyQ');await sleep(150);
     const ready=await read();if(ready.hunt.dog.state==='heel'||ready.hunt.dog.state==='recalled')throw new Error('Dog did not cast off after return');
     await event('ready-again',ready,true);
-    await page.evaluate(()=>document.exitPointerLock());
+    await page.evaluate(()=>document.exitPointerLock());await sleep(400);
+    if(!(await read()).t.paused)await page.keyboard.press('Escape');
+    await page.waitForSelector('#end-hunt',{visible:true,timeout:5000});
     await page.click('#end-hunt');await page.waitForFunction('!document.getElementById("hunt-summary").hidden',{timeout:15000});
     const final=await read();if(final.career!==initial.career)throw new Error('Quick Hunt changed career');
+    const was=JSON.parse(initial.record??'null')?.season??{outings:0,flights:0,catches:0},now=JSON.parse(final.record??'null')?.season;
+    const flown=outcome==='recall'?0:1,caught=outcome==='catch'?1:0;
+    if(now?.outings!==was.outings+1||now.flights!==was.flights+flown||now.catches!==was.catches+caught)throw new Error(`Hawk's record is wrong: ${final.record}`);
     await event('summary',final,true);manifest.passed=manifest.errors.length===0;if(!manifest.passed)throw new Error('Browser errors');break;
   }
  }

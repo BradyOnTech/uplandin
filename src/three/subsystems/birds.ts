@@ -2658,7 +2658,7 @@ export class BirdsSystem implements Subsystem {
   private strike(slot: Slot, surface: ImpactSurface): void {
     const enlarge = this.flightScale(slot.species.id, slot, this.eye()?.position) / restingBirdScale(birdFamilyFor(slot.species.id));
     const seed = (Math.imul(slot.simId + 1, 0x9e3779b1) ^ Math.imul(this.riseSeq + 7, 0x85ebca6b)) >>> 0;
-    this.eruption?.impact({ x: slot.x, z: slot.z }, surface, enlarge, seed);
+    this.eruption?.impact({ x: slot.x, z: slot.z }, surface, enlarge, seed, this.hunt.condition?.() === 'snow');
     if (surface !== 'water') {
       this.coverEvents?.dispatchEvent(new CustomEvent('bird-cover-disturbance', { detail: {
         x: slot.x, z: slot.z, radius: surface === 'reeds' ? 1.6 : .8, intensity: surface === 'reeds' ? .8 : .4 } }));

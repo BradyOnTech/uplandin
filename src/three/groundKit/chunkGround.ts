@@ -57,3 +57,10 @@ export function lazyChunkGround(landscape: LandscapeModel, quality: Quality, x0:
     return (a + (b - a) * tx) * (1 - ty) + (c + (d - c) * tx) * ty;
   };
 }
+
+/** The near terrain exactly as it is drawn round the eye, for things that lie
+ * flat on it: no lower envelope, so nothing sinks where the far detail dips. */
+export function nearGround(landscape: LandscapeModel, quality: Quality): (x: number, y: number) => number {
+  const divisions = terrainDivisions(landscape.area.id, quality);
+  return (x, y) => sampleQuailGroundHeights(landscape, x, y, quailGroundTileAt(landscape, x, y), divisions).nearY;
+}

@@ -192,7 +192,7 @@ export class QuickScene extends Phaser.Scene {
         label: 'HUNT',
         value: () => this.cfg.huntingMethod === 'goshawk' ? 'GOSHAWK · FROM THE FIST' : quickGunName(this.cfg.gunId),
         hint: () => {
-          if (this.cfg.huntingMethod === 'goshawk') return '3D · FINISHED GSP · CATTAIL COVERTS';
+          if (this.cfg.huntingMethod === 'goshawk') return '3D · FINISHED GSP';
           const gun = getGun(this.cfg.gunId);
           const action = gun.cooldownMs === 0 ? 'DOUBLE' : gun.cooldownMs <= 250 ? 'QUICK' : 'PUMP';
           return `${gun.shells} SHELLS · ${action}`;
@@ -235,7 +235,7 @@ export class QuickScene extends Phaser.Scene {
   }
 
   private changeRow(index: number, dir: 1 | -1): void {
-    if (this.cfg.huntingMethod === 'goshawk' && index < 4) return;
+    if (this.cfg.huntingMethod === 'goshawk' && index < 3) return;
     unlockAudio();
     playBlip();
     this.rows[index].step(dir);
@@ -246,7 +246,7 @@ export class QuickScene extends Phaser.Scene {
   private refresh(): void {
     this.rows.forEach((row, i) => {
       this.views[i].value.setText(row.value());
-      const fixed = this.cfg.huntingMethod === 'goshawk' && i < 4;
+      const fixed = this.cfg.huntingMethod === 'goshawk' && i < 3;
       this.views[i].hint.setText(fixed ? 'FIXED FOR GOSHAWK HUNT' : row.hint?.() ?? '');
       this.views[i].arrows.forEach(arrow => arrow.setVisible(!fixed));
       if (this.views[i].box.input) this.views[i].box.input.cursor = fixed ? 'default' : 'pointer';

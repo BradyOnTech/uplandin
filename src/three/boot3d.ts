@@ -12,7 +12,7 @@ import { canonicalSignatureHuntUrl } from '../game/signatureHunt';
 import { FieldInterface, preferredQuality } from './fieldInterface';
 import { FieldAudioSystem } from './subsystems/fieldAudio';
 import { Engine } from './engine';
-import { startFirstUsePrewarm } from './firstUsePrewarm';
+import { standingFieldTargets, startFirstUsePrewarm } from './firstUsePrewarm';
 import { PostEffects, supportsScreenEffects } from './postEffects';
 import { DEFAULT_LOOK, fieldLook, fieldScreenEffects, lookAt, LOOK_IDS, LOOKS, resolveLook, type LookId } from './looks';
 import { writeGrade } from './grade';
@@ -429,6 +429,7 @@ engine.start(fieldInterface.loading).then((started) => {
         ...engine.ctx.get<BirdsSystem>('birds').firstUsePrewarmTargets(),
         ...engine.ctx.get<GunSystem>('gun').firstUsePrewarmTargets(),
         ...engine.ctx.get<FalconrySystem>('falconry').firstUsePrewarmTargets(),
+        ...standingFieldTargets(engine.ctx.scene),
       ],
       renderTarget: screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null,
       signal: warmupLifetime.signal,

@@ -204,9 +204,10 @@ export function roundCrown(tree: PlainsTreeGeometry, roundness = .72): void {
 export function leafSprays(tree: PlainsTreeGeometry, seed: number, heightM: number, perMass: number, leafM = .30): THREE.BufferGeometry {
   const rng = mulberry32(seed), size = leafM / heightM;
   const pos: number[] = [], nor: number[] = [], col: number[] = [], root: number[] = [];
-  const d = new THREE.Vector3(), from = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), normal = new THREE.Vector3(), tone = new THREE.Color(), drop = new THREE.Vector3(0, -1, 0);
+  const d = new THREE.Vector3(), from = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), normal = new THREE.Vector3(), tone = new THREE.Color(), drop = new THREE.Vector3(0, -1, 0), rib = new THREE.Vector3();
+  const ribs: number[] = [];
   const typical = tree.masses.reduce((sum, mass) => sum + mass.radius, 0) / Math.max(1, tree.masses.length);
-  const vertex = (p: THREE.Vector3, shade: number) => { pos.push(p.x, p.y, p.z); nor.push(normal.x, normal.y, normal.z); col.push(tone.r * shade, tone.g * shade, tone.b * shade); root.push(from.x, from.y, from.z); };
+  const vertex = (p: THREE.Vector3, shade: number) => { pos.push(p.x, p.y, p.z); nor.push(normal.x, normal.y, normal.z); col.push(tone.r * shade, tone.g * shade, tone.b * shade); root.push(from.x, from.y, from.z); ribs.push(rib.x, rib.y, rib.z); };
   for (const mass of tree.masses) {
     const count = Math.round(perMass * THREE.MathUtils.clamp((mass.radius / typical) ** 2, .5, 2.6));
     for (let i = 0; i < count; i++) {
@@ -228,14 +229,17 @@ export function leafSprays(tree: PlainsTreeGeometry, seed: number, heightM: numb
         across.addScaledVector(normal, (rng() - .5) * .9).normalize();
         const mid = base.clone().addScaledVector(way, long * .46), tip = base.clone().addScaledVector(way, long).addScaledVector(drop, long * .12), wide = long * .30;
         const left = mid.clone().addScaledVector(across, wide), right = mid.clone().addScaledVector(across, -wide), light = shade * (.88 + rng() * .24);
-        vertex(base, light * .8); vertex(left, light); vertex(tip, light * 1.08);
-        vertex(base, light * .8); vertex(tip, light * 1.08); vertex(right, light * .94);
+        // Each corner's place on the leaf's rib, where it goes when the leaf falls and leaves its twig.
+        const corner = (p: THREE.Vector3, on: THREE.Vector3, light: number) => { rib.copy(on); vertex(p, light); };
+        corner(base, base, light * .8); corner(left, mid, light); corner(tip, tip, light * 1.08);
+        corner(base, base, light * .8); corner(tip, tip, light * 1.08); corner(right, mid, light * .94);
       }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geometry.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); geometry.setAttribute('sprayRoot', new THREE.Float32BufferAttribute(root, 3));
+  geometry.setAttribute('leafRib', new THREE.Float32BufferAttribute(ribs, 3));
   geometry.computeBoundingSphere();
   return geometry;
 }

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { firstUseProxy, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
+import { firstUseProxy, standingFieldTargets, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
 import { BirdsSystem } from '../src/three/subsystems/birds';
 import { GunSystem } from '../src/three/subsystems/gun';
 import { ShotFx } from '../src/three/shotFx';
@@ -41,6 +41,14 @@ function options(overrides: Partial<FirstUsePrewarmOptions> = {}): FirstUsePrewa
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('first-use shader prewarm', () => {
+  it('takes one object for each way the standing field draws a material, in view or not', () => {
+    const scene = new THREE.Scene(), box = new THREE.BoxGeometry(), wood = new THREE.MeshPhongMaterial(), leaf = new THREE.MeshLambertMaterial();
+    const near = new THREE.Mesh(box, wood), far = new THREE.Mesh(box, wood), many = new THREE.InstancedMesh(box, wood, 5000), hidden = new THREE.Mesh(box, leaf), dog = new THREE.SkinnedMesh(box, leaf);
+    far.position.set(0, 0, 900); hidden.visible = false; scene.add(near, far, many, hidden, dog);
+    expect(standingFieldTargets(scene)).toEqual([near, many]);
+    expect((firstUseProxy(many) as THREE.InstancedMesh).count).toBe(1);
+  });
+
   it('defers one detached proxy compile, binds the HDR target only while compiling and leaves the live scene untouched', async () => {
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera();
@@ -119,7 +127,7 @@ describe('first-use shader prewarm', () => {
     expect(instancesProxy.geometry).toBe(instances.geometry);
     expect(instancesProxy.material).toBe(instances.material);
     expect(instancesProxy.instanceColor).toBe(instances.instanceColor);
-    expect(instancesProxy.count).toBe(2);
+    expect(instancesProxy.count).toBe(1);
     // Proxies stay alive only until compileAsync settles, then are released.
     expect(captured!.group.children).toHaveLength(4);
     release();

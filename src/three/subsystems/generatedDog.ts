@@ -14,6 +14,7 @@ import { generatedBreedForCoat, type GeneratedCoatId, type GeneratedLook } from 
 import { dogRendererId } from '../dogs/rendererId';
 import type { HuntArrivalFrame } from '../huntArrival';
 import { installDogReview } from '../dogs/dogReview';
+import { clearDogShade, ownShade, writeDogShade } from '../dogShade';
 import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
 
 type AuditScope = { __generatedDogAudit?: unknown; __generatedDogAudits?: Record<string, unknown> };
@@ -82,6 +83,10 @@ export class GeneratedDogSystem implements Subsystem {
     const drawn=terrain.surfaceHeightAt?(x:number,z:number)=>terrain.surfaceHeightAt!(x,z):undefined;
     const reduced=reducedMotionActive();
     this.motion=new GeneratedFieldMotion(ctx.quality,(x,z)=>terrain.heightAt(x,z),(x,z)=>water.depthAtWorld(x,z),this.coatId,this.look,drawn,reduced);ctx.scene.add(this.motion.asset.root);
+    this.motion.asset.root.traverse(object=>{
+      if(!(object instanceof THREE.Mesh))return;
+      object.castShadow=false;(Array.isArray(object.material)?object.material:[object.material]).forEach(ownShade);
+    });
     this.stopComfort?.();
     this.stopComfort=onCameraComfortChange(()=>this.motion?.setReducedMotion(reducedMotionActive()));
     const scope=window as unknown as AuditScope;
@@ -99,7 +104,7 @@ export class GeneratedDogSystem implements Subsystem {
   private uninstallReview?:()=>void;
   update(ctx:Ctx,frameDt:number){
     if(!this.motion)return;
-    if(this.arrival){this.updateArrival();return;}
+    if(this.arrival){this.updateArrival();this.shade();return;}
     // A frozen capture renders with dt 0; advance the pose by the hunt
     // ticks stepped since the last render instead, so it settles honestly.
     let dt=frameDt;
@@ -178,6 +183,11 @@ export class GeneratedDogSystem implements Subsystem {
     }
     this.attention.update(this.motion.asset,focus,dt,focusLimits);
     this.previous.x=this.position.x;this.previous.z=this.position.z;this.placed=true;
+    this.shade();
+  }
+  private shade():void{
+    const {root,joints}=this.motion!.asset;
+    if(root.visible){root.updateMatrixWorld(true);writeDogShade(this.slot,joints,root);}else clearDogShade(this.slot);
   }
   private updateArrival(): void {
     const motion = this.motion!, { pose, elapsed } = this.arrival!, asset = motion.asset;
@@ -244,6 +254,7 @@ export class GeneratedDogSystem implements Subsystem {
     if(scope.__generatedDogAudit===this.audit)delete scope.__generatedDogAudit;
     if(scope.__generatedDogAudits?.[this.id]===this.audit)delete scope.__generatedDogAudits[this.id];
     if(scope.__generatedDogAudits&&Object.keys(scope.__generatedDogAudits).length===0)delete scope.__generatedDogAudits;
+    clearDogShade(this.slot);
     this.motion?.dispose();this.motion=undefined;
     this.arrival=null;
   }

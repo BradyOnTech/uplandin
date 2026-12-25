@@ -23,6 +23,7 @@ import { windFrontHudView } from '../../game/windFront';
 import type { Ctx, Subsystem } from '../engine';
 import type { BirdsSystem } from './birds';
 import type { HunterMark } from '../../game/marks';
+import type { FalconrySystem } from './falconry';
 import type { GunSystem } from './gun';
 import type { Hunt3DSystem } from './hunt3d';
 import type { PlayerSystem } from './player';
@@ -554,7 +555,8 @@ export class HuntHudSystem implements Subsystem {
           renderTrainingResults(this.summaryCopy, this.hunt);
         } else if (hawk) {
           const title=this.summary?.querySelector('h2'); if(title)title.textContent='Falconry field notes';
-          renderFalconryResultNotes(this.summaryCopy, hunt, hawk, this.hunt.dogName(), this.fieldTime, pointFlushes);
+          renderFalconryResultNotes(this.summaryCopy, hunt, hawk, this.hunt.dogName(), this.fieldTime, pointFlushes,
+            ctx.get<FalconrySystem>('falconry').resultNotes());
         } else {
           const title = this.summary?.querySelector('h2');
           if (title) title.textContent = this.signatureCard?.title ?? 'Field notes';

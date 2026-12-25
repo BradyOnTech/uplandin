@@ -41,14 +41,20 @@ export function renderFalconryResultNotes(
   dogName = '',
   seconds?: number,
   pointFlushes = 0,
+  hawkNotes: readonly string[] = [],
 ): void {
   const stats = document.createElement('p');
   stats.className = 'falconry-result-stats';
   stats.textContent = falconryResultStats(facts, pointFlushes);
   const noteText = falconryResultNoteText(hunt, facts, dogName, seconds);
-  if (!noteText) { container.replaceChildren(stats); return; }
+  const season = hawkNotes.map(text => {
+    const line = document.createElement('p');
+    line.className = 'field-notes-story falconry-result-hawk'; line.textContent = text;
+    return line;
+  });
+  if (!noteText) { container.replaceChildren(stats, ...season); return; }
   const note = document.createElement('p');
   note.className = 'field-notes-story falconry-result-story';
   note.textContent = noteText;
-  container.replaceChildren(stats, note);
+  container.replaceChildren(stats, note, ...season);
 }

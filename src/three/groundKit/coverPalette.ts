@@ -20,20 +20,20 @@ export const SHARPTAIL_PALETTE: CoverPalette = {
     // Western wheatgrass: tawny to blue-grey.
     { a: 0x9f8a68, b: 0x8f9483, floor: 0x7a6e56 },
     // Little bluestem creeping down a dry knob: copper.
-    { a: 0xa06f4f, b: 0xaa8059, floor: 0x7a5c46 },
+    { a: 0x9c7558, b: 0xa88662, floor: 0x7a614c },
     // Fringed sage and late forbs: green-grey with dull gold.
     { a: 0x8c967c, b: 0x9e9670, floor: 0x6e6c56 },
   ],
   [Cover.crown]: [
     // Dry crowns: bleached copper little bluestem, warmer and lighter so
     // the crown mass reads from the tawny shoulders around it.
-    { a: 0xa9744a, b: 0xb98958, floor: 0x7c5a42 },
+    { a: 0xa67c58, b: 0xb58f66, floor: 0x7c6049 },
     { a: 0xb8b198, b: 0xafa88f, floor: 0x877c62 },
     { a: 0x8c967c, b: 0x9e9670, floor: 0x6e6c56 },
   ],
   [Cover.swale]: [
     // Big bluestem: deep maroon and bronze, a broad dark mass in the lee.
-    { a: 0x744a43, b: 0x81584a, floor: 0x503c35 },
+    { a: 0x755048, b: 0x836050, floor: 0x524139 },
     // The wettest bottoms: olive-tan lowland grass.
     { a: 0x8a7c5c, b: 0x7f7a60, floor: 0x5a5342 },
   ],
@@ -42,8 +42,8 @@ export const SHARPTAIL_PALETTE: CoverPalette = {
   [Cover.stand]: [
     { a: 0xa49f88, b: 0x9b9881, floor: 0x7a7058 },
     { a: 0x937e5f, b: 0x858a7a, floor: 0x6e634e },
-    { a: 0x946649, b: 0x9d7553, floor: 0x6e533f },
-    { a: 0x825a4a, b: 0x8e6a52, floor: 0x5a4538 },
+    { a: 0x906c53, b: 0x9a7b5e, floor: 0x6e5745 },
+    { a: 0x806050, b: 0x8c6f59, floor: 0x5a493d },
   ],
   [Cover.shrub]: [
     // Thicket, buckbrush, rose: the far band's colour for each woody group.

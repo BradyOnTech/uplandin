@@ -236,7 +236,7 @@ export class CoverEruption {
    * water thrown up. `scale` is the bird's own readability enlargement at
    * that range, so the strike reads as far off as the bird does.
    */
-  impact(at: { x: number; z: number }, surface: ImpactSurface, scale: number, seed: number): void {
+  impact(at: { x: number; z: number }, surface: ImpactSurface, scale: number, seed: number, snow = false): void {
     this.bursts++;
     const rng = mulberry32((seed ^ 0x1f2e3d) >>> 0), k = Math.max(1, scale) * (this.lite ? 1.25 : 1);
     const groundY = this.ground(at.x, at.z);
@@ -249,12 +249,12 @@ export class CoverEruption {
       puff.x = at.x + Math.cos(angle) * .1 * k; puff.z = at.z + Math.sin(angle) * .1 * k; puff.y = groundY + .05;
       puff.vx = Math.cos(angle) * out; puff.vz = Math.sin(angle) * out; puff.vy = .5 + rng() * .5;
       puff.radius = (.16 + rng() * .1) * k; puff.grow = .5; puff.spin = (rng() - .5) * 1.4;
-      const tones = this.tones;
-      this.color.setHex(tones[0]).lerp(this.scratch.setHex(tones[1]), rng()).lerp(this.scratch.setHex(HAZE), DUST_PALE);
+      const tones = snow ? SNOW : this.tones;
+      this.color.setHex(tones[0]).lerp(this.scratch.setHex(tones[1]), rng()).lerp(this.scratch.setHex(snow ? tones[0] : HAZE), DUST_PALE);
       this.puffMesh.setColorAt(index, this.color);
     }
     const flakes = surface === 'water' ? 14 : surface === 'reeds' ? 12 : 7;
-    const palette = surface === 'water' ? WATER_TONES : surface === 'reeds' ? REED_TONES : CHAFF_TONES;
+    const palette = surface === 'water' ? WATER_TONES : surface === 'reeds' ? REED_TONES : snow ? SNOW : CHAFF_TONES;
     for (let i = 0; i < flakes; i++) {
       const flake = this.flakes[this.flakeCursor], index = this.flakeCursor;
       this.flakeCursor = (this.flakeCursor + 1) % this.flakes.length;

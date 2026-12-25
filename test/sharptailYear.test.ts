@@ -103,7 +103,7 @@ describe('Sharptail kit geometry', () => {
       expect(info.minY).toBeGreaterThanOrEqual(0);
       expect(info.maxY).toBeGreaterThan(.65);
       expect(info.maxY).toBeLessThan(1.35);
-      expect(info.warmest).toBeGreaterThan(1.3); // tips bleach warm (r/b)
+      expect(info.warmest).toBeGreaterThan(1.05); expect(info.warmest).toBeLessThan(1.25); // bleached to straw, not amber
       expect(a.getAttribute('normal').count).toBe(position.count);
       expect(a.getAttribute('color').count).toBe(position.count);
       expect(Array.from(a.getAttribute('position').array)).toEqual(Array.from(b.getAttribute('position').array));
@@ -126,7 +126,7 @@ describe('Sharptail kit geometry', () => {
       expect(info.maxY).toBeGreaterThan(.85);
       expect(info.maxY).toBeLessThan(1.35);
       expect(info.radius).toBeGreaterThan(reference.radius);
-      expect(info.warmest).toBeGreaterThan(1.3);
+      expect(info.warmest).toBeGreaterThan(1.05); expect(info.warmest).toBeLessThan(1.25); // bleached to straw, not amber
       mass.dispose(); shared.dispose();
     }
   });

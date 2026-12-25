@@ -1,6 +1,7 @@
 import { parseTraining, trainingStage } from './training';
 import { isFalconryPractice, FALCONRY_PRACTICE, stageFalconryPractice } from './falconryPractice';
-import { areaBirdCount, getArea, type AreaConfig } from './areas';
+import { hawkMonth, loadHawk } from './hawkSeason';
+import { areaBirdCount, getArea, isOfferedArea, type AreaConfig } from './areas';
 import { getSpecies } from './species';
 import { BREEDS, getBreed, type BreedConfig } from './breeds';
 import {
@@ -292,9 +293,11 @@ export function resolveThreeHuntArea(
   const card = getSignatureHunt(parseSignatureHuntId(search));
   if (card) return getArea(card.areaId);
   if (launch?.kind === 'quick') {
-    if (launch.method === 'goshawk') return getArea('pheasant-coverts');
-    const params = new URLSearchParams(search);
-    const explicitArea = params.get('method') === 'shotgun' ? params.get('area') : null;
+    // The practice drill is staged on Cattail Coverts; a real hunt goes where it is sent.
+    if (isFalconryPractice(search)) return getArea('pheasant-coverts');
+    const params = new URLSearchParams(search), asked = params.get('area');
+    const explicitArea = launch.method === 'goshawk' ? (isOfferedArea(asked ?? undefined) ? asked : null)
+      : params.get('method') === 'shotgun' ? asked : null;
     return getArea(explicitArea ?? loadQuickConfig(storage).areaId);
   }
   if (launch?.kind === 'career') return getArea(launch.areaId);
@@ -365,8 +368,11 @@ function createThreeHuntSetupUnchecked(
   const quick = launch?.kind === 'quick' ? profile.quick ?? loadQuickConfig(storage) : null;
   const career = launch?.kind === 'career' ? loadCareer(storage) : null;
   // The week the day belongs to: a link's ?month=, else the career's
-  // calendar. Quick and staged hunts are timeless (read as mid-October).
-  const week = monthOverride ? midWeekOf(monthOverride) : career?.date.week;
+  // calendar, else the goshawk's own season. Other Quick and staged hunts are
+  // timeless (read as mid-October).
+  const hawkingMonth = quick?.huntingMethod === 'goshawk' && !isFalconryPractice(search) ? hawkMonth(loadHawk(storage)) : null;
+  const dayMonth = monthOverride ?? hawkingMonth;
+  const week = dayMonth ? midWeekOf(dayMonth) : career?.date.week;
   // Roll the day first, then place the birds for it: land-driven placement
   // weighs each bird use by the weather the hunt actually gets.
   const day = rollHuntDay(resolvedArea, environmentRng, {
@@ -374,7 +380,7 @@ function createThreeHuntSetupUnchecked(
     condition: weather ?? (quick && quick.weather !== 'random' ? quick.weather : undefined),
     conditionBias: week === undefined ? undefined : seasonalBias(week, resolvedArea.conditionBias),
   });
-  const month = monthOverride ?? (career ? monthOf(career.date.week) : 'October');
+  const month = dayMonth ?? (career ? monthOf(career.date.week) : 'October');
   const placement = { timeOfDay, week, condition: day.condition };
   const challengeOptions = {
     timeOfDay,

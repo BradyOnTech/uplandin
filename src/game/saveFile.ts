@@ -2,6 +2,7 @@ import { CAREER_KEY, protectCorruptCareerRaw, readCareer, readCareerState, type 
 import { BREEDS } from './breeds';
 import { AUDIO_MIX_KEY, normalizeAudioMixSetting } from './audioMix';
 import { CAMERA_COMFORT_KEYS, normalizeCameraComfortSetting } from './cameraComfort';
+import { HAWK_KEY, normalizeHawkSetting } from './hawkSeason';
 import { SIGNATURE_HUNT_IDS } from './signatureHunt';
 import {
   SIGNATURE_HUNT_STAMP_KEY,
@@ -27,7 +28,7 @@ export const SAVE_SETTING_KEYS: readonly string[] = [
   'uplandin.quick.v1', 'uplandin.gameplay-mode.v1', 'uplandin.3d.hunt-challenge.v1', 'uplandin.3d.assists.v1',
   'uplandin.3d.shot-assistance.v1', 'uplandin.3d.controls', 'uplandin.3d.sight', 'uplandin.3d.touch.look',
   'uplandin.3d.touch.swing', 'uplandin.3d.quality', 'uplandin.3d.sound', 'uplandin.3d.mix.v1', 'uplandin.3d.dogstyle', 'uplandin.3d.field-guide.v1',
-  ...CAMERA_COMFORT_KEYS,
+  HAWK_KEY, ...CAMERA_COMFORT_KEYS,
 ];
 const SETTING_MAX_CHARS = 16_000;
 /** Stamps are a tiny canonical record; anything larger is not one. */
@@ -58,6 +59,7 @@ const whole = (value: unknown, min = 0): value is number => typeof value === 'nu
 
 function validatedSetting(key: string, value: string): string | null {
   if (value.length > SETTING_MAX_CHARS) return null;
+  if (key === HAWK_KEY) return normalizeHawkSetting(value);
   if (key === AUDIO_MIX_KEY) return normalizeAudioMixSetting(value);
   if (CAMERA_COMFORT_KEYS.includes(key)) return normalizeCameraComfortSetting(key, value);
   return value;

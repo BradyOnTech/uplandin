@@ -103,9 +103,8 @@ export function quickPreparation(config: Partial<QuickConfig>): QuickPreparation
   return {
     config: normalized, breeds: BREEDS, availableGuns: GUNS, fixedCompanions: fixed,
     areas: OFFERED_AREAS.map((area) => {
-      const selectable = !fixed || area.id === normalized.areaId;
-      return { area, regionId: regionOfArea(area.id).id, isHome: false, accessible: selectable, open: true,
-        selectable, reason: selectable ? null : 'Goshawk hunts use Cattail Coverts.',
+      return { area, regionId: regionOfArea(area.id).id, isHome: false, accessible: true, open: true,
+        selectable: true, reason: null,
         opensWeek: areaOpenerWeek(area), weeks: 0, openSpeciesIds: area.speciesMix.map((share) => share.speciesId) };
     }),
   };

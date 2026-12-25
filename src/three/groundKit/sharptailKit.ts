@@ -24,8 +24,8 @@ type Point = [number, number, number];
 type Tone = [number, number, number];
 
 const rootTone = (s: number): Tone => [s * .96, s * .95, s * .88];
-const midTone = (s: number): Tone => [s * 1.03, s, s * .9];
-const tipTone = (s: number): Tone => [s * 1.15, s * 1.04, s * .8];
+const midTone = (s: number): Tone => [s * 1.01, s, s * .95];
+const tipTone = (s: number): Tone => [s * 1.12, s * 1.08, s * .98];
 
 function pushTri(positions: number[], normals: number[], colors: number[],
   a: Point, ca: Tone, b: Point, cb: Tone, c: Point, cc: Tone): void {

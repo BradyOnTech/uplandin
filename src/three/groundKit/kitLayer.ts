@@ -6,6 +6,8 @@ import { lightThroughLeaves } from '../foliageLight';
 import { VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL, type VegetationWind } from '../subsystems/vegetationWind';
 import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
 import { UPLAND_WOODY } from '../atmosphere';
+import { BARE_CROWN_GLSL } from '../bareCrown';
+import { OWN_LEAF_YEAR } from '../fieldConditions';
 import { viewCamera } from '../viewCamera';
 
 /** Instance data a layer's fill writes for one chunk. */
@@ -198,7 +200,7 @@ uniform float uKitSheen;
 varying float vKitFade;
 ${handover ? 'varying float vKitNear;\nvarying float vKitFar;\n' : ''}varying float vKitSheen;
 ${handover ? KIT_PIXEL_THRESHOLD_GLSL : KIT_BAYER_GLSL}
-${options.woody ? KIT_LEAF_GLSL : ''}`)
+${options.woody ? KIT_LEAF_GLSL + BARE_CROWN_GLSL : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 ${discardGlsl}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -211,8 +213,8 @@ ${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
     writeOcclusionWeight(shader, options.occlusion ?? OCCLUSION_WEIGHT.grass);
     lightThroughLeaves(shader);
   };
-  if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '' };
-  material.customProgramCacheKey = () => `ground-kit-vegetation-v4-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody' : ''}`;
+  if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
+  material.customProgramCacheKey = () => `ground-kit-vegetation-v5-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}`;
   return material;
 }
 
