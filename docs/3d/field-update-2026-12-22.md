@@ -2,7 +2,7 @@
 
 For menus and settings, see the older [implementation companion](aaa-implementation-2026-12-20.md).
 
-**Scope.** Checked against current source on 24 December. Everything here is in candidate M, build `2e2b066249caba5f`. The playable copy is still candidate L (`3b92e740d66a1a70`), which has the new birds, the sagebrush and the bare winter thickets, but not the hawk’s season, bare big trees, new near ground or dog shadow. It has been checked in automated desktop browsers, with touch and phone sizes emulated, but not yet on a physical phone or by other players.
+**Scope.** Checked against current source on 24 December. Everything here is in the current playable copy, build `2e2b066249caba5f` (candidate M), which replaced candidate L. It has been checked in automated desktop browsers, with touch and phone sizes emulated, but not yet on a physical phone or by other players.
 
 ## Your first hunt
 
