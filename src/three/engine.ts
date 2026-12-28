@@ -7,6 +7,7 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
+import { FrameCap, ResolutionGovernor } from './framePace';
 import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
@@ -74,6 +75,10 @@ export class Engine {
   private systemsReadyAtMs: number | null = null;
   private pipeline: RenderPipeline | null = null;
   private readonly drawingSize = new THREE.Vector2();
+  private cap: FrameCap | null = null;
+  private governor: ResolutionGovernor | null = null;
+  private rescale = false;
+  private resize: () => void = () => undefined;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality, seed = 1971) {
     // Multisampled thin strips must not extrapolate their vertex colours
@@ -118,9 +123,9 @@ export class Engine {
     // Whatever eye draws the field: the hunter's, the hawk's, the tailgate's.
     this.ctx.scene.onBeforeRender = (_renderer, _scene, eye) => aimDogShade(eye);
     let previousWidth = 0, previousHeight = 0, previousRatio = 0;
-    const resize = () => {
+    const resize = this.resize = () => {
       const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
-      const ratio = renderPixelRatio(w, h, window.devicePixelRatio || 1, quality);
+      const ratio = renderPixelRatio(w, h, window.devicePixelRatio || 1, quality) * (this.governor?.scale ?? 1);
       if (w === previousWidth && h === previousHeight && ratio === previousRatio) return;
       previousWidth = w; previousHeight = h; previousRatio = ratio;
       renderer.setPixelRatio(ratio);
@@ -139,8 +144,16 @@ export class Engine {
     window.visualViewport?.addEventListener('resize', resize, { signal:this.abort.signal });
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => {
       this.frameTelemetry.breakContinuity();
+      this.governor?.breakContinuity();
     }, { signal: this.abort.signal });
     resize();
+  }
+  /** Hold a phone to sixty frames a second, and let its resolution follow
+   * what it can keep up with (framePace.ts). */
+  easeForPhone(on: { cap: boolean; adapt: boolean }): void {
+    this.cap = on.cap ? new FrameCap() : null;
+    this.governor = on.adapt ? new ResolutionGovernor() : null;
+    this.resize();
   }
   register(sys: Subsystem): void { this.systems.push(sys); this.byId.set(sys.id, sys); }
   /** Render through a screen-effects pipeline, or directly when null. The
@@ -184,9 +197,12 @@ export class Engine {
   }
   private frame = (now: number): void => {
     if (!this.running) return;
+    if (this.cap?.skip(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
     const elapsed = Math.max(0, now - this.last);
     this.last = now;
     if (!this.ctx.paused) {
+      // Resizing clears the picture, so it comes just before a frame is drawn.
+      if (this.rescale) { this.rescale = false; this.resize(); }
       const dt = Math.min(0.1, elapsed / 1000);
       const fixedStart = performance.now();
       this.ctx.time += dt;
@@ -203,6 +219,7 @@ export class Engine {
       this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart,
         performance.now() - renderStart, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
         typeof document === 'undefined' || document.visibilityState !== 'hidden');
+      if (this.governor?.record(elapsed)) this.rescale = true;
     }
     this.frameId = requestAnimationFrame(this.frame);
   };
@@ -210,6 +227,7 @@ export class Engine {
     this.ctx.paused = paused;
     this.last = performance.now();
     this.frameTelemetry.breakContinuity();
+    this.governor?.breakContinuity();
     this.ctx.events.dispatchEvent(new CustomEvent('pause', { detail: paused }));
   }
   /** Draw one still. With screen effects, `frames` averages that many
@@ -222,7 +240,7 @@ export class Engine {
   /** Take the view as a picture at least `width` pixels wide (0 keeps the
    * window's size), then put the drawing buffer back. */
   picture(width: number, frames: number): Promise<Blob | null> {
-    const { renderer } = this.ctx, ratio = renderer.getPixelRatio(), scale = Math.max(1, width / Math.max(1, this.drawingSize.x));
+    const { renderer } = this.ctx, ratio = renderer.getPixelRatio(), scale = Math.max(1 / (this.governor?.scale ?? 1), width / Math.max(1, this.drawingSize.x));
     const limit = Math.min(renderer.capabilities.maxTextureSize, 8192) / Math.max(this.drawingSize.x, this.drawingSize.y);
     const size = (at: number) => {
       renderer.setPixelRatio(at);
@@ -261,7 +279,7 @@ export class Engine {
     const renderer = this.ctx.renderer;
     return {
       quality: this.ctx.quality, paused: this.ctx.paused,
-      resolution: { width: renderer.domElement.width, height: renderer.domElement.height, dpr: renderer.getPixelRatio() },
+      resolution: { width: renderer.domElement.width, height: renderer.domElement.height, dpr: renderer.getPixelRatio(), scale: this.governor?.scale ?? 1 },
       render: { ...renderer.info.render }, memory: { ...renderer.info.memory },
       frameMs: { ...measurement.frameMs, totalFrames: measurement.framesRecorded },
       measurement,

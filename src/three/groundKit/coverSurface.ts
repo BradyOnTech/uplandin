@@ -140,9 +140,12 @@ vec2 thatchWorld = vPropertyWorld.xz * mat2(.8, -.6, .6, .8);
 float thatchSpan = max(fwidth(thatchWorld).x, fwidth(thatchWorld).y);
 // Two interleaved strand grids (about 0.3 m strands) fade out as a strand
 // shrinks toward a pixel, so the floor never ripples at grazing angles.
-float thatchFine = max(coverThatchStrands(thatchWorld * 4.4), coverThatchStrands(thatchWorld * 4.4 + vec2(.5, .27)))
-  * .6 + coverThatchStrands(thatchWorld * 2.1 + vec2(.21, .73)) * .4;
-float thatch = (thatchFine - .3) * (1.0 - smoothstep(.025, .09, thatchSpan));
+float thatch = 0.0;
+if (thatchSpan < .09) {
+  float thatchFine = max(coverThatchStrands(thatchWorld * 4.4), coverThatchStrands(thatchWorld * 4.4 + vec2(.5, .27)))
+    * .6 + coverThatchStrands(thatchWorld * 2.1 + vec2(.21, .73)) * .4;
+  thatch = (thatchFine - .3) * (1.0 - smoothstep(.025, .09, thatchSpan));
+}
 // On a sandy floor the strands are litter blown between the bunches.
 coverFloor *= 1.0 + thatch * ${floors ? '.1 * coverTexel.a' : '.16'};
 vec3 coverColor = mix(coverFloor, coverTexel.rgb, coverCanopy);

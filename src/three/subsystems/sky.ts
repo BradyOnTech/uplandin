@@ -141,6 +141,11 @@ void main() {
   vec3 dir = normalize(vPos);
   float h = dir.y;
   float hc = max(h, 0.0);
+  vec3 col;
+  // Well under the horizon the dome is only haze, and the ground stands in
+  // front of it: half the frame needs none of the sun or cloud below.
+  if (h < -0.05) col = uplandFogTint(uBelow, dir);
+  else {
 
   vec2 sunFlat = normalize(uSunDir.xz + vec2(1e-5, 0.0));
   vec2 dirFlat = normalize(dir.xz + vec2(1e-5, 0.0));
@@ -151,7 +156,7 @@ void main() {
   // itself leans warm toward the sun and cool away from it, so the open air
   // reads directional instead of as one flat cream band.
   vec3 horizonCol = mix(mix(uHorizon, uMid, 0.38), mix(uHorizon, uHot, 0.30), az * az * (0.35 + 0.65 * uHotStrength));
-  vec3 col = mix(horizonCol, uMid, smoothstep(0.0, 0.17, hc));
+  col = mix(horizonCol, uMid, smoothstep(0.0, 0.17, hc));
   col = mix(col, uTop, smoothstep(0.10, 0.46, hc));
 
   // Hot horizon band, focused toward the sun's azimuth.
@@ -273,6 +278,7 @@ void main() {
   // Sun disc with a soft edge; it may set into the haze but not below it.
   float disc = smoothstep(uDiscCos.x, uDiscCos.y, d) * smoothstep(-0.035, -0.005, h) * (1.0 - uOvercast);
   col = mix(col, uSunDisc, disc);
+  }
 
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

@@ -70,6 +70,8 @@ float gdNoise(vec2 p, float salt) {
 
 /** One jittered layer of short dry stems laid by the wind. Returns (mask, seed). */
 vec2 gdStemLayer(vec2 p, vec2 footprint, float salt, float cell, float spread) {
+  // Past this even the widest stem is thinner than a pixel, and fully faded.
+  if (max(footprint.x, footprint.y) > .039 * cell) return vec2(0.0, .5);
   vec2 q = p / cell + vec2(salt * .137, salt * .291);
   vec2 ci = floor(q), f = fract(q) - .5;
   float h1 = gdCellHash(ci, salt), h2 = gdCellHash(ci, salt + 11.0);
@@ -92,6 +94,7 @@ vec2 gdStemLayer(vec2 p, vec2 footprint, float salt, float cell, float spread) {
 
 /** Small broken stones and clods. Returns (mask, light 0..1). */
 vec2 gdPebbleLayer(vec2 p, vec2 footprint, float salt, float cell, float density) {
+  if (max(footprint.x, footprint.y) > .062 * cell) return vec2(0.0, .5);
   vec2 q = p / cell + vec2(salt * .173, salt * .317);
   vec2 ci = floor(q), f = fract(q) - .5;
   float h1 = gdCellHash(ci, salt), h2 = gdCellHash(ci, salt + 13.0);
@@ -132,9 +135,9 @@ vec3 groundDetail(vec3 base, vec2 p, float distanceM, vec2 footprint, float cove
     // Earth clods, grit and worn bare patches at sub-metre to metre scale.
     float nC = gdNoise(mat2(.76, -.65, .65, .76) * p * 1.12 + vec2(7.1, 31.2), 17.0);
     float nD = gdNoise(p * 2.85 + vec2(13.7, 5.9), 23.0);
-    float nE = gdNoise(mat2(.8, -.6, .6, .8) * p * 7.2 + vec2(2.3, 17.4), 29.0);
     float allowD = 1.0 - smoothstep(.22, .86, px * 2.85);
     float allowE = 1.0 - smoothstep(.18, .75, px * 7.2);
+    float nE = allowE > 0.0 ? gdNoise(mat2(.8, -.6, .6, .8) * p * 7.2 + vec2(2.3, 17.4), 29.0) : .5;
     float earth = ((nC - .5) * .25 + (nD - .5) * .17 * allowD + (nE - .5) * .21 * allowE) * nearBlend * strength.x;
     c *= 1.0 + earth;
     c = mix(c, c * vec3(1.075, 1.05, .99), smoothstep(.58, .86, nC * .6 + nD * .4) * .26 * nearBlend * strength.x);

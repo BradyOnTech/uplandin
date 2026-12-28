@@ -88,6 +88,7 @@ const coatId = resolveCoatFor(visualBreed, params.get('coat')
 
 const canvas = document.getElementById('game3d') as HTMLCanvasElement;
 const engine = new Engine(canvas, quality);
+engine.easeForPhone({ cap: usesTouchControls(), adapt: quality === 'lite' });
 // The look: Crisp autumn, chosen October 2026, with each core ground's own
 // light. Its colour grade is built into every material's tone mapping, so
 // both tiers render it (grade.ts); desktop High adds the screen effects
