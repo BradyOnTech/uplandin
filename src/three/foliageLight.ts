@@ -1,3 +1,4 @@
+import { GRAIN_GLSL, shareGrain } from './temporalGrain';
 import type * as THREE from 'three';
 import { UPLAND_WOODY } from './atmosphere';
 
@@ -60,7 +61,7 @@ const DISSOLVE = /* glsl */`
 	#else
 		eyeClear = smoothstep( ${glsl(EYE_CLEAR.grass[0])}, ${glsl(EYE_CLEAR.grass[1])}, eyeClear );
 	#endif
-	if ( eyeClear < .999 && fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) >= eyeClear ) discard;
+	if ( eyeClear < .999 && uplandGrain( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) ) >= eyeClear ) discard;
 }`;
 
 /** Make a plant's shader take light from behind; call it from
@@ -68,7 +69,8 @@ const DISSOLVE = /* glsl */`
  * that never stand at the eye pass `atEye` false and keep every pixel. */
 export function lightThroughLeaves(shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }, through = .9, atEye = true): void {
   shader.uniforms.uLeafThrough = { value: through };
+  if (atEye) shareGrain(shader);
   if (shader.fragmentShader.startsWith(`#define ${FOLIAGE}`)) return;
   const clip = '#include <clipping_planes_fragment>';
-  shader.fragmentShader = `#define ${FOLIAGE}\n${atEye ? shader.fragmentShader.replace(clip, `${clip}${DISSOLVE}`) : shader.fragmentShader}`;
+  shader.fragmentShader = `#define ${FOLIAGE}\n${atEye ? GRAIN_GLSL + shader.fragmentShader.replace(clip, `${clip}${DISSOLVE}`) : shader.fragmentShader}`;
 }

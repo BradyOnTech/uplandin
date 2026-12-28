@@ -10,6 +10,9 @@ import { renderDogDevelopment } from './trainingView';
 import { enableOfflineHunts } from './offline';
 import { menuMusicOnFirstGesture } from './menuMusic';
 import { bindReducedMotionRoot } from './cameraComfort';
+import { bindPadMenus } from './padMenus';
+
+bindPadMenus();
 
 bindReducedMotionRoot();
 

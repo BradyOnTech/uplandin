@@ -3,6 +3,8 @@ import { TrainingGroundSystem } from './subsystems/trainingGround';
 import { frameTailgate, stageTailgate } from './tailgatePhoto';
 import { huntAssists, onHuntAssists } from './assistsRuntime';
 import { isFalconryPractice, FALCONRY_PRACTICE } from '../game/falconryPractice';
+import { LensSystem } from './subsystems/lens';
+import { NearTurfSystem } from './groundKit/nearTurf';
 import { bindFieldPageLifecycle } from './pageLifecycle';
 import { enableOfflineHunts, prepareInstalledHuntUrl } from './offline';
 import { createPerformanceCapture, type PerformanceCapture } from './performanceCapture';
@@ -93,6 +95,8 @@ const engine = new Engine(canvas, quality);
 // and `?look=golden|natural` shows another look; either one lets L cycle
 // the looks and the plain render for comparison in motion.
 let fieldEffects: PostEffects | null = null;
+/** Photo mode's choice of look; null is the field's own. */
+let photoLook: (id: LookId | null) => void = () => undefined;
 let screenEffectsActive = false;
 const warmupLifetime = new AbortController();
 {
@@ -110,11 +114,13 @@ const warmupLifetime = new AbortController();
   };
   if (effects) {
     effects.setDebug(Number(params.get('lookdebug')) || 0);
+    if (params.get('taa') === 'off') effects.setTemporal(false);
     effects.setTimeOfDay(engine.ctx.timeOfDay);
     effects.setGround(launchArea.id);
     engine.ctx.events.addEventListener('tod', event => effects.setTimeOfDay((event as CustomEvent<TimeOfDay>).detail));
   }
   engine.ctx.events.addEventListener('tod', apply);
+  photoLook = id => { current = id ?? fieldLook(lookParam) ?? 'off'; apply(); };
   apply();
   if (comparing) {
     const order: (LookId | 'off')[] = [...LOOK_IDS, 'off'];
@@ -135,7 +141,9 @@ const warmupLifetime = new AbortController();
     });
   }
 }
-const fieldInterface = new FieldInterface(engine, landscape);
+const fieldInterface = new FieldInterface(engine, landscape, {
+  lens: () => screenEffectsActive ? fieldEffects : null, look: id => photoLook(id),
+});
 
 engine.register(new SkySystem(landscape));
 engine.register(new TerrainSystem(landscape));
@@ -145,6 +153,7 @@ engine.register(new PlayerSystem(landscape));
 engine.register(new Hunt3DSystem(landscape));
 engine.register(new FieldMapSystem());
 for (const system of landscapeVisuals.systems) engine.register(system);
+engine.register(new NearTurfSystem(landscape));
 engine.register(new LandmarksSystem());
 // Every breed draws on the one skinned rig and its motion, in two looks:
 // smooth and faceted. Each breed draws in its house look (a smooth GSP, a
@@ -186,6 +195,7 @@ if (launchProfile.brace) {
 engine.register(new BirdsSystem({ size: resolveBirdSize(params.get('birds')) }));
 engine.register(new FalconrySystem(landscape));
 engine.register(new GunSystem());
+engine.register(new LensSystem((focus, blur) => fieldEffects?.setLens(focus, blur)));
 engine.register(new HuntHudSystem());
 engine.register(new SunGlareSystem(launchArea.id, !params.has('capture')));
 engine.register(new FieldAudioSystem(launchArea.id));
@@ -250,7 +260,8 @@ declare global {
       telemetry(): ReturnType<typeof readTelemetry>;
       pause(paused: boolean): void;
       setPose(x: number, z: number, yawDeg: number, pitchDeg?: number, lift?: number): void;
-      renderOnce(): void;
+      /** Draw now; `frames` averages that many for a finished still (High). */
+      renderOnce(frames?: number): void;
       info(): { calls: number; triangles: number };
       /** Review tooling: the live scene and camera (tools3d/scene-cost.mjs). */
       scene(): THREE.Scene;
@@ -318,7 +329,7 @@ engine.start(fieldInterface.loading).then((started) => {
     pause: (paused) => engine.pause(paused),
     setTod: (t) => engine.setTimeOfDay(t),
     setPose: (x, z, yaw, pitch, lift) => engine.ctx.get<PlayerSystem>('player').setPose(engine.ctx, x, z, yaw, pitch, lift),
-    renderOnce: () => engine.renderOnce(),
+    renderOnce: (frames) => engine.renderOnce(frames),
     scene: () => engine.ctx.scene,
     camera: () => engine.ctx.camera,
     info: () => ({

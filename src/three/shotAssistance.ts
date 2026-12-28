@@ -1,7 +1,7 @@
 import type { HuntChallenge } from '../game/huntChallenge';
 
 export type ShotAssistancePreference = 'difficulty' | 'off' | 'light' | 'generous';
-export type ShotTriggerSource = 'touch' | 'mouse' | 'keyboard' | 'other';
+export type ShotTriggerSource = 'touch' | 'mouse' | 'keyboard' | 'pad' | 'other';
 export interface ShotAssistanceProfile {
   readonly level: 'off' | 'light' | 'generous';
   readonly angularAllowanceRad: number;
@@ -29,7 +29,8 @@ export function resolveShotAssistance(
   preference: ShotAssistancePreference,
   source: ShotTriggerSource,
 ): Readonly<ShotAssistanceProfile> {
-  if (source !== 'touch' || preference === 'off') return NO_SHOT_ASSISTANCE;
+  // A thumb on a stick swings no finer than a thumb on glass.
+  if ((source !== 'touch' && source !== 'pad') || preference === 'off') return NO_SHOT_ASSISTANCE;
   if (preference === 'generous') return GENEROUS;
   if (preference === 'light') return LIGHT;
   return challenge === 'relaxed' ? GENEROUS : challenge === 'wild' ? NO_SHOT_ASSISTANCE : LIGHT;

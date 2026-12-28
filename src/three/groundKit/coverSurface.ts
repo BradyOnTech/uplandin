@@ -166,4 +166,4 @@ coverBase *= mix(vec3(1.0), vec3(0.58, 0.63, 0.71), min(1.0, coverRootContact));
 // or material variant; solid ground only, never the plant instances over it.
 vec2 detailP = vPropertyWorld.xz - uPropertyFloorOrigin;
 diffuseColor.rgb = groundDetail(coverBase, detailP, coverDistance, fwidth(detailP), coverTexel.a, uGroundTint, uGroundDetail);
-${groundReliefFragment('coverDistance', 'uGroundDetail.x')}`;
+${groundReliefFragment('coverDistance', 'uGroundDetail.x', 'uGroundDetail.z')}`;

@@ -5,16 +5,21 @@ import { lookAt, type LookSettings } from './looks';
 import type { TimeOfDay } from './palette';
 import { OCCLUSION_WEIGHT_ACTIVE } from './foliageMask';
 import { GRADE_GLSL, gradeUniforms } from './grade';
+import { SUN_AIR } from './sunShafts';
+import { GRAIN_SHIFT, grainAt } from './temporalGrain';
+import { isCut, jitterAt, RESOLVE_FRAGMENT } from './temporalResolve';
 
 /**
  * Screen effects for the desktop High tier: the scene renders once into a
  * multisampled HDR target with depth (linear: three never tone maps into a
- * render target, so the materials' built-in grade waits for step 4), then
+ * render target, so the materials' built-in grade waits for step 5), then
  *   1. ambient occlusion from that depth at half resolution (no second
  *      scene render), blurred along depth edges;
- *   2. a composite applies the occlusion;
- *   3. bloom on the HDR image;
- *   4. a final pass runs the same tone mapping and grade every material runs
+ *   2. light shafts from the same depth, and a composite that applies both;
+ *   3. a temporal resolve over the frames before (temporalResolve.ts), then
+ *      a lens blur or a little sharpening;
+ *   4. bloom on the HDR image;
+ *   5. a final pass runs the same tone mapping and grade every material runs
  *      on Lightweight (grade.ts, with the time of day's exposure) and writes
  *      sRGB to the screen. High grades once, and both tiers match apart from
  *      occlusion and bloom. The haze lives in every material's fog
@@ -125,6 +130,41 @@ void main() {
 /** The brightest linear value a scene pixel keeps on its way to the bloom. */
 export const HDR_CEILING = 10;
 
+/** Light shafts at half resolution: from each pixel, walk the screen toward
+ * the sun and count how much of the way is open sky. Trunks, brush and
+ * crests in that path leave their shade in the air. */
+const SHAFT_FRAGMENT = /* glsl */`
+${VIEW_POSITION}
+uniform sampler2D tDepth;
+uniform vec2 uSun;
+uniform float uSunFacing;
+uniform vec3 uSunView;
+uniform float uGrainShift;
+varying vec2 vUv;
+void main() {
+  if (uSunFacing <= 0.0) { gl_FragColor = vec4(0.0); return; }
+  vec2 toward = uSun - vUv;
+  float reach = length(toward);
+  toward *= min(1.0, .55 / max(reach, 1e-4));
+  const int STEPS = 14;
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(.06711056, .00583715))) + uGrainShift);
+  float open = 0.0, total = 0.0, weight = 1.0;
+  for (int i = 0; i < STEPS; i++) {
+    vec2 uv = vUv + toward * (float(i) + grain) / float(STEPS);
+    // Past the frame's edge nothing is known; the sky's side counts as open.
+    float sky = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? .6 : step(.99999, texture2D(tDepth, uv).x);
+    open += sky * weight; total += weight; weight *= .94;
+  }
+  float depth = texture2D(tDepth, vUv).x;
+  vec3 p = viewPosition(vUv, min(depth, .99999));
+  // The air scatters forward: brightest around the sun, gone past a quarter turn.
+  float around = max(dot(normalize(p), uSunView), 0.0);
+  float phase = .12 * pow(around, 3.0) + .5 * pow(around, 14.0);
+  // Lit air needs depth to it. The gun and hands stand in front of it.
+  float air = 1.0 - exp(-max(-p.z - 1.5, 0.0) / 38.0);
+  gl_FragColor = vec4(vec3(open / total * phase * air * uSunFacing), 1.0);
+}`;
+
 const COMPOSITE_FRAGMENT = /* glsl */`
 ${VIEW_POSITION}
 uniform sampler2D tColor;
@@ -135,6 +175,8 @@ uniform vec2 uFullSize;
 uniform float uAOStrength;
 uniform float uSkyDistance;
 uniform int uDebug;
+uniform sampler2D tShafts;
+uniform vec3 uShaftColor;
 varying vec2 vUv;
 void main() {
   vec4 color = texture2D(tColor, vUv);
@@ -177,7 +219,56 @@ void main() {
   if (uDebug == 6) { gl_FragColor = vec4(vec3(clamp(color.a, 0.0, 1.0)), 1.0); return; }
   if (uDebug == 5) { gl_FragColor = vec4(vec3(texture2D(tAO, vUv).g / 8.0), 1.0); return; }
   if (uDebug == 2) { gl_FragColor = vec4(z / 8.0, fract(z * 4.0), sky ? 1.0 : 0.0, 1.0); return; }
+  color.rgb += texture2D(tShafts, vUv).r * uShaftColor;
   gl_FragColor = color;
+}`;
+
+/** After the temporal resolve: a lens blur while the hunter studies the dog
+ * (or a photograph asks for one), else a little edge back. */
+const FINISH_FRAGMENT = /* glsl */`
+${VIEW_POSITION}
+uniform sampler2D tColor;
+uniform sampler2D tDepth;
+uniform vec2 uFullSize;
+uniform float uSharpen;
+uniform float uFocus;
+uniform float uBlur;
+varying vec2 vUv;
+// Blur radius in pixels: negative in front of the focus, positive behind.
+float circle(float z) {
+  if (z < 1.15) return 0.0;
+  float c = (z - uFocus) / z;
+  // The dog has a body: an arm's length either side stays sharp.
+  float slack = .9 / max(uFocus, 1.0);
+  return sign(c) * max(abs(c) - slack, 0.0) * uBlur * uFullSize.y;
+}
+float press(vec3 c) { return max(c.r, max(c.g, c.b)); }
+void main() {
+  vec2 texel = 1.0 / uFullSize;
+  vec3 centre = max(texture2D(tColor, vUv).rgb, 0.0);
+  if (uBlur > 0.0) {
+    float z = -viewZ(texture2D(tDepth, vUv).x), most = uBlur * uFullSize.y;
+    float own = clamp(abs(circle(z)), 0.0, most);
+    vec3 sum = centre; float weight = 1.0;
+    for (int i = 0; i < 40; i++) {
+      float r = sqrt((float(i) + .5) / 40.0) * most, a = float(i) * 2.39996323;
+      vec2 uv = vUv + vec2(cos(a), sin(a)) * r * texel;
+      float sz = -viewZ(texture2D(tDepth, uv).x), c = clamp(abs(circle(sz)), 0.0, most);
+      // What lies behind this pixel may not spill wider than this pixel's own
+      // blur, so the field behind never bleeds over the dog.
+      if (sz > z) c = min(c, own * 1.6);
+      float w = smoothstep(r - 1.0, r + 1.0, c);
+      vec3 s = max(texture2D(tColor, uv).rgb, 0.0);
+      w *= 1.0 + min(press(s), 3.0) * .35;
+      sum += s * w; weight += w;
+    }
+    gl_FragColor = vec4(sum / weight, 1.0); return;
+  }
+  vec3 n = max(texture2D(tColor, vUv + vec2(0.0, texel.y)).rgb, 0.0), s = max(texture2D(tColor, vUv - vec2(0.0, texel.y)).rgb, 0.0);
+  vec3 e = max(texture2D(tColor, vUv + vec2(texel.x, 0.0)).rgb, 0.0), w = max(texture2D(tColor, vUv - vec2(texel.x, 0.0)).rgb, 0.0);
+  vec3 low = min(centre, min(min(n, s), min(e, w))), high = max(centre, max(max(n, s), max(e, w)));
+  // Never past what the neighbours already show: no bright rims on the sky.
+  gl_FragColor = vec4(clamp(centre + (centre - (n + s + e + w) * .25) * uSharpen, low, high), 1.0);
 }`;
 
 const FINAL_FRAGMENT = /* glsl */`
@@ -208,11 +299,28 @@ export class PostEffects {
   private readonly aoTarget: THREE.WebGLRenderTarget;
   private readonly aoBlurTarget: THREE.WebGLRenderTarget;
   private readonly hdrTarget: THREE.WebGLRenderTarget;
+  private readonly shaftTarget: THREE.WebGLRenderTarget;
+  /** The resolved image and the one before it, taking turns. */
+  private readonly history: THREE.WebGLRenderTarget[];
   private readonly quad = new FullScreenQuad();
   private readonly ao: THREE.ShaderMaterial;
   private readonly blur: THREE.ShaderMaterial;
   private readonly composite: THREE.ShaderMaterial;
   private readonly final: THREE.ShaderMaterial;
+  private readonly shafts: THREE.ShaderMaterial;
+  private readonly resolve: THREE.ShaderMaterial;
+  private readonly finish: THREE.ShaderMaterial;
+  private temporal = true;
+  private frame = 0;
+  private fresh = true;
+  private eye: THREE.Camera | null = null;
+  private readonly was = { position: new THREE.Vector3(), quaternion: new THREE.Quaternion(), clip: new THREE.Matrix4() };
+  private readonly clip = new THREE.Matrix4();
+  private readonly position = new THREE.Vector3();
+  private readonly quaternion = new THREE.Quaternion();
+  private readonly scale = new THREE.Vector3();
+  private readonly sun = new THREE.Vector3();
+  private readonly jitter = { x: 0, y: 0 };
   private readonly bloom: UnrealBloomPass;
   private tod: TimeOfDay = 'morning';
   private ground?: string;
@@ -225,6 +333,8 @@ export class PostEffects {
     this.aoTarget = new THREE.WebGLRenderTarget(1, 1, hdr);
     this.aoBlurTarget = new THREE.WebGLRenderTarget(1, 1, hdr);
     this.hdrTarget = new THREE.WebGLRenderTarget(1, 1, hdr);
+    this.shaftTarget = new THREE.WebGLRenderTarget(1, 1, hdr);
+    this.history = [0, 1].map(() => new THREE.WebGLRenderTarget(1, 1, hdr));
     const view = () => ({ uNear: { value: .05 }, uFar: { value: 1600 }, uTanHalf: { value: new THREE.Vector2(1, 1) } });
     this.ao = screenMaterial(AO_FRAGMENT, {
       ...view(), tDepth: { value: this.sceneTarget.depthTexture }, tColor: { value: this.sceneTarget.texture }, uFullSize: { value: new THREE.Vector2(1, 1) },
@@ -235,6 +345,19 @@ export class PostEffects {
       ...view(), tColor: { value: this.sceneTarget.texture }, tDepth: { value: this.sceneTarget.depthTexture },
       tAO: { value: this.aoTarget.texture }, uAOSize: { value: new THREE.Vector2(1, 1) }, uFullSize: { value: new THREE.Vector2(1, 1) }, uAOStrength: { value: 0 },
       uSkyDistance: { value: 900 }, uDebug: { value: 0 },
+      tShafts: { value: this.shaftTarget.texture }, uShaftColor: { value: new THREE.Color(0, 0, 0) },
+    });
+    this.shafts = screenMaterial(SHAFT_FRAGMENT, {
+      ...view(), tDepth: { value: this.sceneTarget.depthTexture }, uSun: { value: new THREE.Vector2() }, uSunFacing: { value: 0 },
+      uSunView: { value: new THREE.Vector3(0, 0, -1) }, uGrainShift: GRAIN_SHIFT,
+    });
+    this.resolve = screenMaterial(RESOLVE_FRAGMENT, {
+      tCurrent: { value: this.hdrTarget.texture }, tDepth: { value: this.sceneTarget.depthTexture }, tHistory: { value: null },
+      uReproject: { value: new THREE.Matrix4() }, uSize: { value: new THREE.Vector2(1, 1) }, uNear: { value: .05 }, uFar: { value: 1600 }, uFresh: { value: 1 },
+    });
+    this.finish = screenMaterial(FINISH_FRAGMENT, {
+      ...view(), tColor: { value: null }, tDepth: { value: this.sceneTarget.depthTexture }, uFullSize: { value: new THREE.Vector2(1, 1) },
+      uSharpen: { value: 0 }, uFocus: { value: 20 }, uBlur: { value: 0 },
     });
     this.final = screenMaterial(FINAL_FRAGMENT, {
       tColor: { value: this.hdrTarget.texture }, uExposure: { value: 1 }, uRaw: { value: 0 }, ...gradeUniforms(),
@@ -246,6 +369,16 @@ export class PostEffects {
   /** Look-development views: 0 the image, 1 occlusion, 2 depth bands,
    * 4 raw occlusion, 5 its stored depth, 6 the occlusion weight. */
   setDebug(mode: number): void { this.composite.uniforms.uDebug.value = mode; this.final.uniforms.uRaw.value = mode ? 1 : 0; }
+
+  /** Average frames (the default), or show each one alone (`?taa=off`). */
+  setTemporal(on: boolean): void { this.temporal = on; this.fresh = true; if (!on) GRAIN_SHIFT.value = 0; }
+
+  /** Lens blur: metres in focus, and the widest blur as a share of the
+   * frame's height. 0 keeps everything sharp. */
+  setLens(focus: number, blur: number): void {
+    this.finish.uniforms.uFocus.value = Math.max(.5, focus);
+    this.finish.uniforms.uBlur.value = Math.max(0, blur);
+  }
 
   /** Occlusion and bloom follow the field's time of day (see
    * LookSettings.byTime); the grade is written by the field (grade.ts). */
@@ -266,6 +399,7 @@ export class PostEffects {
     const a = this.ao.uniforms, c = this.composite.uniforms;
     a.uRadius.value = look.ao.radius; a.uIntensity.value = look.ao.intensity; a.uMaxDistance.value = look.ao.maxDistance;
     c.uAOStrength.value = look.ao.strength;
+    this.finish.uniforms.uSharpen.value = look.sharpen;
     this.bloom.strength = look.bloom.strength; this.bloom.radius = look.bloom.radius; this.bloom.threshold = look.bloom.threshold;
   }
 
@@ -276,6 +410,11 @@ export class PostEffects {
     this.sceneTarget.setSize(this.width, this.height);
     this.aoTarget.setSize(halfW, halfH); this.aoBlurTarget.setSize(halfW, halfH);
     this.hdrTarget.setSize(this.width, this.height);
+    this.shaftTarget.setSize(halfW, halfH);
+    for (const target of this.history) target.setSize(this.width, this.height);
+    this.fresh = true;
+    (this.resolve.uniforms.uSize.value as THREE.Vector2).set(this.width, this.height);
+    (this.finish.uniforms.uFullSize.value as THREE.Vector2).set(this.width, this.height);
     this.bloom.setSize(this.width, this.height);
     (this.ao.uniforms.uFullSize.value as THREE.Vector2).set(this.width, this.height);
     (this.composite.uniforms.uAOSize.value as THREE.Vector2).set(halfW, halfH);
@@ -284,10 +423,22 @@ export class PostEffects {
 
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera): void {
     const previous = renderer.getRenderTarget();
+    this.follow(camera);
+    GRAIN_SHIFT.value = this.temporal ? grainAt(this.frame) : 0;
     renderer.setRenderTarget(this.sceneTarget);
     // Foliage writes its occlusion weight only into this target.
     OCCLUSION_WEIGHT_ACTIVE.value = 1;
-    try { renderer.render(scene, camera); } finally { OCCLUSION_WEIGHT_ACTIVE.value = 0; }
+    // Only the picture is drawn aside: the sight line and every ray the
+    // hunt casts read the camera before and after, never during.
+    const projection = camera.projectionMatrix.elements, x = projection[8], y = projection[9];
+    if (this.temporal) {
+      jitterAt(this.frame, this.jitter);
+      projection[8] += this.jitter.x * 2 / this.width; projection[9] += this.jitter.y * 2 / this.height;
+    }
+    try { renderer.render(scene, camera); } finally {
+      OCCLUSION_WEIGHT_ACTIVE.value = 0;
+      projection[8] = x; projection[9] = y;
+    }
     this.syncView(camera);
     this.quad.material = this.ao; renderer.setRenderTarget(this.aoTarget); this.quad.render(renderer);
     const step = this.blur.uniforms.uStep.value as THREE.Vector2;
@@ -295,26 +446,77 @@ export class PostEffects {
     this.quad.material = this.blur; renderer.setRenderTarget(this.aoBlurTarget); this.quad.render(renderer);
     this.blur.uniforms.tAO.value = this.aoBlurTarget.texture; step.set(0, 1 / this.aoTarget.height);
     renderer.setRenderTarget(this.aoTarget); this.quad.render(renderer);
+    this.drawShafts(renderer, camera);
     this.quad.material = this.composite; renderer.setRenderTarget(this.hdrTarget); this.quad.render(renderer);
+    if (!this.final.uniforms.uRaw.value) this.settle(renderer);
     if (this.look.bloom.strength > 0 && !this.final.uniforms.uRaw.value) this.bloom.render(renderer, this.hdrTarget, this.hdrTarget, 0, false);
     this.final.uniforms.uExposure.value = renderer.toneMappingExposure;
     this.quad.material = this.final; renderer.setRenderTarget(previous); this.quad.render(renderer);
   }
 
+  /** Where this frame's ground stood in the last one. */
+  private follow(camera: THREE.PerspectiveCamera): void {
+    camera.updateMatrixWorld();
+    camera.matrixWorld.decompose(this.position, this.quaternion, this.scale);
+    if (camera !== this.eye || isCut(this.was, this.position, this.quaternion)) this.fresh = true;
+    this.eye = camera;
+    this.clip.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    (this.resolve.uniforms.uReproject.value as THREE.Matrix4).copy(this.clip).invert().premultiply(this.was.clip);
+    this.was.clip.copy(this.clip); this.was.position.copy(this.position); this.was.quaternion.copy(this.quaternion);
+  }
+
+  private drawShafts(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera): void {
+    const u = this.shafts.uniforms, sun = this.sun.copy(SUN_AIR.direction).transformDirection(camera.matrixWorldInverse);
+    // The sun may stand off the frame's side; behind the hunter it lights
+    // nothing he looks through.
+    const facing = SUN_AIR.strength * THREE.MathUtils.smoothstep(-sun.z, .12, .5);
+    u.uSunFacing.value = facing;
+    (this.composite.uniforms.uShaftColor.value as THREE.Color).copy(SUN_AIR.color).multiplyScalar(facing > 0 ? lookAt(this.look, this.tod, this.ground).shafts : 0);
+    if (facing > 0) {
+      const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      (u.uSunView.value as THREE.Vector3).copy(sun);
+      (u.uSun.value as THREE.Vector2).set(sun.x / -sun.z / (tanY * camera.aspect) * .5 + .5, sun.y / -sun.z / tanY * .5 + .5);
+    }
+    this.quad.material = this.shafts; renderer.setRenderTarget(this.shaftTarget); this.quad.render(renderer);
+  }
+
+  /** Blend this frame into the ones before, then finish it into hdrTarget. */
+  private settle(renderer: THREE.WebGLRenderer): void {
+    let source = this.hdrTarget;
+    if (this.temporal) {
+      const [into, from] = this.frame % 2 ? [this.history[0], this.history[1]] : [this.history[1], this.history[0]];
+      this.resolve.uniforms.tHistory.value = from.texture;
+      this.resolve.uniforms.uFresh.value = this.fresh ? 1 : 0;
+      this.quad.material = this.resolve; renderer.setRenderTarget(into); this.quad.render(renderer);
+      this.fresh = false; this.frame++;
+      source = into;
+    } else {
+      // One frame alone still passes through a copy: a pass cannot read the
+      // target it writes.
+      this.resolve.uniforms.uFresh.value = 1; this.resolve.uniforms.tHistory.value = null;
+      this.quad.material = this.resolve; renderer.setRenderTarget(this.history[0]); this.quad.render(renderer);
+      source = this.history[0];
+    }
+    this.finish.uniforms.tColor.value = source.texture;
+    this.quad.material = this.finish; renderer.setRenderTarget(this.hdrTarget); this.quad.render(renderer);
+  }
+
   private syncView(camera: THREE.PerspectiveCamera): void {
     const tanY = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-    for (const material of [this.ao, this.composite]) {
+    for (const material of [this.ao, this.composite, this.shafts, this.finish]) {
       const u = material.uniforms;
       u.uNear.value = camera.near; u.uFar.value = camera.far;
       (u.uTanHalf.value as THREE.Vector2).set(tanY * camera.aspect, tanY);
     }
+    this.resolve.uniforms.uNear.value = camera.near; this.resolve.uniforms.uFar.value = camera.far;
     this.ao.uniforms.uProjScale.value = this.height / (2 * tanY);
   }
 
   dispose(): void {
     this.sceneTarget.depthTexture?.dispose();
-    for (const target of [this.sceneTarget, this.aoTarget, this.aoBlurTarget, this.hdrTarget]) target.dispose();
-    for (const material of [this.ao, this.blur, this.composite, this.final]) material.dispose();
+    for (const target of [this.sceneTarget, this.aoTarget, this.aoBlurTarget, this.hdrTarget, this.shaftTarget, ...this.history]) target.dispose();
+    for (const material of [this.ao, this.blur, this.composite, this.final, this.shafts, this.resolve, this.finish]) material.dispose();
+    GRAIN_SHIFT.value = 0;
     this.bloom.dispose(); this.quad.dispose();
   }
 }

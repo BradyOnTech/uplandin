@@ -3,10 +3,15 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GUNS, getGun } from '../game/guns';
 import { createSportingShotgun, type HullExit, type SportingAction, type SportingShotgun } from './assets/shotgun';
 import { weightLabel } from '../game/gunFeel';
+import { GunSky } from './assets/gunFinish';
+import { TOD } from './palette';
 import { SpentHulls } from './spentHulls';
 import { shotgunCycleCues, shotgunReloadCues } from './shotgunActionTiming';
 import './shotgunViewer.css';
 import { bindReducedMotionRoot } from './cameraComfort';
+import { bindPadMenus } from './padMenus';
+
+bindPadMenus();
 
 bindReducedMotionRoot();
 
@@ -30,6 +35,8 @@ renderer.setClearColor(0x000000, 0);
 scene.add(new THREE.HemisphereLight(0xe8eedc, 0x77705b, 2.5));
 const key = new THREE.DirectionalLight(0xffe7c5, 3.4); key.position.set(2, 3, 1); scene.add(key);
 const fill = new THREE.DirectionalLight(0xc0d6dc, 2); fill.position.set(-2, 1, -2); scene.add(fill);
+// Steel shows what stands round it: here, a soft overcast morning.
+const sky = new GunSky(renderer), studio = sky.write(TOD.morning);
 const camera = new THREE.PerspectiveCamera(32, 1, .01, 20);
 const controls = new OrbitControls(camera, canvas);
 controls.enablePan = false;
@@ -100,7 +107,10 @@ function setView(name: string) {
 function chooseGun(id: string) {
   selected = getGun(id);
   if (model) { scene.remove(model.root); model.dispose(); }
-  model = createSportingShotgun(selected.id === 'remington-870' ? 'pump' : selected.id as 'semi-auto' | 'over-under' | 'side-by-side', { hands: false });
+  model = createSportingShotgun(selected.id === 'remington-870' ? 'pump' : selected.id as 'semi-auto' | 'over-under' | 'side-by-side', { hands: false, fine: true });
+  model.root.traverse(part => {
+    if (part instanceof THREE.Mesh) for (const material of [part.material].flat()) if (material instanceof THREE.MeshStandardMaterial) material.envMap = studio;
+  });
   scene.add(model.root);
   motion = 'ready'; elapsed = 0; reloadProgress = 0; phase.value = '0'; status.textContent = 'Ready';
   el('gun-name').textContent = selected.name;

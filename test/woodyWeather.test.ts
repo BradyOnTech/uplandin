@@ -36,9 +36,9 @@ describe('woody vegetation weather class', () => {
     expect(woody.material.defines?.[UPLAND_WOODY]).toBe('');
     expect(grass.material.defines?.[UPLAND_WOODY]).toBeUndefined();
     expect(plainMerged.material.defines?.[UPLAND_WOODY]).toBeUndefined();
-    expect(woody.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v5-up-merged-in-solo-woody');
-    expect(grass.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v5-up-instanced-grow-solo');
-    expect(plainMerged.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v5-up-merged-grow-solo');
+    expect(woody.material.customProgramCacheKey()).toContain('ground-kit-vegetation-v7-up-merged-in-solo-woody');
+    expect(grass.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v7-up-instanced-grow-solo');
+    expect(plainMerged.material.customProgramCacheKey()).toBe('ground-kit-vegetation-v7-up-merged-grow-solo');
     // Existing fade/occlusion code paths and reserved-symbol handover stay intact.
     expect(woody.vertex).toContain('vKitNear = kitNear;');
     expect(woody.fragment).toContain('uOcclusionWeight');

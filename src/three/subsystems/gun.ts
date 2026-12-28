@@ -20,6 +20,9 @@ import { cameraFieldFov, onCameraComfortChange, reducedMotionActive, smoothField
 import type { PlayerSystem } from './player';
 import { resolveShotAssistance, type ShotAssistanceProfile, type ShotTriggerSource } from '../shotAssistance';
 import { exemptHeld } from '../fieldConditions';
+import { loadGloves } from '../assets/gloves';
+import { GunSky } from '../assets/gunFinish';
+import type { SkySystem } from './sky';
 import { createSportingShotgun, type ChamberState, type HullExit, type SportingShotgun } from '../assets/shotgun';
 import { DOUBLE_EJECT_S, DOUBLE_SEATED, doubleLoading, gunMechanism, reloadPose, shotgunCycleCues, shotgunReloadCues, TUBE_LOADING,
   type ShotgunActionCue, type ShotgunMechanism } from '../shotgunActionTiming';
@@ -111,6 +114,10 @@ export class GunSystem implements Subsystem {
   private dogProbe = { x: 0, z: 0 };
   private gun!: GunConfig;
   private sporting?: SportingShotgun;
+  private skyMirror: GunSky | null = null;
+  private skyTexture: THREE.Texture | null = null;
+  private skySeen = -1;
+  private mirrored: THREE.Object3D | null = null;
   /** Staged visual inspection only; never changes ammo or reload timing. */
   private visualReloadPreview: number | null = null;
   private root = new THREE.Group();
@@ -351,7 +358,7 @@ export class GunSystem implements Subsystem {
         const action = typeof event.detail === 'string' ? event.detail : event.detail?.action;
         const suppliedSource = typeof event.detail === 'object' ? event.detail?.source : undefined;
         const source: ShotTriggerSource = suppliedSource === 'touch' || suppliedSource === 'mouse'
-          || suppliedSource === 'keyboard' ? suppliedSource : 'other';
+          || suppliedSource === 'keyboard' || suppliedSource === 'pad' ? suppliedSource : 'other';
         if (action === 'touch-mount') {
           if (this.isReloading()) this.cutReload();
           else if (this.shells <= 0) { this.beginReload(); return; }
@@ -513,11 +520,34 @@ export class GunSystem implements Subsystem {
     try { return ctx.get<PlayerSystem>('player').lookCloser ?? 0; } catch { return 0; }
   }
 
+  /** Steel and oiled wood mirror the hour's sky; made again when it changes. */
+  private mirrorSky(ctx: Ctx): void {
+    if (!this.sporting) return;
+    let sky: SkySystem | undefined;
+    try { sky = ctx.get<SkySystem>('sky'); } catch { return; }
+    if (typeof sky?.light !== 'function' || !(ctx.renderer as Partial<THREE.WebGLRenderer>).extensions) return;
+    if (sky.revision !== this.skySeen) {
+      this.skySeen = sky.revision;
+      this.skyMirror ??= new GunSky(ctx.renderer);
+      this.skyTexture = this.skyMirror.write(sky.light());
+      this.mirrored = null;
+    }
+    if (this.mirrored === this.sporting.root || !this.skyTexture) return;
+    this.mirrored = this.sporting.root;
+    this.sporting.root.traverse(object => {
+      const material = (object as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (material?.isMeshStandardMaterial) material.envMap = this.skyTexture;
+    });
+  }
+
   private createViewmodel(gun: GunConfig): SportingShotgun {
     const model = createSportingShotgun(gun.id === 'remington-870' ? 'pump'
       : gun.id === 'over-under' ? 'over-under'
-      : gun.id === 'side-by-side' ? 'side-by-side' : 'semi-auto');
+      : gun.id === 'side-by-side' ? 'side-by-side' : 'semi-auto', { fine: true });
     exemptHeld(model.root);
+    // Carried through shade, the gun goes dark with the hunter.
+    model.root.traverse(object => { if (object instanceof THREE.Mesh) object.receiveShadow = true; });
+    void loadGloves().then(gloves => { if (gloves) model.wearGloves(gloves); });
     return model;
   }
 
@@ -700,7 +730,7 @@ export class GunSystem implements Subsystem {
     const feedbackSource = () => this.showTriggerFeedback(ctx, source, document.pointerLockElement === ctx.renderer.domElement);
     if (!this.aim && this.lowering) { feedbackSource(); return; }
     const request: ShotRequest = Object.freeze({ source, assistance: resolveShotAssistance(
-      source === 'touch' ? this.hunt.getActiveChallenge() : 'balanced', shotAssistancePreference(), source,
+      source === 'touch' || source === 'pad' ? this.hunt.getActiveChallenge() : 'balanced', shotAssistancePreference(), source,
     ) });
     if (this.mountT <= .7) {
       // Honor one deliberate trigger during this short mount, regardless of bird activity.
@@ -784,6 +814,7 @@ export class GunSystem implements Subsystem {
     this.shuffleIn = this.feel.shuffle ? this.feel.shuffle.delayS : Infinity;
     unlockAudio();
     playShot(this.gun.id, this.hunt.areaConfig?.().id);
+    ctx.events?.dispatchEvent(new Event('gun-fired'));
 
     ctx.camera.getWorldDirection(this.fwd);
     let habitat: PropertyHabitatSystem | undefined;
@@ -967,6 +998,7 @@ export class GunSystem implements Subsystem {
       return;
     }
     if (this.hunt.falconry) return;
+    this.mirrorSky(ctx);
     const cam = ctx.camera;
     const snap = this.frozen;
     if (this.touchLowerAt !== null && ctx.time >= this.touchLowerAt && !this.touchHeld) {
@@ -1361,6 +1393,7 @@ export class GunSystem implements Subsystem {
     this.events = null;
     this.sporting?.dispose();
     this.sporting = undefined;
+    this.skyMirror?.dispose(); this.skyMirror = null; this.skyTexture = null; this.mirrored = null; this.skySeen = -1;
     if (this.reticle) this.reticle.hidden = true;
     this.hideCallout();
     if (this.hitMarker) this.hitMarker.hidden = true;

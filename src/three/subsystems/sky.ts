@@ -1,3 +1,4 @@
+import { writeSunAir } from '../sunShafts';
 import * as THREE from 'three';
 import type { LandscapeModel } from '../../game/landscape';
 import { mulberry32 } from '../../game/math';
@@ -721,6 +722,7 @@ export class SkySystem implements Subsystem {
   private readonly particleLight = new THREE.Color();
   private readonly levelSun = { x: 1, z: 0 };
   private readonly sunDir = new THREE.Vector3();
+  private readonly shaftColor = new THREE.Color();
 
   constructor(private readonly landscape?: LandscapeModel) {
     this.land = landscape ? horizonLand(landscape) : null;
@@ -1011,7 +1013,13 @@ export class SkySystem implements Subsystem {
   /** The hour's light under the day's weather. */
   private hour(tod: TimeOfDay) { return weatherSpec(fieldTimeOfDay(this.areaId, tod), this.condition, this.windLevel); }
 
+  /** Counts every change of hour or weather, for what mirrors the sky. */
+  revision = 0;
+  /** The hour's light as the field has it now, weather and all. */
+  light() { return this.hour(this.groundTod); }
+
   private apply(ctx: Ctx, tod: TimeOfDay): void {
+    this.revision++;
     const spec = this.hour(tod);
     // A rain or snow day's deck takes the hour's (greyed) mid-sky colour.
     this.mat.uniforms.uOvercast.value = weatherLook(this.condition).overcast;
@@ -1076,6 +1084,7 @@ export class SkySystem implements Subsystem {
     fog.color.setHex(spec.fogColor);
     fog.density = spec.fogDensity;
     writeAtmosphere(spec, regionAtmosphere(this.areaId), tod, this.sunDir.set(sx, sy, sz), this.poolFloor);
+    writeSunAir(this.sunDir, this.shaftColor.setHex(spec.sunGlow), spec.sunElevation, weatherLook(this.condition).overcast);
     this.groundTod = tod;
     this.writeGround(spec);
 

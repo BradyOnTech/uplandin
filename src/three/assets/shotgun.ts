@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { GloveSet } from './gloves';
+import { finishMaterial, type GripBands } from './gunFinish';
 import { DOUBLE_EJECT_S, doubleLoading, SHOTGUN_CYCLE, TUBE_LOADING } from '../shotgunActionTiming';
 
 /** Low-poly sporting shotgun viewmodels with one shared field sight line.
@@ -26,6 +28,8 @@ export interface SportingShotgun {
    * returns it to the forend.
    */
   holdHand(pose: { position: THREE.Vector3; quaternion: THREE.Quaternion; open?: boolean } | null): void;
+  /** Put the sculpted gloves on (gloves.ts); the plain hands stay otherwise. */
+  wearGloves(gloves: GloveSet): void;
   /** Where the support hand grips, in its own space: the forend's axis. */
   readonly handGrip: THREE.Vector3;
   dispose(): void;
@@ -54,8 +58,34 @@ export function sportingBores(action: SportingAction): { x: number; y: number }[
 type V3 = readonly [number, number, number];
 type Ring = { z: number; y: number; width: number; height: number; x?: number };
 
+/** How much rounder this gun is built than the plain one. Set by every build. */
+let roundness = 1;
+
+/** The same profile with rings between its rings: a comb or a sleeve curves
+ * where the plain one bends. */
+function eased(sections: readonly Ring[], steps: number): Ring[] {
+  const out: Ring[] = [], at = (i: number) => sections[Math.min(sections.length - 1, Math.max(0, i))];
+  const tangent = (i: number, key: 'y' | 'width' | 'height' | 'x') => {
+    const a = at(i - 1), b = at(i), c = at(i + 1), v = (r: Ring) => r[key] ?? 0;
+    const left = (v(b) - v(a)) / ((b.z - a.z) || 1), right = (v(c) - v(b)) / ((c.z - b.z) || 1);
+    // Flat where the profile turns, so no ring overshoots the drawn one.
+    if (i <= 0) return right; if (i >= sections.length - 1) return left;
+    return left * right <= 0 ? 0 : 2 * left * right / (left + right);
+  };
+  for (let i = 0; i < sections.length - 1; i++) for (let k = 0; k < steps; k++) {
+    const a = sections[i], b = sections[i + 1], t = k / steps, span = b.z - a.z;
+    const h0 = 2 * t ** 3 - 3 * t * t + 1, h1 = t ** 3 - 2 * t * t + t, h2 = 3 * t * t - 2 * t ** 3, h3 = t ** 3 - t * t;
+    const value = (key: 'y' | 'width' | 'height' | 'x') => h0 * (a[key] ?? 0) + h1 * span * tangent(i, key) + h2 * (b[key] ?? 0) + h3 * span * tangent(i + 1, key);
+    out.push({ z: a.z + span * t, y: value('y'), width: value('width'), height: value('height'), x: value('x') });
+  }
+  out.push(sections[sections.length - 1]);
+  return out;
+}
+
 /** Rounded section lofts retain deliberate broad planes with bevel-like edges. */
-function loft(sections: readonly Ring[], sides = 12, square = false): THREE.BufferGeometry {
+function loft(profile: readonly Ring[], sides = 12, square = false, curved = false): THREE.BufferGeometry {
+  const fine = roundness > 1, sections = fine && curved ? eased(profile, 6) : profile;
+  sides *= roundness;
   const positions: number[] = [];
   const indices: number[] = [];
   for (const section of sections) {
@@ -75,10 +105,13 @@ function loft(sections: readonly Ring[], sides = 12, square = false): THREE.Buff
   }
   for (const end of [0, sections.length - 1]) {
     const section = sections[end];
+    // A finely built end keeps its own ring, so its edge stays crisp.
+    const ring = fine ? positions.length / 3 : end * sides;
+    if (fine) positions.push(...positions.slice(end * sides * 3, (end + 1) * sides * 3));
     const center = positions.length / 3;
     positions.push(section.x ?? 0, section.y, section.z);
     for (let j = 0; j < sides; j++) {
-      const a = end * sides + j, b = end * sides + (j + 1) % sides;
+      const a = ring + j, b = ring + (j + 1) % sides;
       indices.push(...(end === 0 ? [center, b, a] : [center, a, b]));
     }
   }
@@ -94,6 +127,13 @@ function loft(sections: readonly Ring[], sides = 12, square = false): THREE.Buff
 
 /** Curved, tapered finger/guard paths, with one consistent orientation. */
 function tube(points: readonly V3[], radii: readonly number[], sides = 8): THREE.BufferGeometry {
+  sides *= roundness;
+  if (roundness > 1) {
+    const curve = new THREE.CatmullRomCurve3(points.map(point => new THREE.Vector3(...point))), count = (points.length - 1) * 5;
+    const at = Array.from({ length: count + 1 }, (_, i) => i / count);
+    radii = at.map(t => { const k = t * (radii.length - 1), i = Math.min(radii.length - 2, Math.floor(k)); return THREE.MathUtils.lerp(radii[i], radii[i + 1], k - i); });
+    points = at.map(t => curve.getPoint(t).toArray() as V3);
+  }
   const p = points.map((point) => new THREE.Vector3(...point));
   const vertices: number[] = [], indices: number[] = [];
   const tangent = new THREE.Vector3(), u = new THREE.Vector3(), w = new THREE.Vector3();
@@ -203,10 +243,10 @@ class Batch {
   }
   box(size: V3, at: V3, material: THREE.Material): void { this.add(new THREE.BoxGeometry(...size), material, at); }
   cylinder(radius: number, length: number, at: V3, material: THREE.Material, sides = 12): void {
-    this.add(new THREE.CylinderGeometry(radius, radius, length, sides, 1), material, at, [Math.PI / 2, 0, 0]);
+    this.add(new THREE.CylinderGeometry(radius, radius, length, sides * roundness, 1), material, at, [Math.PI / 2, 0, 0]);
   }
   sphere(scale: V3, at: V3, material: THREE.Material): void {
-    this.add(new THREE.SphereGeometry(1, 10, 6).scale(...scale), material, at);
+    this.add(new THREE.SphereGeometry(1, 10 * roundness, 6 * roundness).scale(...scale), material, at);
   }
   build(name: string): THREE.Group {
     const group = new THREE.Group(); group.name = name;
@@ -225,7 +265,28 @@ class Batch {
 
 export type SportingAction = 'pump' | 'semi-auto' | 'over-under' | 'side-by-side';
 
-export function createSportingShotgun(action: SportingAction, options: { hands?: boolean } = {}): SportingShotgun {
+/** Where each gun is checkered: the wrist and the forend, along its length. */
+const CHECKERING: Record<SportingAction, GripBands> = {
+  // The pump's forend is ribbed, not checkered.
+  pump: { stock: [.092, .168], fore: [1, 1] }, 'semi-auto': { stock: [.092, .168], fore: [-.335, -.185] },
+  'over-under': { stock: [.108, .186], fore: [-.300, -.160] }, 'side-by-side': { stock: [.078, .168], fore: [-.300, -.165] },
+};
+
+/** Cloth over an arm: rumples gathered at the bends, not a smooth cone. */
+function rumple(geometry: THREE.BufferGeometry, length: number): void {
+  const p = geometry.getAttribute('position'), n = geometry.getAttribute('normal');
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i) * length, around = Math.atan2(y, x);
+    const gather = .55 + .45 * Math.sin(z * 11 + 1.2);
+    const fold = Math.sin(z * 92 + Math.sin(around + .4) * 2.4 + Math.sin(z * 31) * 1.7) * .0032 * gather + Math.sin(z * 41 - around * 2) * .0024;
+    p.setXYZ(i, x + n.getX(i) * fold, y + n.getY(i) * fold, p.getZ(i));
+  }
+  geometry.computeVertexNormals();
+}
+
+export function createSportingShotgun(action: SportingAction, options: { hands?: boolean; fine?: boolean } = {}): SportingShotgun {
+  const fine = options.fine === true;
+  roundness = fine ? 3 : 1;
   const double = action === 'over-under' || action === 'side-by-side';
   const sideBySide = action === 'side-by-side';
   const hands = options.hands !== false;
@@ -261,6 +322,7 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   (materials.glove.userData as { tint?: GeometryTint }).tint = GLOVE_TINT;
   (materials.cuff.userData as { tint?: GeometryTint }).tint = CLOTH_TINT;
   if (materials.receiver) (materials.receiver.userData as { tint?: GeometryTint }).tint = METAL_TINT;
+  if (fine) for (const material of Object.values(materials)) finishMaterial(material, CHECKERING[action]);
   const actionMetal = materials.receiver ?? materials.edge;
   const b = new Batch();
   const barrelBatch = double ? new Batch() : b;
@@ -363,12 +425,12 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
           THREE.MathUtils.clamp((normalizedY - ys[face]) / (ys[face + 1] - ys[face]), 0, 1));
         return [side * (x + .00012), y, z];
       };
-      for (const z of [-.019, -.066]) b.add(tube([
+      if (!fine) for (const z of [-.019, -.066]) b.add(tube([
         onAction(-.003, z + .012), onAction(.000, z + .005), onAction(-.004, z - .006),
         onAction(-.012, z - .008), onAction(-.015, z), onAction(-.010, z + .004),
       ], [.00042, .00045, .00042, .00038, .00038, .0003], 4), materials.edge);
       // A fine lower border frames the action cheeks and turns with the loft.
-      b.add(tube([
+      if (!fine) b.add(tube([
         onAction(-.018, .006), onAction(-.022, -.026), onAction(-.024, -.072), onAction(-.022, -.102),
       ], [.00036, .00042, .00042, .00034], 4), materials.edge);
     }
@@ -393,7 +455,7 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     { z: .42, y: -.065, width: .025, height: .062 },
     { z: .447, y: -.066, width: .025, height: .061 },
   ];
-  b.add(loft(stockProfile, 12), materials.wood);
+  b.add(loft(stockProfile, 12, false, true), materials.wood);
   if (action === 'over-under') {
     // The field 686's swept pistol grip drops behind the trigger hand;
     // the Venus keeps an uninterrupted English wrist instead.
@@ -402,8 +464,8 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
       { z: .148, y: -.063, width: .021, height: .033 },
       { z: .169, y: -.065, width: .0215, height: .029 },
       { z: .190, y: -.047, width: .022, height: .018 },
-    ], 12), materials.wood);
-    for (const side of [-1, 1]) b.add(tube([
+    ], 12, false, true), materials.wood);
+    if (!fine) for (const side of [-1, 1]) b.add(tube([
       [side * .0191, -.046, .138], [side * .0211, -.057, .155],
       [side * .0214, -.064, .174], [side * .0210, -.053, .188],
     ], [.00045, .00055, .0005, .00038], 4), materials.grain);
@@ -446,16 +508,16 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     const top = action === 'over-under' ? -.007 : .007;
     return { ...section, z: section.z + foreOffset, y: (top + bottom) * .5, height: (top - bottom) * .5 };
   });
-  foreBatch.add(loft(seated, 12, true), materials.wood);
+  foreBatch.add(loft(seated, 12, true, true), materials.wood);
   // Three restrained inlaid grain lines and shallow grip grooves add scale
   // without a noisy or photorealistic texture in the painted landscape.
-  for (const side of sideBySide ? [] : [-1, 1]) {
+  for (const side of sideBySide || fine ? [] : [-1, 1]) {
     for (let i = 0; i < 3; i++) {
       b.add(tube([[side * .025, -.03 - i * .008, .19], [side * .0259, -.035 - i * .011, .28], [side * .0245, -.046 - i * .011, .411]], [.00055, .00065, .0004], 4), materials.grain);
       if (!double) foreBatch.add(tube([[side * .023, -.016 - i * .008, (action === 'pump' ? -.198 : -.165) + foreOffset], [side * .0265, -.014 - i * .008, -.24 + foreOffset], [side * .0225, -.012 - i * .006, (action === 'pump' ? -.315 : -.34) + foreOffset]], [.0005, .00065, .0004], 4), materials.grain);
     }
   }
-  if (sideBySide) {
+  if (sideBySide && !fine) {
     // Wide, tapered figure follows the stock and foreend surfaces. These
     // irregular ribbons read as walnut growth rather than three black cuts;
     // they share one existing material and require no texture or shader.
@@ -524,7 +586,7 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     // Five low-sided grip ribs follow the oval forend. A triangular tube
     // section keeps the same read at half the triangles of the old rings.
     for (let i = 0; i < 5; i++) foreBatch.add(
-      new THREE.TorusGeometry(.0274, .0007, 3, 10).scale(1, .94, 1), materials.grain,
+      new THREE.TorusGeometry(.0274, .0007, 3 * roundness, 10 * roundness).scale(1, .94, 1), materials.grain,
       [0, -.0245, -.198 - i * .026 + foreOffset]);
   }
   if (sideBySide) foreBatch.add(new THREE.BoxGeometry(.009, .0018, .013), materials.brass,
@@ -708,8 +770,9 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   h.add(loft([{ z: .18, y: -.067, width: .025, height: .023, x: .028 },
     { z: .28, y: -.108, width: .043, height: .034, x: .044 },
     { z: .46, y: -.19, width: .055, height: .047, x: .10 },
-    { z: .70, y: -.30, width: .062, height: .054, x: .19 }], 10), materials.cuff);
-  const right = h.build('Right glove and canvas cuff'); right.visible = hands; root.add(right);
+    { z: .70, y: -.30, width: .062, height: .054, x: .19 }], 10, false, true), materials.cuff);
+  const right = h.build('Right glove and canvas cuff');
+  if (fine) for (const child of right.children) if (child instanceof THREE.Mesh && child.material === materials.cuff) rumple(child.geometry, 1); right.visible = hands; root.add(right);
 
   // A separate pinching grip holds a horizontal shell beneath the loading
   // port. Reusing the broad forend grip here made the shell float in an open claw.
@@ -749,7 +812,8 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
     { z: .18, y: 0, width: .033, height: .028 },
     { z: .40, y: 0, width: .046, height: .039 },
     { z: 1, y: 0, width: .060, height: .051 },
-  ], 10);
+  ], 10, false, true);
+  if (fine) rumple(forearmGeometry, .85);
   applyGeometryTint(forearmGeometry, CLOTH_TINT);
   const loadingForearm = new THREE.Mesh(forearmGeometry, materials.cuff);
   loadingForearm.name = 'Loading forearm'; loadingForearm.frustumCulled = false;
@@ -815,6 +879,15 @@ export function createSportingShotgun(action: SportingAction, options: { hands?:
   return {
     root, bead,
     fire() { pumpAge = 0; },
+    wearGloves(gloves) {
+      const wear = (group: THREE.Object3D, name: string) => {
+        const geometry = gloves.get(name);
+        const mesh = group.children.find((child): child is THREE.Mesh => child instanceof THREE.Mesh && child.material === materials.glove);
+        if (!geometry || !mesh || mesh.geometry === geometry) return;
+        mesh.geometry.dispose(); mesh.geometry = geometry;
+      };
+      wear(supportGripHand, `support:${action}`); wear(supportOpenHand, 'open'); wear(right, 'trigger'); wear(loadingHand, 'loading');
+    },
     setSafety(off) { safetyOff = THREE.MathUtils.clamp(off, 0, 1); placeSafety(); },
     handGrip,
     holdHand(pose) {

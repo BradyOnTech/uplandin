@@ -1,3 +1,4 @@
+import { addTrailRelief } from '../groundKit/groundDetail';
 import * as THREE from 'three';
 import { PROPERTY_PX_TO_M, type LandscapeModel } from '../../game/landscape';
 import { huntingDoctrine } from '../../game/huntDoctrine';
@@ -112,9 +113,9 @@ export class PropertyTrailsSystem implements Subsystem {
     this.geometry.computeVertexNormals();
     this.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, transparent: true, opacity, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
     if (prairie || farm) this.material.forceSinglePass = true;
-    this.material.customProgramCacheKey = () => prairie ? 'property-route-prairie-wheel-wear-v1'
-      : farm ? 'property-route-farm-wheel-wear-v1'
-      : `property-route-soft-shoulder-v2-${areaId === 'pheasant-coverts'}`;
+    this.material.customProgramCacheKey = () => prairie ? 'property-route-prairie-wheel-wear-v2'
+      : farm ? 'property-route-farm-wheel-wear-v2'
+      : `property-route-soft-shoulder-v3-${areaId === 'pheasant-coverts'}`;
     this.material.onBeforeCompile = shader => {
       if (farm) {
         // A farm lane is compacted soil with intermittent wheel pressure,
@@ -148,6 +149,7 @@ export class PropertyTrailsSystem implements Subsystem {
             diffuseColor.a *= (.045 * shoulder + .76 * wheel * brokenWear * wheelResolve) * distanceFade;
             diffuseColor.rgb *= .97 + .03 * sin(routeAlong * .18 + routeSide);
           `);
+        addTrailRelief(shader, 'vRouteWorld', .75, .5);
         return;
       }
       if (prairie) {
@@ -177,6 +179,7 @@ export class PropertyTrailsSystem implements Subsystem {
             diffuseColor.a *= wheel * brokenWear * .62 * distanceFade;
             diffuseColor.rgb *= .97 + .03 * sin(routeAlong * .52 + routeSide);
           `);
+        addTrailRelief(shader, 'vRouteWorld', .75, .5);
         return;
       }
       shader.vertexShader = shader.vertexShader
@@ -189,6 +192,7 @@ export class PropertyTrailsSystem implements Subsystem {
           diffuseColor.a *= 1.0 - smoothstep(.5, 1.0, shoulder);
           diffuseColor.rgb *= .97 + .06 * sin(vRouteWorld.x * 3.7) * sin(vRouteWorld.y * 4.1);
         `);
+      addTrailRelief(shader, 'vRouteWorld', .75, areaId === 'pheasant-coverts' ? .3 : .6);
     };
     this.mesh = new THREE.Mesh(this.geometry, this.material);
     this.mesh.name = `${this.landscape.area.name} worn routes`;

@@ -10,6 +10,7 @@ import { quailBurnAt, quailFeatureBare } from '../../game/quailFeatures';
 import { QUAIL_GROUND_DIVISIONS, drawnQuailGroundHeight, quailGroundNearDistance, quailGroundTiles, quailGroundUsesNear } from './quailGroundGeometry';
 import { groundKitPaint, groundKitStyle, groundKitSurface, type GroundKitSurface } from '../groundKit/groundKit';
 import { viewCamera } from '../viewCamera';
+import { addTrailRelief } from '../groundKit/groundDetail';
 
 export { QUAIL_TERRAIN_TILE } from './quailGroundGeometry';
 const PAINT = {
@@ -146,7 +147,7 @@ export function buildQuailTerrainGeometry(
  * soil detail laid over it; the old field's thatch mat and tints stand down. */
 export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, landscape: LandscapeModel, fieldGround = false,
   painted?: { texture: {value:THREE.Texture|null}; strength:{value:number} }, kit?: GroundKitSurface, trackRoute = false): void {
-    material.customProgramCacheKey=()=>`field-surface-v4-${fieldGround?'field':'track'}-${painted?'painted':'procedural'}-kit${kit ? kit.fragment.length : 0}${trackRoute ? '-route-v3' : ''}`;
+    material.customProgramCacheKey=()=>`field-surface-v4-${fieldGround?'field':'track'}-${painted?'painted':'procedural'}-kit${kit ? kit.fragment.length : 0}${trackRoute ? '-route-v3-relief' : ''}`;
     const origin = landscape.worldToProperty(0, 0, { x: 0, y: 0 });
     const floorOrigin = landscape.propertyToWorld(0, 0, { x: 0, z: 0 });
     material.onBeforeCompile = (shader) => {
@@ -343,6 +344,7 @@ export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, lan
         }
         ` : ''}
       `);
+      if (trackRoute) addTrailRelief(shader, 'vQuailGround', .8, .75);
       if (trackRoute) {
         // Runs after the shared field-conditions snow mix so the compressed
         // tire impressions tint the settled snow itself, not hidden soil. The

@@ -12,6 +12,7 @@ import type { HitReactionKind } from './hitReactions';
 export const RAISING_GUN_HINT = 'RAISING GUN';
 export const AIM_KEY_HINT = 'F TO AIM · SPACE TO SHOOT';
 export const AIM_MOUSE_HINT = 'HOLD RIGHT MOUSE TO AIM · LEFT CLICK TO SHOOT';
+export const AIM_PAD_HINT = 'HOLD LT TO AIM · RT TO SHOOT';
 export const RELOAD_CUE = 'RELOADING';
 export const LOADED_CUE = 'LOADED';
 
@@ -41,6 +42,7 @@ export interface TriggerContext {
 export function loweredFireHint(source: ShotTriggerSource, pointerLocked: boolean): string | null {
   if (source === 'touch') return null;
   if (source === 'mouse') return pointerLocked ? AIM_MOUSE_HINT : null;
+  if (source === 'pad') return AIM_PAD_HINT;
   return AIM_KEY_HINT;
 }
 

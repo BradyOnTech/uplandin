@@ -1,3 +1,4 @@
+import { GRAIN_GLSL, shareGrain } from '../temporalGrain';
 import { ShallowWater } from '../../game/shallowWater';
 import { wetPondLayout, wetPondRadius } from '../../game/wetPonds';
 import * as THREE from 'three';
@@ -401,17 +402,18 @@ export class WetBottomsSystem implements Subsystem {
         flatShading: true,
       }), this.wind);
       const compileCrownWind = crownMaterial.onBeforeCompile;
-      crownMaterial.customProgramCacheKey = () => 'alder-leaf-sprays-near-fade-v1';
+      crownMaterial.customProgramCacheKey = () => 'alder-leaf-sprays-near-fade-v2';
       crownMaterial.onBeforeCompile = (shader, renderer) => {
         compileCrownWind.call(crownMaterial, shader, renderer);
+        shareGrain(shader);
         shader.vertexShader = shader.vertexShader
           .replace('#include <common>', '#include <common>\nvarying vec3 vAlderLeafWorld;')
           .replace('#include <project_vertex>', '#include <project_vertex>\nvAlderLeafWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
         shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nvarying vec3 vAlderLeafWorld;')
+          .replace('#include <common>', `#include <common>\nvarying vec3 vAlderLeafWorld;\n${GRAIN_GLSL}`)
           .replace('#include <color_fragment>', `#include <color_fragment>
             float leafCoverage = smoothstep(.45, 1.15, distance(vAlderLeafWorld, cameraPosition));
-            float leafDither = fract(dot(mod(gl_FragCoord.xy, 4.0), vec2(.25, .0625)));
+            float leafDither = uplandGrain(fract(dot(mod(gl_FragCoord.xy, 4.0), vec2(.25, .0625))));
             if (leafCoverage <= leafDither) discard;
           `);
       };

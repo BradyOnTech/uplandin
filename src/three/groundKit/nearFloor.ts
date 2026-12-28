@@ -68,11 +68,15 @@ export function floorPieceGeometry(piece: FloorPiece, quality: Quality, variant:
   const rng = mulberry32(0x51a7 + variant * 977 + piece.length * 131), lite = quality === 'lite';
   const t: Triangles = { position: [], normal: [], color: [] };
   if (piece === 'wisp') {
-    const blades = lite ? 5 : 8;
+    const blades = lite ? 6 : 13;
     for (let i = 0; i < blades; i++) {
-      const a = (i + rng() * .8) / blades * Math.PI * 2, root = .12 + rng() * .24, reach = .5 + rng() * .5, h = .5 + rng() * .5, w = .075 + rng() * .05;
+      const a = (i + rng() * .8) / blades * Math.PI * 2, root = .08 + rng() * .3, reach = .5 + rng() * .5, h = .4 + rng() * .6, w = (lite ? .05 : .03) + rng() * .02;
       const c = Math.cos(a), s = Math.sin(a), foot = v3(c * root, -.06, s * root), tip = v3(c * reach, h, s * reach);
-      tri(t, [foot.clone().add(v3(-s * w, 0, c * w)), foot.clone().add(v3(s * w, 0, -c * w)), tip], .82 + rng() * .3, .8);
+      // A blade bends at the middle; one straight triangle reads as a spike.
+      const knee = foot.clone().lerp(tip, .5).add(v3(0, h * .24, 0)), light = .82 + rng() * .3, side = v3(-s * w, 0, c * w);
+      const l0 = foot.clone().add(side), r0 = foot.clone().sub(side), l1 = knee.clone().addScaledVector(side, .8), r1 = knee.clone().addScaledVector(side, -.8);
+      if (lite) { tri(t, [l0, r0, tip], light, .8); continue; }
+      tri(t, [l0, r0, r1], light * .8, .8); tri(t, [l0, r1, l1], light * .86, .8); tri(t, [l1, r1, tip], light * 1.06, .8);
     }
   } else if (piece === 'leaves') {
     for (let i = 0; i < (lite ? 2 : 3); i++) {
@@ -83,8 +87,8 @@ export function floorPieceGeometry(piece: FloorPiece, quality: Quality, variant:
       tri(t, [stem, tip, at(-l * .1, w, lift)], shade, .35); tri(t, [stem, at(-l * .1, -w, .3 + rng() * .4), tip], shade * .86, .35);
     }
   } else if (piece === 'straw') {
-    for (let i = 0; i < (lite ? 2 : 4); i++) {
-      const x = (rng() - .5) * 1.1, z = (rng() - .5) * 1.1, a = rng() * Math.PI, l = .28 + rng() * .42, w = .018 + rng() * .012, y0 = .2 + rng() * .3, y1 = .2 + rng() * .8;
+    for (let i = 0; i < (lite ? 3 : 7); i++) {
+      const x = (rng() - .5) * 1.3, z = (rng() - .5) * 1.1, a = rng() * Math.PI, l = .24 + rng() * .4, w = .009 + rng() * .007, y0 = .2 + rng() * .3, y1 = .2 + rng() * .8;
       const c = Math.cos(a), s = Math.sin(a), shade = .8 + rng() * .35;
       const p = [v3(x - c * l - s * w, y0, z - s * l + c * w), v3(x - c * l + s * w, y0, z - s * l - c * w), v3(x + c * l + s * w, y1, z + s * l - c * w), v3(x + c * l - s * w, y1, z + s * l + c * w)];
       tri(t, [p[0], p[1], p[2]], shade, .6); tri(t, [p[0], p[2], p[3]], shade, .6);

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { UPLAND_WOODY } from '../atmosphere';
 import { lightThroughLeaves } from '../foliageLight';
 import { KIT_LEAF_GLSL } from '../groundKit/kitShader';
-import { BARE_CROWN_GLSL, BARE_GLSL, bareWood, LEAF_YEAR_VERTEX_GLSL } from '../bareCrown';
+import { BARE_CROWN_GLSL, CROWN_FACING_GLSL, CROWN_LEAFAGE_GLSL, BARE_GLSL, bareWood, LEAF_YEAR_VERTEX_GLSL } from '../bareCrown';
 import { OWN_LEAF_YEAR } from '../fieldConditions';
 
 const NOISE = /* glsl */`
@@ -78,7 +78,7 @@ export function plainsFoliageMaterial(reach: readonly [number, number], sprays =
   const time = { value: 0 };
   material.userData.time = time;
   material.defines = { [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
-  material.customProgramCacheKey = () => `plains-foliage-v3-${reach.join('-')}-${sprays ? 'sprays' : 'mass'}`;
+  material.customProgramCacheKey = () => `plains-foliage-v4-${reach.join('-')}-${sprays ? 'sprays' : 'mass'}`;
   material.onBeforeCompile = shader => {
     shader.uniforms.uTreeTime = time;
     shader.vertexShader = shader.vertexShader
@@ -115,7 +115,7 @@ ${sprays ? `        // A fallen leaf draws in to its rib and stands as a longer 
         }`);
     }
     // The leaf year: green in September, turned, then down to bare grey wood.
-    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vBare;${sprays ? '' : BARE_CROWN_GLSL}`)
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vBare;${sprays ? '' : BARE_CROWN_GLSL + CROWN_LEAFAGE_GLSL}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 #ifdef UPLAND_FIELD_LIT
 ${sprays ? '' : `        if (vBare > 0.0 && crownGap(vKitLeafAt, vViewPosition, mix(3.4, 1.0, vBare)) > 0.0) discard;
@@ -124,6 +124,11 @@ ${sprays ? '' : `        if (vBare > 0.0 && crownGap(vKitLeafAt, vViewPosition, 
         diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, mix(uplandField[6].zw, vec2(0.0, .34), hung)) * (1.0 - .45 * hung);
         ${bareWood('vBare')}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), .35 * hung);` : `        diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, uplandField[6].zw);
+        ${CROWN_FACING_GLSL}
+        // Drawn leaves cover the masses near by; past them the masses are the tree.
+        vec2 crownLeaves = crownLeafage(vKitLeafAt, crownFacing, (1.0 - vBare) * (1.0 - .75 * vKitLeaf));
+        if (crownLeaves.y < 0.0) discard;
+        diffuseColor.rgb *= crownLeaves.x;
         ${bareWood('vBare')}`}
 #endif`);
     // Each leaf is lit as part of its mass, whichever way the card faces.

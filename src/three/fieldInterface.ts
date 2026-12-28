@@ -1,3 +1,6 @@
+import { bindFieldPad, mountPadSettings } from './fieldPad';
+import { padInUse } from './gamepad';
+import { PhotoMode, type PhotoHost } from './photoMode';
 import { parseTraining, TRAINING_DRILLS } from '../game/training';
 import { huntAssists, onHuntAssists } from './assistsRuntime';
 import { createAssistsPanel } from './assistsPanel';
@@ -77,8 +80,25 @@ export class FieldInterface {
   private soundCaptions?: SoundCaptionTracker;
   private arrivalReviewExpanded = false;
   private menuSelects?: ReturnType<typeof enhanceMenuSelects>;
-  constructor(private engine: Engine, landscape: LandscapeModel) {
+  private photo: PhotoMode;
+  constructor(private engine: Engine, landscape: LandscapeModel, camera?: Pick<PhotoHost, 'lens' | 'look'>) {
     const signal = this.abort.signal;
+    this.photo = new PhotoMode({ engine, areaId: landscape.area.id, lens: camera?.lens ?? (() => null), look: camera?.look ?? (() => undefined),
+      closed: () => { if (!this.complete) this.pause(); } });
+    if (!this.capture) {
+      mountPadSettings(document.getElementById('field-settings'), document.getElementById('field-instructions'), engine.ctx.events, this.falconry);
+      bindFieldPad({ engine, falconry: this.falconry, signal, pause: () => this.pause(), resume: () => { if (this.entered) this.resume(); },
+        photo: () => this.openPhoto(), photoOpen: () => this.photo.open });
+      const photoButton = document.createElement('button');
+      photoButton.type = 'button'; photoButton.id = 'field-photo'; photoButton.textContent = 'Photo mode';
+      photoButton.addEventListener('click', () => this.openPhoto(), { signal });
+      document.getElementById('mobile-hunt-actions')?.before(photoButton);
+      window.addEventListener('keydown', event => {
+        if (event.code !== 'KeyP' || event.repeat || event.ctrlKey || event.metaKey || event.altKey
+          || (event.target as HTMLElement | null)?.closest?.('input,textarea,select,dialog')) return;
+        event.preventDefault(); this.openPhoto();
+      }, { signal });
+    }
     this.areaName = landscape.area.name;
     this.dropName = landscape.dropPoint.name;
     if (!this.capture) this.music = menuMusicOnFirstGesture();
@@ -294,7 +314,7 @@ export class FieldInterface {
         document.body.classList.remove('field-map-open');
         this.engine.pause(false);
         canvas.focus();
-        if (!this.touch) canvas.requestPointerLock()?.catch(() => undefined);
+        if (!this.touch && !padInUse()) canvas.requestPointerLock()?.catch(() => undefined);
       }
     }) as EventListener, { signal });
     canvas.addEventListener('webglcontextlost', (event) => {
@@ -870,8 +890,17 @@ export class FieldInterface {
     this.menuPager?.refresh();
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => this.menuPager?.refresh());
   }
+  /** Stop the hunt where it is and take a camera round it. */
+  private openPhoto(): void {
+    if (!this.entered || this.complete || this.lostContext || this.photo.open || this.arrival?.active) return;
+    if (document.body.classList.contains('field-map-open')) return;
+    if (!this.engine.ctx.paused) this.engine.pause(true);
+    if (document.pointerLockElement) document.exitPointerLock();
+    this.overlay.hidden = true;
+    this.photo.enter();
+  }
   pause(): void {
-    if (this.capture || this.complete || !this.readyState) return;
+    if (this.capture || this.complete || !this.readyState || this.photo.open) return;
     this.arrival?.finish(false);
     if (document.body.classList.contains('field-map-open')) {
       // A visibility change or window blur should land on the pause card,
@@ -912,9 +941,10 @@ export class FieldInterface {
     this.engine.pause(false);
     const canvas = this.engine.ctx.renderer.domElement;
     canvas.focus();
-    if (!this.touch) canvas.requestPointerLock()?.catch(() => undefined);
+    // A controller needs no mouse, and the browser may refuse it one.
+    if (!this.touch && !padInUse()) canvas.requestPointerLock()?.catch(() => undefined);
   }
-  dispose(): void { this.arrival?.dispose(); this.menuSelects?.destroy(); this.abort.abort(); }
+  dispose(): void { this.photo.leave(); this.arrival?.dispose(); this.menuSelects?.destroy(); this.abort.abort(); }
 }
 
 export function preferredQuality(params: URLSearchParams): Quality {

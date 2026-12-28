@@ -45,6 +45,17 @@ export class PlayerSystem implements Subsystem {
   private recallPending = false;
   /** Looking closer at the dog: 0 (normal view) to 1 (fully narrowed). */
   lookCloser = 0;
+  /** The controller's left stick (fieldPad.ts), forward negative like touch. */
+  private pad = { x: 0, y: 0, running: false };
+  padMove(x: number, y: number, running: boolean): void { this.pad.x = x; this.pad.y = y; this.pad.running = running; }
+  /** Turn by stick, in radians at the walking view; the sight slows it. */
+  padTurn(ctx: Ctx, yaw: number, pitch: number): void {
+    if (ctx.paused || this.captureMode) return;
+    const optics = opticalLookScale(ctx.camera.fov);
+    this.yaw -= yaw * optics;
+    this.pitch = THREE.MathUtils.clamp(this.pitch - pitch * optics, -1.4, 1.4);
+    this.place(ctx);
+  }
   private middleLook = false;
   private touchLookCloser = false;
   /** Dog commands pressed since the hunt last read them. */
@@ -101,7 +112,7 @@ export class PlayerSystem implements Subsystem {
     const clear = () => {
       const ids = [this.touchMove?.id, this.touchLook?.id];
       this.keys.clear(); this.touchMove = null; this.touchLook = null; this.vel.set(0, 0, 0); this.showStick();
-      this.middleLook = false; this.touchLookCloser = false;
+      this.middleLook = false; this.touchLookCloser = false; this.padMove(0, 0, false);
       for (const id of ids) if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
     ctx.events.addEventListener('pause', clear, { signal });
@@ -230,7 +241,7 @@ export class PlayerSystem implements Subsystem {
   isRunning(): boolean {
     const keyboardMoving = this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD');
     return this.waterDepth < .12 && (!this.climbs || this.breath.canRun())
-      && ((keyboardMoving && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))) || !!this.touchMove?.running);
+      && ((keyboardMoving && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))) || !!this.touchMove?.running || this.pad.running);
   }
   consumeRecall(): boolean { const pending = this.recallPending; this.recallPending = false; return pending; }
   consumeCommands(): Array<'whoa' | 'release' | 'cast' | 'dead'> { return this.commandQueue.splice(0); }
@@ -271,8 +282,8 @@ export class PlayerSystem implements Subsystem {
     this.waterDepth = this.water?.depthAtWorld(this.pos.x, this.pos.z) ?? 0;
     this.hunt ??= ctx.get<Hunt3DSystem>('hunt3d');
     if (dt > 0 && !this.captureMode && !ctx.paused && this.hunt.falconry?.phase !== 'picking-up') {
-      const f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - (this.touchMove?.dy ?? 0);
-      const s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + (this.touchMove?.dx ?? 0);
+      const f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - (this.touchMove?.dy ?? 0) - this.pad.y;
+      const s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + (this.touchMove?.dx ?? 0) + this.pad.x;
       // Camera right is +X when yaw=0; movement matches the visible view.
       this.vel.set(-Math.sin(this.yaw) * f + Math.cos(this.yaw) * s, 0, -Math.cos(this.yaw) * f - Math.sin(this.yaw) * s);
       if (this.vel.lengthSq() > 0.0025) {

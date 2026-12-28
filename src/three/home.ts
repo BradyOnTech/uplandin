@@ -19,6 +19,9 @@ import { coatSwatch } from './dogs/coatSwatch';
 import { DEFAULT_DOG_STYLE, DOG_STYLE_KEY, DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, DOG_STYLES, effectiveDogStyle, preferredDogStyle, saveDogStyle, type DogStyle } from './dogs/dogStyle';
 import { menuMusicOnFirstGesture } from './menuMusic';
 import { bindReducedMotionRoot } from './cameraComfort';
+import { bindPadMenus } from './padMenus';
+
+bindPadMenus();
 
 bindReducedMotionRoot();
 

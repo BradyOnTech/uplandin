@@ -161,44 +161,135 @@ vec3 groundDetail(vec3 base, vec2 p, float distanceM, vec2 footprint, float cove
   return c;
 }
 
-/** The clod p stands on: irregular flat-topped pieces of earth, one per
- * jittered cell. Returns (a random tilt, how near its broken edge). */
-vec3 gdClod(vec2 p, float salt) {
-  // The four nearest cells are enough while no piece strays far from its own.
-  vec2 c = floor(p - .5), f = p - c, tilt = vec2(0.0);
-  float best = 9.0, next = 9.0;
-  for (int y = 0; y <= 1; y++) for (int x = 0; x <= 1; x++) {
-    vec2 o = vec2(float(x), float(y));
-    float h = gdCellHash(c + o, salt), k = fract(h * 71.37);
-    vec2 d = o + .5 + .7 * (vec2(h, k) - .5) - f;
-    float m = dot(d, d);
-    if (m < best) { next = best; best = m; tilt = vec2(fract(h * 211.7), fract(h * 437.3)) - .5; } else next = min(next, m);
-  }
-  return vec3(tilt, 1.0 - smoothstep(.0, .16, sqrt(next) - sqrt(best)));
+/** Smooth noise with its own slope: (height 0..1, d/dx, d/dy). */
+vec3 gdWave(vec2 p, float salt) {
+  vec2 i = floor(p), f = p - i;
+  vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+  float a = gdCellHash(i, salt), b = gdCellHash(i + vec2(1.0, 0.0), salt);
+  float c = gdCellHash(i + vec2(0.0, 1.0), salt), d = gdCellHash(i + vec2(1.0, 1.0), salt);
+  float k = a - b - c + d;
+  return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y, du * (vec2(b - a, c - a) + k * u.yx));
 }
-/** Clods in relief, for one light: each flat piece turned to the sun is lit
- * and each turned away is shaded, more the lower the sun, with a little dark
- * in the breaks between. A multiplier around 1; 1 once a clod nears a pixel. */
-float groundRelief(vec2 p, float distanceM, vec2 footprint, float grain, vec3 toSun) {
-  float px = max(footprint.x, footprint.y);
-  float seen = (1.0 - smoothstep(.10, .42, px * 17.0)) * (1.0 - smoothstep(8.0, 18.0, distanceM));
-  if (seen <= .001 || toSun.y <= 0.0) return 1.0;
-  float flat_ = max(length(toSun.xz), .0001), low = min(flat_ / max(toSun.y, .2), 2.4) + .35;
+/** The stone or crumb p stands on, one to a cell at most: (slope of its
+ * dome in x and y, how much of the pixel it covers, its own seed). */
+vec4 gdGravel(vec2 p, float px, float salt, float cell, float density) {
+  vec2 q = p / cell, c = floor(q), f = q - c;
+  float h = gdCellHash(c, salt);
+  if (h > density) return vec4(0.0);
+  float k = fract(h * 917.31), m = fract(h * 5231.7), n = fract(h * 13757.3);
+  float size = mix(.17, .40, k * k);
+  // Kept inside its own cell, so no stone is ever cut off square.
+  vec2 d = f - .5 - (vec2(m, n) - .5) * (1.0 - 2.0 * size) * .92;
+  float turn = n * 6.2831853, ca = cos(turn), sa = sin(turn);
+  vec2 l = vec2(ca * d.x + sa * d.y, (ca * d.y - sa * d.x) * mix(1.1, 1.75, m)) / size;
+  // Broken, not round: a few flat faces struck off the edge.
+  float around = atan(l.y, l.x), r = length(l) * (1.0 + .11 * sin(around * 3.0 + h * 91.0) + .06 * sin(around * 5.0 + m * 6.28));
+  float aa = clamp(px / (cell * size), .02, 1.0), cover = 1.0 - smoothstep(1.0 - aa * 1.5, 1.0 + aa * .5, r);
+  vec2 slope = -l * smoothstep(.25, 1.0, r) * 1.7;
+  return vec4(ca * slope.x - sa * slope.y, sa * slope.x + ca * slope.y, cover, m);
+}
+/** The ground's own small shape under one light: rolls and hollows a hand
+ * across, crumbled earth, and loose stones that catch the sun on one side
+ * and throw a shadow on the other. Each size fades out before it is thinner
+ * than a pixel, so nothing crawls. A colour multiplier around 1. */
+vec3 groundRelief(vec2 p, float distanceM, vec2 footprint, float grain, float stones, vec3 toSun) {
+  // Between a pixel's long and short side on the ground: judged by the long
+  // one alone, everything a few steps ahead would be ironed flat.
+  float across = length(dFdx(p)), away = length(dFdy(p));
+  float px = min(max(footprint.x, footprint.y), pow(max(across, away), .62) * pow(max(min(across, away), 1e-6), .38));
+#ifdef GROUND_RELIEF_LITE
+  float reach = 1.0 - smoothstep(9.0, 20.0, distanceM);
+#else
+  float reach = 1.0 - smoothstep(20.0, 44.0, distanceM);
+#endif
+  if (reach <= .001) return vec3(1.0);
+  vec2 slope = vec2(0.0), q = mat2(.8, -.6, .6, .8) * p; float hollow = 0.0;
+  // Each size of roughness: (cells a metre, height in metres, sharpness).
+  vec3 w = gdWave(q * 2.3 + vec2(5.1, 1.7), 53.0);
+  slope += w.yz * 2.3 * .050; hollow += (w.x - .5) * .22;
+  float seen = 1.0 - smoothstep(.16, .5, px * 7.0);
+  if (seen > .001) { w = gdWave(q * 7.0 + w.yz * .35, 59.0); slope += w.yz * 7.0 * .021 * seen; hollow += (w.x - .5) * .24 * seen; }
+#ifndef GROUND_RELIEF_LITE
   // Crumbled in some places, smoothed and trodden in others.
-  seen *= .45 + .55 * smoothstep(.35, .65, gdNoise(p * 1.9 + vec2(3.3, 14.1), 71.0));
-  // Bent a little, so the pieces vary in size and never line up like tiles.
-  vec2 q = mat2(.8, -.6, .6, .8) * p * 17.0;
-  q += .42 * vec2(sin(q.y * 1.13 + sin(q.x * .41) * 2.0), sin(q.x * .97 + sin(q.y * .53) * 2.0));
-  vec3 clod = gdClod(q, 61.0);
-  float lift = dot(clod.xy, mat2(.8, -.6, .6, .8) * (toSun.xz / flat_)) * low * .15;
-  return clamp(1.0 + (lift - clod.z * .05) * grain * seen, .74, 1.24);
+  float crumbled = .35 + .65 * smoothstep(.32, .68, gdNoise(p * 1.4 + vec2(3.3, 14.1), 71.0));
+  seen = (1.0 - smoothstep(.16, .5, px * 21.0)) * crumbled;
+  if (seen > .001) {
+    // Turned and bent against the size above, so no break runs true for long.
+    vec2 b = mat2(.31, .95, -.95, .31) * q * 21.0;
+    b += .30 * vec2(sin(b.y * 1.31 + sin(b.x * .47) * 2.1), sin(b.x * 1.17 + sin(b.y * .59) * 2.1)) + w.yz * .3;
+    w = gdWave(b, 61.0); w.yz = mat2(.31, -.95, .95, .31) * w.yz;
+    // Folded once: ridges and pits, as earth breaks, not soft waves.
+    float mid = w.x - .5, bent = sqrt(mid * mid + .004), fold = 1.0 - bent * 2.0;
+    slope -= w.yz * 21.0 * .0078 * seen * mid / bent; hollow -= fold * fold * .15 * seen;
+  }
+  seen = (1.0 - smoothstep(.16, .5, px * 62.0)) * crumbled;
+  if (seen > .001) { w = gdWave(mat2(.62, .78, -.78, .62) * q * 62.0 + w.yz, 67.0); slope += mat2(.62, -.78, .78, .62) * w.yz * 62.0 * .0034 * seen; hollow += (w.x - .5) * .22 * seen; }
+#endif
+  slope = mat2(.8, .6, -.6, .8) * slope * grain;
+  vec3 tone = vec3(1.0 + hollow * grain);
+  float sunny = 0.0; vec2 along = vec2(0.0);
+  if (toSun.y > 0.0) { sunny = smoothstep(0.0, .12, toSun.y); along = -toSun.xz / max(toSun.y, .28); }
+  // Loose stones in two sizes, thick in some places and missing in others.
+  float strewn = stones * (.25 + 1.1 * smoothstep(.42, .8, gdNoise(p * .55 + vec2(21.0, 8.0), 73.0)));
+#ifdef GROUND_RELIEF_LITE
+  // The larger stones only, lit but casting nothing.
+  seen = 1.0 - smoothstep(.10, .34, px / .115);
+  if (seen > .001) {
+    vec4 stone = gdGravel(p, px, 83.0, .115, strewn * .30);
+    slope = mix(slope, stone.xy, stone.z * seen);
+    tone = mix(tone, mix(vec3(.92, .95, 1.0), vec3(1.42, 1.38, 1.30), stone.w), stone.z * seen);
+  }
+#else
+  for (int i = 0; i < 2; i++) {
+    float cell = i == 0 ? .115 : .042, salt = i == 0 ? 83.0 : 89.0;
+    seen = 1.0 - smoothstep(.10, .34, px / cell);
+    if (seen <= .001) continue;
+    float density = strewn * (i == 0 ? .30 : .52);
+    // The shadow lies on the ground the far side from the sun.
+    float shade = gdGravel(p - along * cell * .15, px * 2.0, salt, cell, density).z * sunny;
+    vec4 stone = gdGravel(p, px, salt, cell, density);
+    tone *= 1.0 - .42 * shade * seen * (1.0 - stone.z);
+    slope = mix(slope, stone.xy, stone.z * seen);
+    vec3 rock = mix(vec3(.92, .95, 1.0), vec3(1.42, 1.38, 1.30), stone.w);
+    tone = mix(tone, rock, stone.z * seen);
+  }
+#endif
+  // Lambert on the small slope against lambert on level ground.
+  vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+  float lit = max(dot(n, toSun), 0.0) / max(toSun.y, .16);
+  float shape = mix(.88 + .12 * n.y, 1.0 + (min(lit, 2.1) - 1.0) * .62, sunny);
+  return mix(vec3(1.0), clamp(tone * shape, .38, 1.75), reach);
 }
 `;
 
+const LITE_RELIEF = '#define GROUND_RELIEF_LITE\n';
+/** Lite draws the rolls, hollows and larger stones only, close in: a phone
+ * has no pixels to spare for crumbs. Set before any material compiles. */
+export function installGroundRelief(chunks: Record<string, string>, lite: boolean): void {
+  const plain = chunks.common.replace(LITE_RELIEF, '');
+  chunks.common = lite ? LITE_RELIEF + plain : plain;
+}
+
 /** Applies the relief with the scene's sun (three lists the shadow caster
- * first). Needs `detailP`; pass the distance and the grain strength. */
-export const groundReliefFragment = (distance: string, grain: string): string => /* glsl */ `
+ * first). Needs `detailP`; pass the distance and the grain and stone strengths. */
+export const groundReliefFragment = (distance: string, grain: string, stones = '.6'): string => /* glsl */ `
 #if NUM_DIR_LIGHTS > 0
-diffuseColor.rgb *= groundRelief(detailP, ${distance}, fwidth(detailP), ${grain}, inverseTransformDirection(directionalLights[0].direction, viewMatrix));
+diffuseColor.rgb *= groundRelief(detailP, ${distance}, fwidth(detailP), ${grain}, ${stones}, inverseTransformDirection(directionalLights[0].direction, viewMatrix));
 #endif
 `;
+
+/** The same small shape on a trail's own ribbon, so worn earth is earth too,
+ * with its soft edge crumbled into the ground beside it. Call after the
+ * material's own replacements; `world` is its world xz varying. */
+export function addTrailRelief(shader: { fragmentShader: string }, world: string, grain: number, stones: number): void {
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <common>', `#include <common>\n${GROUND_DETAIL_GLSL}`)
+    .replace('#include <alphamap_fragment>', `{
+      vec2 detailP = ${world}; float trailDistance = length(${world} - cameraPosition.xz);
+      ${groundReliefFragment('trailDistance', grain.toFixed(2), stones.toFixed(2))}
+      float trailNear = 1.0 - smoothstep(14.0, 34.0, trailDistance);
+      float trailBreak = gdNoise(detailP * 8.0, 97.0) * .6 + gdNoise(detailP * 23.0, 101.0) * .4 - .5;
+      diffuseColor.a = clamp(diffuseColor.a + trailBreak * 3.2 * diffuseColor.a * (1.0 - diffuseColor.a) * trailNear, 0.0, 1.0);
+    }
+    #include <alphamap_fragment>`);
+}

@@ -1,4 +1,4 @@
-import { bareWood } from '../bareCrown';
+import { bareWood, CROWN_FACING_GLSL } from '../bareCrown';
 /**
  * Shared shader pieces for the ground kit's vegetation bands.
  *
@@ -36,7 +36,7 @@ float kitHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.545
 
 /** Discard a fading fragment on the dither pattern. */
 export const KIT_DITHER_DISCARD_GLSL = /* glsl */ `
-if (vKitFade < .999 && vKitFade <= kitBayer4(gl_FragCoord.xy) * .96 + .02) discard;
+if (vKitFade < .999 && vKitFade <= uplandGrain(kitBayer4(gl_FragCoord.xy) * .96 + .02)) discard;
 `;
 
 /** Travelling wind sheen: broad bands of laid-over grass catch the light as
@@ -109,6 +109,13 @@ if (vKitLeaf > .25 && kitLeafNear > 0.0) {
     if (vKitLeaf > .75 && kitTwig > kitWide) discard;
     diffuseColor.rgb *= mix(1.0, .42 + .68 * (1.0 - smoothstep(kitWide * .6, kitWide * 1.4, kitTwig)), kitLeafNear);
   }
+}
+// Past the reach of drawn leaves, a crown is boughs and tufts, not facets.
+if (vKitLeaf > .25 && kitLeafNear < 1.0) {
+  ${CROWN_FACING_GLSL}
+  vec2 kitLeafage = crownLeafage(vKitLeafAt, crownFacing, (1.0 - kitLeafNear) * (1.0 - kitBare) * mix(.6, 1.0, kitTree));
+  if (kitLeafage.y < 0.0) discard;
+  diffuseColor.rgb *= kitLeafage.x;
 }
 #ifdef UPLAND_FIELD_LIT
 diffuseColor.rgb = uplandCrown(diffuseColor.rgb, kitTurns, kitYear);

@@ -387,6 +387,8 @@ export class FalconrySystem implements Subsystem {
     }
     this.hawk.pose(this.time,flying||hawk.phase==='settling'&&!hawk.grounded,hawk.grounded,hawk.phase==='fist'?this.movement:0,dt,this.flightPose(fist));
     this.updateView(ctx,dt);
+    // A photograph is taken by someone else: no bodiless fist in the air.
+    this.glove.root.visible=!ctx.photo;this.hawk.root.visible=!(ctx.photo&&hawk.phase==='fist');
     // Out with the hawk, the empty glove drops from the hunter's view.
     if(this.detached&&hawk.phase!=='picking-up')this.glove.root.position.addScaledVector(this.forward.set(0,-1,0).applyQuaternion(ctx.camera.quaternion),this.viewBlend*2.2);
     // Only the held view model ignores nearby reeds. Pursuit, quarry and the

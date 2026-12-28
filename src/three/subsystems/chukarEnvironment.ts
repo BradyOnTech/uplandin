@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { addTrailRelief } from '../groundKit/groundDetail';
 import type { AreaConfig } from '../../game/areas';
 import { chukarRimBlockers, chukarRimModules, type ChukarRimModule } from '../../game/chukarCanyon';
 import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
@@ -430,7 +431,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
     // Clip at tile seams and follow the rendered triangles in both terrain tiers.
     const geometry = groundQuailTrackGeometry(this.landscape, source, detail); source.dispose();
     const material = new THREE.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, side: THREE.DoubleSide });
-    material.customProgramCacheKey = () => 'chukar-footpath-worn-contour-v3';
+    material.customProgramCacheKey = () => 'chukar-footpath-worn-contour-v4';
     const origin = this.landscape.worldToProperty(0, 0, { x: 0, y: 0 });
     material.onBeforeCompile = shader => {
       shader.uniforms.uChukarPathOrigin = { value: new THREE.Vector2(origin.x * PROPERTY_PX_TO_M, origin.y * PROPERTY_PX_TO_M) };
@@ -443,6 +444,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
           float detail=1.-smoothstep(.25,.75,max(fwidth(vPathGround.x),fwidth(vPathGround.y)));
           diffuseColor.a *= mix(.73,.46+wear*.42+worn*.22,detail);
           diffuseColor.rgb *= .90+worn*.14;`);
+      addTrailRelief(shader, 'vPathGround', .8, .9);
     };
     applyQuailTrackGroundLod(material, ctx.quality, detail.range);
     const mesh = new THREE.Mesh(geometry, material); mesh.name = 'Chukar dusty contour access tracks'; mesh.receiveShadow = true;

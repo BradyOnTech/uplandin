@@ -7,6 +7,7 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
+import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
 import { viewCamera } from './viewCamera';
@@ -18,6 +19,8 @@ export interface Ctx {
   camera: THREE.PerspectiveCamera;
   /** A detached view to draw the frame from (viewCamera.ts), or none. */
   view?: THREE.PerspectiveCamera | null;
+  /** Photo mode's camera, while the hunt stands still (photoMode.ts). */
+  photo?: THREE.PerspectiveCamera | null;
   renderer: THREE.WebGLRenderer;
   rng: () => number;
   events: EventTarget;
@@ -92,6 +95,7 @@ export class Engine {
     installGroundLight();
     installFoliageLight(THREE.ShaderChunk as unknown as Record<string, string>);
     installFieldConditions();
+    installGroundRelief(THREE.ShaderChunk as unknown as Record<string, string>, quality === 'lite');
     installDogShade();
     renderer.shadowMap.enabled = true;
     // Filter both tiers: an unfiltered 1024 map turns a close dog's shadow
@@ -208,10 +212,29 @@ export class Engine {
     this.frameTelemetry.breakContinuity();
     this.ctx.events.dispatchEvent(new CustomEvent('pause', { detail: paused }));
   }
-  renderOnce(): void {
+  /** Draw one still. With screen effects, `frames` averages that many
+   * (temporalResolve.ts) so a staged view is as clean as a played one. */
+  renderOnce(frames = 1): void {
     this.ctx.fixedAlpha = 1;
     for (const sys of this.systems) sys.update?.(this.ctx, 0);
-    this.renderFrame();
+    for (let i = this.pipeline ? Math.max(1, frames) : 1; i > 0; i--) this.renderFrame();
+  }
+  /** Take the view as a picture at least `width` pixels wide (0 keeps the
+   * window's size), then put the drawing buffer back. */
+  picture(width: number, frames: number): Promise<Blob | null> {
+    const { renderer } = this.ctx, ratio = renderer.getPixelRatio(), scale = Math.max(1, width / Math.max(1, this.drawingSize.x));
+    const limit = Math.min(renderer.capabilities.maxTextureSize, 8192) / Math.max(this.drawingSize.x, this.drawingSize.y);
+    const size = (at: number) => {
+      renderer.setPixelRatio(at);
+      renderer.getDrawingBufferSize(this.drawingSize);
+      setGradeViewport(this.drawingSize.x, this.drawingSize.y);
+      this.pipeline?.setSize(this.drawingSize.x, this.drawingSize.y);
+    };
+    if (scale > 1) size(ratio * Math.min(scale, limit));
+    this.renderOnce(frames);
+    // The browser copies the canvas when asked, before the next frame clears it.
+    const taken = new Promise<Blob | null>(done => renderer.domElement.toBlob(done, 'image/jpeg', .95));
+    return taken.finally(() => { if (scale > 1 && !this.disposed) { size(ratio); this.renderOnce(); } });
   }
   private renderFrame(): void {
     const { renderer, scene } = this.ctx, camera = viewCamera(this.ctx);

@@ -43,6 +43,9 @@ import { huntAssists, onHuntAssists } from './assistsRuntime';
 import { ASSIST_PRESETS, TRACKING_ASSISTS, effectiveGearTier, matchingPreset, type TrackingAssist } from '../game/huntAssists';
 import './fitPager.css';
 import { bindReducedMotionRoot } from './cameraComfort';
+import { bindPadMenus } from './padMenus';
+
+bindPadMenus();
 
 bindReducedMotionRoot();
 

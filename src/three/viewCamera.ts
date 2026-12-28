@@ -6,7 +6,8 @@ import type * as THREE from 'three';
  * detached view is up (the hawk's flight), `ctx.view` is that view, and
  * whatever is only there to be seen or heard follows it: the grass around the
  * eye, the sky, the shadows, detail by distance and the direction of a sound.
+ * `ctx.photo` is photo mode's camera, which outranks both while the hunt stands still.
  */
-export function viewCamera(ctx: { camera: THREE.PerspectiveCamera; view?: THREE.PerspectiveCamera | null }): THREE.PerspectiveCamera {
-  return ctx.view ?? ctx.camera;
+export function viewCamera(ctx: { camera: THREE.PerspectiveCamera; view?: THREE.PerspectiveCamera | null; photo?: THREE.PerspectiveCamera | null }): THREE.PerspectiveCamera {
+  return ctx.photo ?? ctx.view ?? ctx.camera;
 }

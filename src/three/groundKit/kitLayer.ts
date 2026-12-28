@@ -4,9 +4,10 @@ import type { Ctx } from '../engine';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
 import { lightThroughLeaves } from '../foliageLight';
 import { VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL, type VegetationWind } from '../subsystems/vegetationWind';
+import { GRAIN_GLSL, shareGrain } from '../temporalGrain';
 import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
 import { UPLAND_WOODY } from '../atmosphere';
-import { BARE_CROWN_GLSL } from '../bareCrown';
+import { BARE_CROWN_GLSL, CROWN_LEAFAGE_GLSL } from '../bareCrown';
 import { OWN_LEAF_YEAR } from '../fieldConditions';
 import { viewCamera } from '../viewCamera';
 
@@ -127,7 +128,7 @@ export function kitVegetationMaterial(options: KitMaterialOptions): THREE.MeshLa
   const handover = !!(options.nearDither || options.handoverOut);
   let discardGlsl = KIT_DITHER_DISCARD_GLSL;
   if (handover) {
-    const lines = ['float kitDitherT = kitPixelThreshold(gl_FragCoord.xy);'];
+    const lines = ['float kitDitherT = kitPixelThreshold(gl_FragCoord.xy);', 'kitDitherT = uplandGrain(kitDitherT);'];
     if (options.nearDither) lines.push('if (vKitNear < .999 && kitDitherT >= vKitNear) discard;');
     lines.push(options.handoverOut
       ? 'if (vKitFar < .999 && kitDitherT < 1.0 - vKitFar) discard;'
@@ -135,6 +136,7 @@ export function kitVegetationMaterial(options: KitMaterialOptions): THREE.MeshLa
     discardGlsl = lines.join('\n');
   }
   material.onBeforeCompile = shader => {
+    shareGrain(shader);
     shader.uniforms.uKitBand = { value: band };
     shader.uniforms.uKitTime = options.clock;
     shader.uniforms.uKitWind = options.wind.direction;
@@ -199,8 +201,8 @@ vKitSheen = kitSheen(kitRootWorld.xz, uKitWind, uKitWindStrength, uKitTime) * ki
 uniform float uKitSheen;
 varying float vKitFade;
 ${handover ? 'varying float vKitNear;\nvarying float vKitFar;\n' : ''}varying float vKitSheen;
-${handover ? KIT_PIXEL_THRESHOLD_GLSL : KIT_BAYER_GLSL}
-${options.woody ? KIT_LEAF_GLSL + BARE_CROWN_GLSL : ''}`)
+${GRAIN_GLSL}${handover ? KIT_PIXEL_THRESHOLD_GLSL : KIT_BAYER_GLSL}
+${options.woody ? KIT_LEAF_GLSL + BARE_CROWN_GLSL + CROWN_LEAFAGE_GLSL : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 ${discardGlsl}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -214,7 +216,7 @@ ${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
     lightThroughLeaves(shader);
   };
   if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
-  material.customProgramCacheKey = () => `ground-kit-vegetation-v5-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}`;
+  material.customProgramCacheKey = () => `ground-kit-vegetation-v7-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}`;
   return material;
 }
 

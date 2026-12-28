@@ -51,6 +51,10 @@ export interface LookSettings {
   ao: { radius: number; intensity: number; strength: number; maxDistance: number };
   /** Bloom on the HDR image: threshold is linear scene brightness. */
   bloom: { strength: number; radius: number; threshold: number };
+  /** Light shafts through cover toward a low sun (High), and how much edge
+   * the temporal resolve's softness is given back. */
+  shafts: number;
+  sharpen: number;
   grade: {
     /** White balance multipliers, applied before tone mapping. */
     whiteBalance: Rgb;
@@ -77,7 +81,7 @@ export const LOOKS: Record<LookId, LookSettings> = {
     label: 'Crisp autumn',
     detail: 'Clean air, deep contact shadows, saturated autumn colour and firm contrast.',
     ao: { radius: .9, intensity: 1.1, strength: .85, maxDistance: 140 },
-    bloom: { strength: .16, radius: .35, threshold: 1.6 },
+    bloom: { strength: .16, radius: .35, threshold: 1.6 }, shafts: .75, sharpen: .45,
     grade: {
       whiteBalance: [1.02, 1, .97], saturation: 1.16, contrast: 1.12,
       slope: [1.02, 1.01, 1], offset: [-.008, -.008, -.006], power: [1, 1, 1],
@@ -112,7 +116,7 @@ export const LOOKS: Record<LookId, LookSettings> = {
     label: 'Golden haze',
     detail: 'Warm, glowing morning air: soft blacks, distance melting into haze, a painterly feel.',
     ao: { radius: 1.1, intensity: .9, strength: .7, maxDistance: 160 },
-    bloom: { strength: .35, radius: .6, threshold: 1.3 },
+    bloom: { strength: .35, radius: .6, threshold: 1.3 }, shafts: .8, sharpen: .3,
     grade: {
       whiteBalance: [1.07, 1, .88], saturation: 1.04, contrast: .94,
       slope: [1.03, 1, .95], offset: [.008, .012, .016], power: [1, 1, 1.02],
@@ -123,7 +127,7 @@ export const LOOKS: Record<LookId, LookSettings> = {
     label: 'Natural',
     detail: 'True colour and gentle contrast: today’s world, grounded and with a little depth.',
     ao: { radius: .8, intensity: .95, strength: .6, maxDistance: 120 },
-    bloom: { strength: .25, radius: .5, threshold: 1.25 },
+    bloom: { strength: .25, radius: .5, threshold: 1.25 }, shafts: .4, sharpen: .4,
     grade: {
       whiteBalance: [1.01, 1, .985], saturation: 1.07, contrast: 1.04,
       slope: [1, 1, 1], offset: [0, 0, 0], power: [1, 1, 1],
