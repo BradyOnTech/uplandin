@@ -2,15 +2,19 @@
 .fit-off { display:none !important; }
 .fit-nav { display:flex; align-items:center; justify-content:space-between; gap:12px; }
 .fit-nav[hidden] { display:none !important; }
-.fit-nav-button { min-height:36px; padding:6px 16px; border-radius:99px; border:1px solid var(--fit-line,#ffffff2e); background:transparent;
+.fit-nav-button { flex:none; white-space:nowrap; min-height:36px; padding:6px 16px; border-radius:99px; border:1px solid var(--fit-line,#ffffff2e); background:transparent;
   color:var(--fit-ink,inherit); font:600 13px/1 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif; letter-spacing:0; cursor:pointer; }
 .fit-nav-button:hover:not(:disabled) { background:var(--fit-hover,#ffffff12); }
 .fit-nav-button:disabled { opacity:.32; cursor:default; }
 .fit-next:not(:disabled) { border-color:var(--fit-accent,#dfbf7e); color:var(--fit-accent-ink,var(--fit-accent,#dfbf7e)); }
-.fit-dots { display:flex; align-items:center; gap:6px; }
+@media (pointer:coarse) { .fit-nav-button { min-height:44px; } }
+.fit-dots { min-width:0; display:flex; align-items:center; gap:6px; }
 .fit-dot { width:8px; height:8px; min-width:0; min-height:0; padding:0; border:0; border-radius:4px; background:var(--fit-dot,#ffffff33); cursor:pointer; transition:width .18s, background-color .18s; }
 .fit-dot[aria-selected=true] { width:22px; background:var(--fit-accent,#dfbf7e); }
 .fit-status { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* Too many pages for a row of dots: say which one instead. */
+.fit-many .fit-dots { display:none; }
+.fit-many .fit-status { position:static; width:auto; height:auto; overflow:visible; clip-path:none; font-size:13px; font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion:reduce) {
   :root:not([data-reduced-motion="full"]) .fit-dot { transition:none; }
 }

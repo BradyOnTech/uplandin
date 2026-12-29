@@ -7,7 +7,7 @@ import { dateLabel } from '../game/season';
 import { saveGameplayMode, type GameplayMode } from '../game/gameplayMode';
 import { openHuntJournal } from './huntJournalView';
 import { enableOfflineHunts, requestOfflineUpdate, type OfflineUpdateState } from './offline';
-import { mountWhatsNew } from './whatsNew';
+import { focusOpened, mountWhatsNew } from './whatsNew';
 import { homeInstallUpdateControl } from './homeInstall';
 import { propertyMenuArt, titleMenuArt } from './menuArt';
 import { AREAS } from '../game/areas';
@@ -181,15 +181,17 @@ const install = node('section', '', 'home-install'); install.append(node('h3', '
 const offline = node('p', '', 'home-offline-status'); offline.id = 'offline-status'; offline.setAttribute('role', 'status');
 const updateStatus = node('p', '', 'home-offline-status'); updateStatus.setAttribute('role', 'status');
 const update = button('Update game', requestOfflineUpdate, 'home-update'); update.hidden = true;
-install.append(offline, updateStatus, update); dialogContent.append(install);
+// A waiting update is the first thing in the popup, not the last.
+const updateSection = node('section', '', 'home-dialog-update'); updateSection.hidden = true; updateSection.append(updateStatus, update);
+install.append(offline); dialogContent.append(updateSection, install);
 const dialogPager = node('div', '', 'home-dialog-pager');
 dialog.append(dialogHeader, dialogContent, dialogPager); document.body.append(dialog);
 let opener: HTMLElement | undefined;
 let settingsFit: FitPager | null = null;
 function showSettings(from: HTMLElement): void {
-  opener = from; dialog.showModal(); close.focus({ preventScroll: true });
+  opener = from; dialog.showModal(); focusOpened(title, close);
   settingsFit ??= fitPages(dialogContent, { nav: dialogPager, key: 'home-settings' });
-  settingsFit.refresh();
+  settingsFit.reveal(updateSection.hidden ? install : updateSection); settingsFit.refresh();
 }
 dialog.addEventListener('close', () => opener?.focus({ preventScroll: true }));
 let updateState: OfflineUpdateState = 'none';
@@ -201,6 +203,7 @@ function syncInstallUpdate(): void {
   // A waiting ready update names its build once the server has said which it is;
   // failed or unsafe states keep the live message but never a dead update action.
   updateStatus.textContent = control.status;
+  updateSection.hidden = !control.status && !control.showAction;
 }
 enableOfflineHunts({ canReload: () => true, onUpdateState: state => {
   updateState = state; syncInstallUpdate(); whatsNew.updateState(state);

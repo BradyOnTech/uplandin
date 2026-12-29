@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const ACTIVE_BUILD = '0123456789abcdef';
@@ -388,5 +389,25 @@ describe('What’s new build status', () => {
     await flush();
     expect(row(reloaded.document.body, 'Installed build')).toBe(ACTIVE_BUILD);
     expect(row(reloaded.document.body, 'Server build')).toBe(SERVER_BUILD);
+  });
+});
+
+describe('What’s new on a phone', () => {
+  it('puts a waiting update before everything else in the popup', async () => {
+    const f = await mountFixture({ initialWaiting: true });
+    f.open();
+    await flush();
+    const content = byClass(f.document.body, 'home-news-content')[0];
+    expect(content.children[0].classList.contains('home-news-status')).toBe(true);
+    expect(content.children[0].hidden).toBe(false);
+    expect(content.children[0].children.some(node => node.classList.contains('home-update'))).toBe(true);
+  });
+
+  it('never gives a shrink-to-fit popup a zero-height body, which iOS Safari folds away', () => {
+    for (const [file, rule] of [['home', '.home-dialog-content'], ['preparation', '.prep-dialog-body'], ['preparation', '.more-ground-dialog .ground-list']]) {
+      const css = readFileSync(new URL(`../src/three/${file}.css`, import.meta.url), 'utf8');
+      const body = css.slice(css.indexOf(`\n${rule} {`)).split('}')[0];
+      expect(body, rule).toContain('flex:1 1 auto;');
+    }
   });
 });

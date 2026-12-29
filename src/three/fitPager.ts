@@ -70,6 +70,7 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     const many = pages.length > 1;
     nav.hidden = !many;
     container.classList.toggle('fit-paged', many);
+    nav.classList.toggle('fit-many', pages.length > 10);
     if (!many) return;
     back.disabled = current === 0;
     next.disabled = current === pages.length - 1;

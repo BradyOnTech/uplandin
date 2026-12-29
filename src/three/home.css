@@ -110,14 +110,15 @@ html,body { overflow:hidden; }
 .home-footer button:hover,.home-footer a:hover { color:#f3d8a1; }
 .home-footer .home-renderer-note { color:#c9c7b5; font-size:13px; letter-spacing:.03em; }
 .home-renderer-note::before { content:''; width:5px; height:5px; border-radius:50%; background:#d4ba84; margin-right:10px; }
-.home-dialog { border:1px solid #fff3; padding:0; margin:auto; width:min(580px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); color:#29372b; background:#f0ecdf; border-radius:12px; box-shadow:0 24px 80px #0005; }
+.home-dialog { border:1px solid #fff3; padding:0; margin:auto; width:min(580px,calc(100vw - 32px)); max-height:calc(100dvh - 2*max(16px,env(safe-area-inset-bottom,0px))); color:#29372b; background:#f0ecdf; border-radius:12px; box-shadow:0 24px 80px #0005; }
 .home-dialog::backdrop { background:#0b1c18bb; backdrop-filter:blur(5px); }
 .home-dialog[open] { display:flex; flex-direction:column; }
 .home-dialog>header { display:flex; justify-content:space-between; align-items:center; flex-shrink:0; padding:24px 28px; border-bottom:1px solid #344b3420; gap:12px; }
 .home-dialog .home-eyebrow { font-size:11px; color:#7a673f; margin:0 0 10px; }
-.home-dialog h2 { font:400 34px/1.1 Georgia,serif; letter-spacing:-.03em; margin:0; }
+.home-dialog h2 { font:400 34px/1.1 Georgia,serif; letter-spacing:-.03em; margin:0; outline:none; }
 .home-dialog-close { border:1px solid #29372b25; background:transparent; padding:10px 16px; min-height:44px; border-radius:5px; font-size:12px; }
-.home-dialog-content { flex:1; padding:24px 28px; overflow:hidden; min-height:0; }
+/* The basis is `auto`, never 0: iOS Safari sizes a shrink-to-fit dialog from it, and a zero basis folds the whole popup away. */
+.home-dialog-content { flex:1 1 auto; padding:24px 28px; overflow:hidden; min-height:0; }
 .home-dialog-pager { flex:none; padding:0 28px 16px; --fit-line:#29372b33; --fit-ink:#29372b; --fit-hover:#29372b10; --fit-accent:#7a673f; --fit-dot:#29372b30; }
 .home-dialog fieldset { border:0; padding:0; margin:0; min-width:0; }
 .home-dialog legend { font-size:14px; font-weight:600; margin-bottom:12px; }
@@ -131,6 +132,10 @@ html,body { overflow:hidden; }
 .home-install:first-child { margin-top:0; padding-top:0; border-top:0; }
 .home-install h3 { font:400 24px/1.2 Georgia,serif; margin:0; }
 .home-offline-status:empty { display:none; }
+.home-dialog-update { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px 18px; }
+.home-dialog-update[hidden] { display:none; }
+.home-dialog-update p { margin:0; color:#29372b; font-size:15px; line-height:1.45; }
+.home-dialog-update[hidden]+.home-install,.home-dialog-update.fit-off+.home-install { margin-top:0; padding-top:0; border-top:0; }
 .home-update { border:0; border-radius:5px; min-height:44px; padding:12px 18px; background:#2b4133; color:#f1ecde; }
 /* The version this copy is, and What's new. */
 .home-footer .home-version { gap:8px; min-height:36px; font-size:12px; letter-spacing:.03em; color:#d5d0bf; font-variant-numeric:tabular-nums; white-space:nowrap; }
@@ -140,8 +145,10 @@ html,body { overflow:hidden; }
 .home-news-versions dd { margin:0; font-variant-numeric:tabular-nums; }
 .home-news-same { display:block; color:#56624f; }
 .home-news-lead { color:#56624f; font-size:14px; line-height:1.6; margin:14px 0 6px; }
-.home-news-status { padding-bottom:20px; border-bottom:1px solid #29372b20; }
-.home-news-status .home-update { margin-top:6px; }
+.home-news-status .home-news-lead:first-child,.home-news-fresh .home-news-lead:first-child { margin-top:0; }
+.home-news-status .home-update { margin:4px 0 6px; }
+.home-news-fresh { padding-top:10px; }
+.home-news-builds { padding:12px 0 20px; border-bottom:1px solid #29372b20; }
 .home-news-day { margin-top:22px; }
 .home-news-day h3 { font:400 21px/1.2 Georgia,serif; margin:0 0 8px; }
 .home-news-more { margin-top:4px; }
@@ -333,7 +340,9 @@ html,body { overflow:hidden; }
   .home-footer nav { gap:20px; }
   .home-footer button,.home-footer a { min-height:30px; font-size:12px; padding:4px 2px; }
   .home-footer .home-version { min-height:30px; font-size:11px; }
-  .home-dialog>header { padding:14px 22px; }
+  .home-dialog>header { padding:12px 22px; }
+  .home-dialog-content { padding:16px 22px; }
+  .home-dialog-pager { padding:0 22px 12px; }
   .home-dialog h2 { font-size:27px; }
   .home-dialog .home-eyebrow { margin-bottom:6px; }
 }

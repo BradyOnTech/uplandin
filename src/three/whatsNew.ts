@@ -22,6 +22,11 @@ function notesList(notes: readonly string[]): HTMLUListElement {
   for (const note of notes) list.append(node('li', note));
   return list;
 }
+/** Focus for a popup just opened: Close for a keyboard, the heading for a finger, which needs no ring round a button. */
+export function focusOpened(heading: HTMLElement, close: HTMLElement): void {
+  heading.tabIndex = -1;
+  (globalThis.matchMedia?.('(pointer: coarse)').matches ? heading : close).focus({ preventScroll: true });
+}
 function savedStorage(): Storage | undefined {
   try { return globalThis.localStorage; } catch { return undefined; }
 }
@@ -77,7 +82,8 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
   const content = node('div', '', 'home-dialog-content home-news-content');
   const pager = node('div', '', 'home-dialog-pager');
   dialog.append(header, content, pager); document.body.append(dialog);
-  const status = node('section', '', 'home-news-status');
+  // An update to take comes first, on the page the popup opens at; then what it brings, then the build details.
+  const status = node('section', '', 'home-news-status'), fresh = node('section', '', 'home-news-fresh'), builds = node('section', '', 'home-news-builds');
   const update = button('Update game', requestOfflineUpdate, 'home-update');
   let fit: FitPager | null = null;
   let opener: HTMLElement | undefined;
@@ -122,7 +128,7 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
       const value = buildStatus.waitingBuild ?? (buildStatus.waitingChecked ? 'Unknown' : 'Checking…');
       versions.append(node('dt', 'Waiting build'), node('dd', value));
     }
-    status.replaceChildren(versions);
+    builds.replaceChildren(versions); status.replaceChildren(); fresh.replaceChildren();
     if (mode === 'updated') status.append(node('p', 'Here’s what changed since you last played.', 'home-news-lead'));
     const release = newerRelease();
     if (release) {
@@ -131,7 +137,7 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
       if (notes.length) {
         const shown = notes.slice(0, NEW_NOTES_SHOWN);
         if (notes.length > shown.length) shown.push(`And ${notes.length - shown.length} more`);
-        status.append(node('p', 'New in the update:', 'home-news-lead'), notesList(shown));
+        fresh.append(node('p', 'New in the update:', 'home-news-lead'), notesList(shown));
       }
     }
     if (state !== 'none') {
@@ -151,6 +157,7 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
     } else if (!workerUpdates()) {
       status.append(node('p', 'Offline updates aren’t available in this browser.', 'home-news-lead'));
     }
+    status.hidden = !status.children.length; fresh.hidden = !fresh.children.length;
   }
 
   function check(): void {
@@ -188,13 +195,14 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
       return section;
     });
     if (!runs.length) runs.push(node('p', 'This copy has no release notes.', 'home-news-lead'));
-    content.replaceChildren(status, ...runs);
+    content.replaceChildren(status, fresh, builds, ...runs);
     if (mode === 'browse') check();
     renderStatus();
     if (!dialog.open) dialog.showModal();
-    close.focus({ preventScroll: true });
+    focusOpened(title, close);
     fit ??= fitPages(content, { nav: pager, key: 'home-news' });
-    fit.refresh();
+    // Always from the first page: that is where an update waits.
+    fit.reveal(status.hidden ? builds : status); fit.refresh();
   }
 
   function readyText(): string {
