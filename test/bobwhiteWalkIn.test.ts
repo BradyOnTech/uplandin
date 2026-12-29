@@ -123,7 +123,7 @@ it.each([
   // their legacy scene-cut pressure still follows this original contract.
   ['chukar', false, 40],
   ['sharptail', false, 40],
-  ['hun', true, 40],
+  ['hun', false, 40],
   ['ringneck', true, 40],
   ['bobwhite', true, 15],
 ] as const)('preserves existing nerve pressure for %s, continuous=%s, distance=%im', (speciesId, continuous, distanceM) => {

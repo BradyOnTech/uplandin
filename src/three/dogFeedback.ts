@@ -52,13 +52,15 @@ function answer(kind: HandlerCommandKind, response: CommandResponse, name: strin
 }
 
 /** One line for a command given to one dog or a brace. */
-export function dogCommandFeedback(kind: HandlerCommandKind, responses: readonly CommandResponse[], states: readonly DogState[], names: readonly string[]): string {
+export function dogCommandFeedback(kind: HandlerCommandKind, responses: readonly CommandResponse[], states: readonly DogState[], names: readonly string[], addressed?: string): string {
   const parts = responses.map((response, i) => answer(kind, response, names[i] ?? 'Dog', states[i] ?? 'quartering'));
   // A brace answering alike reads as one sentence.
   const same = responses.every(response => response === responses[0]) && responses.length > 1 && responses[0] !== 'busy';
   const body = same ? answer(kind, responses[0], names.join(' and '), states[0] ?? 'quartering').replace(/ stops$/, ' stop')
     .replace(/ casts out$/, ' cast out').replace(/ moves in/, ' move in') : parts.join(' · ');
-  return `${COMMAND_WORD[kind]} · ${body}`;
+  if (!addressed) return `${COMMAND_WORD[kind]} · ${body}`;
+  // The one dog is named in the command, so its answer need not say it again.
+  return `${COMMAND_WORD[kind]}, ${addressed} · ${body.startsWith(`${addressed} `) ? body.slice(addressed.length + 1) : body}`;
 }
 
 /** The dog-work moments worth telling the handler about, or null. */
@@ -81,7 +83,8 @@ export function dogNoteFeedback(kind: DogLogKind, name: string): string | null {
  * warnings, the last-season send-off) and stay visible for every kit.
  */
 export type DogFeedbackMeta =
-  | { kind: 'command'; command: HandlerCommandKind; responses: readonly CommandResponse[]; states: readonly DogState[] }
+  /** `to` names the one dog of a brace it was given to: the handler's own words, so every kit shows it. */
+  | { kind: 'command'; command: HandlerCommandKind; responses: readonly CommandResponse[]; states: readonly DogState[]; to?: string }
   | { kind: 'note'; note: DogLogKind }
   | { kind: 'milestone'; milestone: 'first-point' }
   | { kind: 'unmarked-fall'; stage: 'notice' | 'ready' };
@@ -123,7 +126,7 @@ export function dogLiveCallout(meta: DogFeedbackMeta | undefined, detail: string
   if (tier === 1 && pointOnlyCommand(meta)) return detail;
   if (meta.kind === 'command' && meta.command === 'dead'
     && !meta.responses.some(response => response === 'hunting-dead')) {
-    return `${COMMAND_WORD.dead} · not sent`;
+    return `${COMMAND_WORD.dead}${meta.to ? `, ${meta.to}` : ''} · not sent`;
   }
-  return COMMAND_WORD[meta.command];
+  return `${COMMAND_WORD[meta.command]}${meta.to ? `, ${meta.to}` : ''}`;
 }

@@ -54,14 +54,14 @@ describe('live dog feedback flow follows the tracking kit', () => {
     expect(bell.callout.textContent).toBe('');
     // Real busy command while pointing: Bell gets only a neutral acknowledgement.
     bell.hunt.dog(0).state = 'pointing';
-    bell.record.recordEvents([{ type: 'command', kind: 'release', responses: ['busy'] }]);
+    bell.record.recordEvents([{ type: 'command', kind: 'release', responses: ['busy'], dogs: [0] }]);
     expect(bell.callout.hidden).toBe(false);
     expect(bell.callout.textContent).toBe('Hunt on');
     expect(bell.callout.textContent).not.toContain('point');
 
     // Switching to GPS lets the same real command flow through with full detail.
     (bell.hunt as unknown as { gearTier: number }).gearTier = 2;
-    bell.record.recordEvents([{ type: 'command', kind: 'release', responses: ['busy'] }]);
+    bell.record.recordEvents([{ type: 'command', kind: 'release', responses: ['busy'], dogs: [0] }]);
     expect(bell.callout.textContent).toBe('Hunt on · Millie is on point');
     // GPS sniffing work shows, then changing to Bell clears the stale callout.
     bell.record.recordEvents([{ type: 'dog-note', dogIndex: 0, kind: 'creep' }]);
@@ -79,11 +79,11 @@ describe('live dog feedback flow follows the tracking kit', () => {
     (beeper.hud as unknown as { fieldTime: number }).fieldTime = 10;
     beeper.callout.hidden = true;
     beeper.hunt.dog(0).state = 'pointing';
-    beeper.record.recordEvents([{ type: 'command', kind: 'whoa', responses: ['busy'] }]);
+    beeper.record.recordEvents([{ type: 'command', kind: 'whoa', responses: ['busy'], dogs: [0] }]);
     expect(beeper.callout.textContent).toBe('Whoa · Millie is on point');
     // Backing is not point presence: neutral acknowledgement, never the leak.
     beeper.hunt.dog(0).state = 'honoring';
-    beeper.record.recordEvents([{ type: 'command', kind: 'whoa', responses: ['busy'] }]);
+    beeper.record.recordEvents([{ type: 'command', kind: 'whoa', responses: ['busy'], dogs: [0] }]);
     expect(beeper.callout.textContent).toBe('Whoa');
     expect(beeper.callout.textContent).not.toContain('backing');
     // Spontaneous non-point work stays hidden for Beeper.

@@ -270,7 +270,7 @@ describe('first-hunt guide', () => {
       expect(guide.update(far, .2)).toContain('Hold Look to study Mabel');
       expect(guide.update({ ...far, looking: true }, .2)).toBe('Walk toward Mabel. Slow down and let Mabel hold the point.');
       // Sprinting closer is not a deliberate walk-in and does not teach it.
-      expect(guide.update({ ...far, looking: true, running: true, dog: dog({ state: 'pointing', rangeM: 15 }) }, .2)).toContain('Ease to a walk');
+      expect(guide.update({ ...far, looking: true, running: true, dog: dog({ state: 'pointing', rangeM: 15 }) }, .2)).toContain('be walking when you reach Mabel');
       expect(guide.snapshot().learned).not.toContain(`point/${areaId}`);
       expect(guide.update({ ...far, looking: true, dog: dog({ state: 'pointing', rangeM: 16 }) }, .2)).toContain('release to fire');
       expect(guide.snapshot().learned).toContain(`point/${areaId}`);
@@ -378,7 +378,7 @@ describe('first-hunt guide', () => {
     expect(opening).not.toContain('Whistle'); expect(opening).toContain('cast');
     guide.update(snapshot(), .1);
     expect(guide.update(snapshot({ dog: dog({ state: 'heel', allAtHeel: false }) }), .1) ?? '').not.toContain('Whistle');
-    expect(guide.update(snapshot({ dog: dog({ state: 'heel', allAtHeel: true }) }), .1)).toContain('Whistle again');
+    expect(guide.update(snapshot({ dog: dog({ state: 'heel', allAtHeel: true }) }), .1)).toContain('Hunt on');
     guide.update(snapshot(), .1); expect(guide.snapshot().learned).toContain('heel');
   });
 

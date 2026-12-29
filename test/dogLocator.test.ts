@@ -13,7 +13,9 @@ it('gives the actual continuous bearing relative to the hunter looking north or 
 it('guides the actual walk-in without promising a flush distance or exposing a concealed bird', () => {
   expect(pointApproachCue(45, false)).toBe('ON POINT · FOLLOW THE DOG');
   expect(pointApproachCue(18, false)).toBe('ON POINT · WALK IN QUIETLY');
-  expect(pointApproachCue(18, true)).toBe('ON POINT · SLOW YOUR APPROACH');
+  expect(pointApproachCue(18, true)).not.toContain('SLOW'); // hurrying over is fine
+  for (const area of ['quail-fields', 'pheasant-coverts', 'sharptail-prairie', 'chukar-ridge'])
+    expect(pointApproachCue(12, true, area)).toBe('ON POINT · SLOW YOUR APPROACH');
   expect(pointApproachCue(5, false)).toBe('ON POINT · WATCH THE COVER');
 });
 
@@ -33,7 +35,7 @@ it('distinguishes closing on Pheasant tracking from a quiet approach to a finish
   expect(trackingApproachCue(40, 'pheasant-coverts')).toBe('DOG TRACKING · CLOSE THE GAP');
   expect(trackingApproachCue(20, 'pheasant-coverts')).toBe('DOG TRACKING · WORK THE EDGE');
   expect(trackingApproachCue(40, 'quail-fields')).toBeNull();
-  expect(pointApproachCue(20, true, 'pheasant-coverts')).toBe('ON POINT · SLOW YOUR APPROACH');
+  expect(pointApproachCue(12, true, 'pheasant-coverts')).toBe('ON POINT · SLOW YOUR APPROACH');
   expect(pointApproachCue(40, false, 'pheasant-coverts')).toBe('ON POINT · WALK IN QUIETLY');
 });
 

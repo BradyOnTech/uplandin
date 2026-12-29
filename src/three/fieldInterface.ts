@@ -50,6 +50,7 @@ import { enhanceMenuSelects } from './menuSelect';
 export class FieldInterface {
   private abort = new AbortController();
   private entered = false;
+  private trayTimer: ReturnType<typeof setTimeout> | undefined;
   private arrival?: HuntArrivalController;
   private readyState = false;
   private complete = false;
@@ -501,9 +502,14 @@ export class FieldInterface {
           const open = tray?.hidden ?? false;
           if (tray) tray.hidden = !open;
           button.setAttribute('aria-expanded', String(open));
+          this.closeTrayLater(open ? tray : null, trayToggle);
           return;
         }
-        if (tray && button.closest('#dog-commands')) { tray.hidden = true; trayToggle?.setAttribute('aria-expanded', 'false'); }
+        // Choosing which dog leaves the tray open for the command itself.
+        if (tray && button.closest('#dog-commands')) {
+          if (action !== 'address') { tray.hidden = true; trayToggle?.setAttribute('aria-expanded', 'false'); }
+          this.closeTrayLater(action === 'address' ? tray : null, trayToggle);
+        }
         if (action === 'lower' || action === 'reload') this.engine.ctx.events.dispatchEvent(new Event('touch-shot-cancel'));
         if (action === 'aim') {
           const next = button.getAttribute('aria-pressed') !== 'true';
@@ -586,7 +592,7 @@ export class FieldInterface {
     if (this.guideElapsed < .15) return;
     const elapsed = this.guideElapsed; this.guideElapsed = 0;
     const dogs = Array.from({ length: hunt.dogCount() }, (_, i) => hunt.dog(i));
-    const dog = focusedFieldDog(dogs);
+    const dog = focusedFieldDog(dogs, hunt.addressedDog?.() ?? null);
     if (!dog) {
       line.hidden = true; line.textContent = ''; delete line.dataset.cue;
       if (captionLine) { captionLine.hidden = true; captionLine.textContent = ''; }
@@ -948,7 +954,13 @@ export class FieldInterface {
     // A controller needs no mouse, and the browser may refuse it one.
     if (!this.touch && !padInUse()) canvas.requestPointerLock()?.catch(() => undefined);
   }
-  dispose(): void { this.photo.leave(); this.arrival?.dispose(); this.menuSelects?.destroy(); this.abort.abort(); }
+  /** The dog's row of commands puts itself away if nothing is chosen. */
+  private closeTrayLater(tray: HTMLElement | null, toggle: HTMLElement | null): void {
+    clearTimeout(this.trayTimer);
+    if (tray) this.trayTimer = setTimeout(() => { tray.hidden = true; toggle?.setAttribute('aria-expanded', 'false'); }, 6000);
+  }
+
+  dispose(): void { clearTimeout(this.trayTimer); this.photo.leave(); this.arrival?.dispose(); this.menuSelects?.destroy(); this.abort.abort(); }
 }
 
 export function preferredQuality(params: URLSearchParams): Quality {

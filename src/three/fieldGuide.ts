@@ -1,6 +1,6 @@
 import type { DogGait, DogScentStage, DogState } from '../game/dog';
 import type { StorageLike } from '../game/career';
-import { fieldSearchGuidance, longCastPointGuidance, pheasantPointGuidance, postRiseSearchGuidance, trackingApproachGuidance } from './dogLocator';
+import { fieldSearchGuidance, longCastPointGuidance, pheasantPointGuidance, POINT_SLOW_M, postRiseSearchGuidance, trackingApproachGuidance } from './dogLocator';
 
 export const FIELD_GUIDE_KEY = 'uplandin.3d.field-guide.v1';
 /** Beyond this range (m) a pointing dog is small enough to be worth a closer look. */
@@ -294,7 +294,8 @@ export class FieldGuide {
         // The status strip already names the property approach; this line
         // teaches the deliberate pace and the dog's cue, never repeating it.
         let walk: string;
-        if (s.running) walk = `Ease to a walk. Let ${ref} hold the point.`;
+        if (s.running) walk = s.dog.rangeM < POINT_SLOW_M ? `Ease to a walk. Let ${ref} hold the point.`
+          : `Hurry over if you like, but be walking when you reach ${ref}.`;
         else if (s.areaId === 'pheasant-coverts') walk = pheasantPointGuidance(s.dog.rangeM, s.dog.heading);
         else {
           const farAdvice = longCastPointGuidance(s.dog.rangeM, s.areaId);
@@ -330,7 +331,7 @@ export class FieldGuide {
       add(freshCoverKey, `Nearby ground checked. Walk toward fresh cover with ${ref}.`);
     } else if (s.dog.allAtHeel && dogHadWorked) {
       addMark();
-      add('heel', touch ? `Whistle again to send ${ref} hunting.` : `Press Q again to send ${ref} hunting.`);
+      add('heel', touch ? `Tap Dog ▸ Hunt on to send ${ref} hunting.` : `Press Q again to send ${ref} hunting.`);
     } else if (!this.dogHasWorked && (s.dog.state === 'heel' || s.dog.state === 'recalled')) {
       // The opening cast: walking out releases the dog; Q sends an at-heel dog.
       add(castKey, touch ? `Drag left to walk on and cast ${ref}.` : `Walk on, or press Q, to cast ${ref}.`);

@@ -12,7 +12,7 @@ export interface DogMotionInput {
 export function dogTorsoHeading(dog: DogMotionInput, speed: number, travel: number, intent: number, previous: number, dt: number, immediate = false): number {
   const stationaryIntent = dog.state === 'pointing' || dog.state === 'honoring'
     || dog.state === 'tracking' || dog.state === 'retrieving';
-  const moving = dog.gait !== 'still' && speed > 0.06 && dog.state !== 'pointing' && dog.state !== 'honoring';
+  const moving = dog.gait !== 'still' && speed > 0.06 && dog.state !== 'pointing';
   const target = moving ? travel : stationaryIntent || immediate ? intent : previous;
   const delta = Math.atan2(Math.sin(target - previous), Math.cos(target - previous));
   // Travel already interpolates fixed snapshots. Stationary turns ease into
@@ -22,6 +22,8 @@ export function dogTorsoHeading(dog: DogMotionInput, speed: number, travel: numb
 
 /** Shared state chooses the performance; the animation never chooses a hunt outcome. */
 export function chooseDogClip(dog: DogMotionInput, speed: number, turnRate: number): string {
+  // A backing dog walks in behind the point before it stands.
+  if (dog.state === 'honoring' && dog.gait !== 'still' && speed > 0.06) return 'stalk';
   if (dog.state === 'pointing' || dog.state === 'honoring') return 'point';
   if (dog.state === 'tracking') {
     if (dog.scentStage === 'checking') return 'scent_check';

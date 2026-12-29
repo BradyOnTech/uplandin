@@ -41,7 +41,8 @@ export type DogState =
  * (where the hunter is facing or looking).
  */
 export type HandlerCommandKind = 'whoa' | 'release' | 'cast' | 'dead';
-export interface HandlerCommand { kind: HandlerCommandKind; target?: Vec2 }
+/** `to` is the one dog of a brace it is meant for; without it, every dog. */
+export interface HandlerCommand { kind: HandlerCommandKind; target?: Vec2; to?: number }
 /** The dog's answer, for handler feedback. */
 export type CommandResponse = 'stopped' | 'steadied' | 'released' | 'relocating' | 'cast' | 'hunting-dead' | 'busy' | 'out-of-earshot';
 
@@ -77,6 +78,20 @@ export const POINT_RANGE = 12; // freezes into a point this close
 export const QUARTER_RANGE = 130; // base hunter-anchored quartering radius, × Range multiplier
 export const WHISTLE_RANGE = 250; // the whistle only carries this far
 export const HONOR_SIGHT = 150; // a dog this close to a packmate's point sees it and should honor
+
+/** In the open field a dog must see the point to honor it: this far (yd),
+ * over the lie of the ground, and in front of it or close by. */
+export const FIELD_HONOR_SIGHT = 60;
+const HONOR_NOTICE_MS = 350;
+const HONOR_NOTICE_NEAR = 12;
+/** A backing dog eases in this near its packmate (yd) at a slow walk, for at
+ * most this long, and never nearer the birds than the pointing dog. */
+const BACK_NEAR = 11;
+const BACK_PACE = 1.15 / PROPERTY_PX_TO_M;
+const BACK_EASE_MS = 7000;
+const BACK_BIRD_MARGIN = 2;
+/** Two dogs hunting this close (yd) drift apart. */
+const PACKMATE_ROOM = 10;
 
 const WEAVE_AMPLITUDE = 0.7; // base radians of serpentine swing while quartering
 const WEAVE_RATE = 2.2; // how fast the weave swings
@@ -447,6 +462,13 @@ export interface DogEnv {
   whistleRange?: number;
   /** Where a packmate stands on point — a finished dog stops and backs. */
   honorPoint?: Vec2;
+  /** The bird that packmate is pointing. Given in the open field, where a dog
+   * backs only a point it can see, then eases in behind it. */
+  honorBird?: Vec2;
+  /** The pointing packmate is in plain sight over the ground between. */
+  honorInView?: boolean;
+  /** The other dog of a brace, so two dogs do not hunt the same ground. */
+  packmate?: DogPackmate;
   /** Conditions multiplier on stamina drain (hot dry days burn the dog). */
   drainMult?: number;
   /** Conditions multiplier on unmarked-fall search time (snow helps, rain hurts). */
@@ -463,6 +485,15 @@ export interface DogEnv {
   huntAreaId?: string;
   /** Uphill direction in screen/property coordinates for ridge work. */
   slopeAngle?: number;
+}
+
+/** What a dog can know of the dog it is hunting with. */
+export interface DogPackmate {
+  readonly pos: Vec2;
+  readonly state: DogState;
+  /** The piece of cover it is making for or working. */
+  readonly beat: { key: string; x: number; y: number } | null;
+  hasChecked(key: string): boolean;
 }
 
 export interface DogProfile {
@@ -549,6 +580,10 @@ export class Dog {
   /** One honor roll per packmate point: a soft pup may steal it instead. */
   private honorRolled = false;
   private willHonor = false;
+  private honorNoticeMs = 0;
+  /** Time left to ease in behind the point it is backing. */
+  private backInMsLeft = 0;
+  private packmate: DogPackmate | null = null;
   /** Current cover objective: index into env.patches, or null (open-ground sweep). */
   private coverIdx: number | null = null;
   private coverWorkMsLeft = 0;
@@ -575,6 +610,13 @@ export class Dog {
   get searchAreaChecked(): boolean { return this.checkedSearchPosition !== null; }
   /** Brief handler check-in during quiet field search; never a point cue. */
   get checkingIn(): boolean { return this.state === 'quartering' && this.checkInMsLeft > 0; }
+  /** The piece of cover this dog is making for or working. */
+  get beat(): { key: string; x: number; y: number } | null {
+    const beat = this.localCoverBeat;
+    return beat ? { key: beat.key, x: rectCx(beat.rect), y: rectCy(beat.rect) } : null;
+  }
+  /** This dog has worked, or passed over, that piece of cover. */
+  hasChecked(key: string): boolean { return this.checkedLocalBeats.has(key); }
   /** The hidden bird whose scent the dog is working, while it works it. */
   get workingBirdId(): number | null { return this.state === 'tracking' ? this.scentTargetId : null; }
   /** ms left of the first-scent freeze. */
@@ -821,6 +863,7 @@ export class Dog {
     }
     this.trackHandler(env.hunterPos);
     this.waitingForHandler = false;
+    this.packmate = env.packmate ?? null;
     this.obstacles = env.obstacles ?? [];
     const dt = dtMs / 1000;
     this.maxTravel = env.maxTravelSpeed === undefined ? Infinity : Math.max(0, env.maxTravelSpeed) * dt;
@@ -942,10 +985,12 @@ export class Dog {
         this.state = 'quartering'; // resume below (retrieve wins if a bird is down)
       } else {
         this.heading = Math.atan2(env.honorPoint.y - this.pos.y, env.honorPoint.x - this.pos.x);
+        this.easeIntoBack(dtMs, env.honorPoint, env.honorBird);
         return;
       }
     }
     if (!env.honorPoint) {
+      this.honorNoticeMs = 0;
       this.honorRolled = false;
       this.willHonor = false;
     }
@@ -1149,7 +1194,7 @@ export class Dog {
     // A packmate is on point within sight: a finished dog stops and backs.
     // Soft young dogs may fail the roll and keep hunting — stealing the
     // point, with all the bumping that invites.
-    if (env.honorPoint && dist(this.pos, env.honorPoint) <= HONOR_SIGHT) {
+    if (env.honorPoint && this.seesPoint(dtMs, env.honorPoint, env)) {
       if (!this.honorRolled) {
         this.honorRolled = true;
         this.willHonor = this.rng() >= breedBreakChance(this.profile.breed, this.skill('steadiness'));
@@ -1157,6 +1202,7 @@ export class Dog {
       if (this.willHonor) {
         this.log.push({ kind: 'back' });
         this.state = 'honoring';
+        this.backInMsLeft = env.honorBird ? BACK_EASE_MS : 0;
         this.resetScentApproach();
         this.pointedBirdId = null;
         this.heading = Math.atan2(env.honorPoint.y - this.pos.y, env.honorPoint.x - this.pos.x);
@@ -1599,6 +1645,7 @@ export class Dog {
         if (s === 'pointing' || s === 'honoring') {
           // Steady on point: no more creeping, and a better chance to stand the flush.
           this.steadied = true;
+          this.backInMsLeft = 0;
           this.creepPlanned = true; this.creepStepsLeft = 0;
           this.stopCreepStep();
           return 'steadied';
@@ -1697,6 +1744,7 @@ export class Dog {
     this.localSearchWeave = continuous
       ? turnToward(this.localSearchWeave, weave, COVER_TURN_RATE * dt)
       : weave;
+    this.steerFromPackmate(dt);
     const desired = this.heading + this.localSearchWeave;
     if (!continuous || dt <= 0) {
       this.travelDir = null;
@@ -1988,7 +2036,8 @@ export class Dog {
         : 0;
       const habitat = env.coverAffinity?.(c) ?? .5;
       const d = dist(this.pos, c) + routeDistance * routeWeight + (1 - habitat) * habitatWeight
-        + (anchor && env.rangeRadius !== undefined ? this.laneCost(c, anchor, Math.max(patches[i].w, patches[i].h, 12)) : 0);
+        + (anchor && env.rangeRadius !== undefined ? this.laneCost(c, anchor, Math.max(patches[i].w, patches[i].h, 12)) : 0)
+        + this.packmateCost(c, 12);
       if (d < bestDist) {
         best = i;
         bestDist = d;
@@ -2090,7 +2139,7 @@ export class Dog {
       for (let gx = Math.floor(left / beatWidth); gx <= Math.floor(right / beatWidth); gx++) {
         for (let gy = Math.floor(top / beatHeight); gy <= Math.floor(bottom / beatHeight); gy++) {
           const key = `${gx}:${gy}`;
-          if (this.checkedLocalBeats.has(key)) continue;
+          if (this.checkedLocalBeats.has(key) || this.packmate?.hasChecked(key) || this.packmate?.beat?.key === key) continue;
           const x = Math.max(patch.x, gx * beatWidth), y = Math.max(patch.y, gy * beatHeight);
           const w = Math.min(patch.x + patch.w, (gx + 1) * beatWidth) - x, h = Math.min(patch.y + patch.h, (gy + 1) * beatHeight) - y;
           if (w < 1 || h < 1) continue;
@@ -2164,7 +2213,7 @@ export class Dog {
       for (let gx = Math.floor(left / beatWidth); gx <= Math.floor(right / beatWidth); gx++) {
         for (let gy = Math.floor(top / beatHeight); gy <= Math.floor(bottom / beatHeight); gy++) {
           const key = `${gx}:${gy}`;
-          if (this.checkedLocalBeats.has(key)) continue;
+          if (this.checkedLocalBeats.has(key) || this.packmate?.hasChecked(key) || this.packmate?.beat?.key === key) continue;
           const x = Math.max(patch.x, gx * beatWidth), y = Math.max(patch.y, gy * beatHeight);
           const w = Math.min(patch.x + patch.w, (gx + 1) * beatWidth) - x;
           const h = Math.min(patch.y + patch.h, (gy + 1) * beatHeight) - y;
@@ -2178,7 +2227,8 @@ export class Dog {
               < -Math.max(beatWidth, beatHeight) * .25) continue;
           const score = dist(this.pos, center) + (env.trails?.length ? distanceToTrail(center, env.trails) * routeWeight : 0)
             + (1 - (env.coverAffinity?.(center) ?? .5)) * habitatWeight
-            + this.laneCost(center, anchor, Math.max(beatWidth, beatHeight), pheasant ? 3.2 : 1.1);
+            + this.laneCost(center, anchor, Math.max(beatWidth, beatHeight), pheasant ? 3.2 : 1.1)
+            + this.packmateCost(center, Math.max(beatWidth, beatHeight));
           if (score < bestScore) { bestScore = score; best = { key, rect: { x, y, w, h }, index }; }
         }
       }
@@ -2334,6 +2384,48 @@ export class Dog {
     this.checkInMsLeft = 0;
     this.quietSearchMs = 0;
     this.castSide = -this.castSide;
+  }
+
+  /** Whether the dog has caught sight of its packmate on point. The old 2D
+   * field has no lie of the land: there, near enough is seen. */
+  private seesPoint(dtMs: number, point: Vec2, env: DogEnv): boolean {
+    const d = dist(this.pos, point);
+    if (!env.honorBird) return d <= HONOR_SIGHT;
+    const off = Math.atan2(point.y - this.pos.y, point.x - this.pos.x) - this.heading;
+    const inView = env.honorInView !== false && d <= FIELD_HONOR_SIGHT
+      && (d <= HONOR_NOTICE_NEAR || Math.cos(off) > -.35);
+    this.honorNoticeMs = inView ? this.honorNoticeMs + dtMs : 0;
+    return this.honorNoticeMs >= HONOR_NOTICE_MS;
+  }
+
+  /** Having seen the point, the dog pulls up and walks in behind its packmate,
+   * then stands. It stops short rather than get nearer the birds than the dog
+   * that found them, and whoa stops it where it is. */
+  private easeIntoBack(dtMs: number, point: Vec2, bird: Vec2 | undefined): void {
+    if (!bird || !this.momentum || this.backInMsLeft <= 0) return;
+    this.backInMsLeft -= dtMs;
+    const step = BACK_PACE * dtMs / 1000;
+    const next = { x: this.pos.x + Math.cos(this.heading) * step, y: this.pos.y + Math.sin(this.heading) * step };
+    if (dist(next, point) < BACK_NEAR || dist(next, bird) < dist(point, bird) + BACK_BIRD_MARGIN) { this.backInMsLeft = 0; return; }
+    this.gait = 'track';
+    this.advance(this.heading, step);
+  }
+
+  /** Hunting shoulder to shoulder finds nothing twice: the two drift apart. */
+  private steerFromPackmate(dt: number): void {
+    const mate = this.packmate;
+    if (!mate || mate.state !== 'quartering' || this.state !== 'quartering') return;
+    const d = dist(this.pos, mate.pos);
+    if (d >= PACKMATE_ROOM || d < 1e-3) return;
+    this.heading = turnToward(this.heading, Math.atan2(this.pos.y - mate.pos.y, this.pos.x - mate.pos.x), 1.8 * (1 - d / PACKMATE_ROOM) * dt);
+  }
+
+  /** What a piece of cover costs for lying where the packmate is hunting. */
+  private packmateCost(center: Vec2, size: number): number {
+    const mate = this.packmate;
+    if (!mate) return 0;
+    const reach = size * 1.6;
+    return Math.max(0, reach - dist(center, mate.beat ?? mate.pos)) * 1.2;
   }
 
   /** A young dog on point may creep forward — and bump the bird. */

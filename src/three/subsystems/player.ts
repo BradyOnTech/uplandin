@@ -187,6 +187,7 @@ export class PlayerSystem implements Subsystem {
         if (event.code === 'KeyB' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) this.walkOn = !this.walkOn;
         else if (event.code === 'KeyW' || event.code === 'KeyS') this.walkOn = false;
         if (event.code === 'KeyQ' && !event.repeat) this.recallPending = true;
+        if (event.code === 'KeyT' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) ctx.events.dispatchEvent(new CustomEvent('hunt-action', { detail: 'address' }));
         const command = ({ KeyZ: 'whoa', KeyX: 'release', KeyC: 'cast', KeyV: 'dead' } as const)[event.code as 'KeyZ'];
         if (command && !event.repeat && !document.body?.classList.contains('falconry-hunt')) this.commandQueue.push(command);
         if (['KeyW','KeyA','KeyS','KeyD','Space'].includes(event.code)) event.preventDefault();

@@ -173,7 +173,7 @@ export class GeneratedDogSystem implements Subsystem {
     this.field.state=dog.state;this.field.scentStage=dog.scentStage;this.field.scentProgress=dog.scentProgress??0;
     this.field.waitingForHandler=dog.waitingForHandler??false;
     const creeping=dog.state==='pointing'&&(dog.creeping??false);
-    this.field.creeping=creeping;
+    this.field.creeping=creeping||(dog.state==='honoring'&&dog.gait!=='still'&&this.speed>.06);
     this.field.slam=slam;
     this.field.roading=dog.state==='tracking'&&dog.scentStage==='locating'&&this.speed<2.6;
     this.field.pointNear=this.nearness(dog);

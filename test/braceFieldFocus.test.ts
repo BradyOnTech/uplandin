@@ -31,7 +31,7 @@ function render(dogs: Dog[]) {
   const hunt = { dogCount: () => dogs.length, dog: (slot: number) => dogs[slot], huntState: () => state,
     simToWorld: (x: number, y: number, out: { x: number; z: number }) => Object.assign(out, { x, z: y }),
     truckWorld: (out: { x: number; z: number }) => Object.assign(out, { x: 0, z: 0 }),
-    trackingGearTier: () => 3,
+    trackingGearTier: () => 3, dogName: (slot: number) => ['Ada', 'Rex'][slot],
   };
   const gun = { shellsRemaining: () => 2, shellCapacity: () => 3, isReloading: () => false, mountProgress: () => 0 };
   const birds = { isRiseActive: () => false };
@@ -65,7 +65,7 @@ describe('brace field focus', () => {
   it('locates the secondary dog hunting a fall instead of the quartering primary', () => {
     const { nodes, line } = render([dog('quartering', -9), dog('retrieving', 18)]);
     expectSecondaryRecovery(nodes);
-    expect(nodes.dogStatus.textContent).toBe('DOG HUNTING DEAD');
+    expect(nodes.dogStatus.textContent).toBe('REX HUNTING DEAD');
     expect(nodes.phase.textContent).toBe('');
     expect(line.hidden).toBe(false);
     expect(line.textContent).toContain('hunting the fallen bird');
@@ -74,7 +74,7 @@ describe('brace field focus', () => {
   it('follows the carrier when both dogs are recovering birds', () => {
     const { nodes, line } = render([dog('retrieving', -9), dog('retrieving', 18, 3)]);
     expectSecondaryRecovery(nodes);
-    expect(nodes.dogStatus.textContent).toBe('DOG RETURNING');
+    expect(nodes.dogStatus.textContent).toBe('REX RETURNING');
     expect(nodes.phase.textContent).toBe('');
     expect(line.textContent).toContain('bring the bird to hand');
   });
@@ -85,7 +85,7 @@ describe('brace field focus', () => {
     expect(nodes.dogDistance.textContent).toBe('10 YD');
     expect(nodes.panel.dataset.encounter).toBe('point');
     expect(nodes.phase.textContent).toBe('Watch the cover');
-    expect(nodes.dogStatus.textContent).toBe('DOG ON POINT');
+    expect(nodes.dogStatus.textContent).toBe('ADA ON POINT');
     expect(line.textContent).toContain('Walk toward your dog');
     expect(nodes.tally.textContent).toContain('Down 2');
     expect(nodes.endButton.disabled).toBe(true);

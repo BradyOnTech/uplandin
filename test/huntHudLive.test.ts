@@ -74,7 +74,7 @@ describe('live field kit delivery and interrupt presentation', () => {
     expect(s.nodes.panel.dataset.handoff).toBe('false');
     expect(s.nodes.panel.dataset.delivered).toBe('true');
     expect(s.nodes.phase.textContent).toBe('Bird brought to hand');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Bag 1 · Shells 0/3');
 
     // Still the same single delivery moment through lift, admire and stow.
     s.hud.update(s.ctx, 1.35);
@@ -88,7 +88,7 @@ describe('live field kit delivery and interrupt presentation', () => {
     s.hud.update(s.ctx, .35);
     expect(s.nodes.panel.dataset.delivered).toBe('false');
     expect(s.nodes.phase.textContent).toBe('Shells 0/3 · R reload');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0');
+    expect(s.nodes.tally.textContent).toBe('Bag 1');
   });
 
   it('leaves one reload instruction and one shell count on desktop whether the guide or status owns it', () => {
@@ -105,21 +105,21 @@ describe('live field kit delivery and interrupt presentation', () => {
     s.nodes.guideLine.dataset.cue = 'reload';
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Bag 1 · Shells 0/3');
 
     // A hidden guide line hands the prompt back to status, and the tally
     // drops its duplicate shell count while keeping Bag and Down.
     s.nodes.guideLine.hidden = true;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('Shells 0/3 · R reload');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0');
+    expect(s.nodes.tally.textContent).toBe('Bag 1');
 
     // A visible guide showing some other lesson no longer owns the prompt.
     s.nodes.guideLine.hidden = false;
     delete s.nodes.guideLine.dataset.cue;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('Shells 0/3 · R reload');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0');
+    expect(s.nodes.tally.textContent).toBe('Bag 1');
   });
 
   it('keeps one reload instruction and one shell count on compact touch in both ownership states', () => {
@@ -135,7 +135,7 @@ describe('live field kit delivery and interrupt presentation', () => {
     s.nodes.guideLine.dataset.cue = 'reload';
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Bag 1 · Shells 0/3');
 
     // Guide off/hidden: the visible touch phase carries the status and shell
     // count, so the tally drops the duplicate count.
@@ -143,7 +143,7 @@ describe('live field kit delivery and interrupt presentation', () => {
     delete s.nodes.guideLine.dataset.cue;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('Shells 0/3 · reload');
-    expect(s.nodes.tally.textContent).toBe('Bag 1 · Down 0');
+    expect(s.nodes.tally.textContent).toBe('Bag 1');
   });
 
   it('keeps higher-priority messages and full aim, rise and reload shell counts', () => {
@@ -154,33 +154,33 @@ describe('live field kit delivery and interrupt presentation', () => {
     s.dog.state = 'pointing'; s.dog.pos.x = 8;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.phase.textContent).toBe('Watch the cover');
-    expect(s.nodes.tally.textContent).toBe('Bag 0 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Shells 0/3');
 
     // Aim hides phase and guide by CSS; the tally keeps the shell count even
     // if a stale guide marker is present.
     s.gun.mount = .2;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.panel.dataset.alert).toBe('aim');
-    expect(s.nodes.tally.textContent).toBe('Bag 0 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Shells 0/3');
 
     // Rise hides the tally and guide by CSS and keeps the phase line.
     s.gun.mount = 0; s.dog.state = 'quartering'; s.birds.riseActive = true;
     s.hud.update(s.ctx, .2);
     expect(s.nodes.panel.dataset.alert).toBe('rise');
     expect(s.nodes.phase.textContent).toBe('Northern bobwhite covey up · 0/3 · R reload');
-    expect(s.nodes.tally.textContent).toBe('Bag 0 · Down 0 · Shells 0/3');
+    expect(s.nodes.tally.textContent).toBe('Shells 0/3');
 
     const desktopReload = setup();
     desktopReload.gun.shells = 1; desktopReload.gun.reloading = true;
     desktopReload.hud.update(desktopReload.ctx, .2);
     expect(desktopReload.nodes.phase.textContent).toBe('Reloading · 1/3');
-    expect(desktopReload.nodes.tally.textContent).toBe('Bag 0 · Down 0');
+    expect(desktopReload.nodes.tally.textContent).toBe('');
 
     const touchReload = setup({ touch: true });
     touchReload.gun.shells = 1; touchReload.gun.reloading = true;
     touchReload.hud.update(touchReload.ctx, .2);
     expect(touchReload.nodes.phase.textContent).toBe('Reloading · 1/3');
-    expect(touchReload.nodes.tally.textContent).toBe('Bag 0 · Down 0');
+    expect(touchReload.nodes.tally.textContent).toBe('');
 
     // Mounted touch keeps the full tally because CSS hides the phase line.
     const touchMount = setup({ touch: true });
@@ -188,7 +188,7 @@ describe('live field kit delivery and interrupt presentation', () => {
     touchMount.hud.update(touchMount.ctx, .2);
     expect(touchMount.nodes.panel.dataset.alert).toBe('aim');
     expect(touchMount.nodes.phase.textContent).toBe('Shells 0/3 · reload');
-    expect(touchMount.nodes.tally.textContent).toBe('Bag 0 · Down 0 · Shells 0/3');
+    expect(touchMount.nodes.tally.textContent).toBe('Shells 0/3');
   });
 
   it('lets a new rise or raised gun permanently supersede delivery, even after dismissal inside the old window', () => {

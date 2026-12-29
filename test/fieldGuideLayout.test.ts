@@ -12,7 +12,7 @@ describe('field guide first-spread layout', () => {
     const line = html.match(/<p id="field-guide-baseline"[^>]*>([\s\S]*?)<\/p>/)?.[1] ?? '';
     expect(line).toContain('Pointing dog:');
     expect(line).toContain('still dog with a raised paw');
-    expect(line).toContain('Walk in slowly when the dog holds point');
+    expect(line).toContain('be walking by the time you reach the dog');
     expect(line).not.toMatch(/\b(bell|silence|silent|beeper|gps|range|distance|on point now|live)\b/i);
     expect(css).toContain('.field-guide-baseline {');
     expect(css).toContain('#field-guide-preferences { margin: 0; }');

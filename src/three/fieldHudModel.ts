@@ -110,13 +110,13 @@ export interface TallyInput {
 
 /** Exact tally copy shared by live field, tests and QA selectors. When the
  * status line already carries the shell count, pass showShells=false so the
- * HUD keeps one count without dropping Bag and Down. */
+ * HUD keeps one count. */
 export function hudTally(i: TallyInput, showShells = true): string {
   if (i.training) return `TRAINING · REP ${i.training.round}/${i.training.roundCount}`;
   if (i.falconry) return `Bag ${i.falconry.recovered} · Flights ${i.falconry.flights} · Catches ${i.falconry.catches}`;
-  return showShells
-    ? `Bag ${i.retrieved} · Down ${i.downOnGround} · Shells ${i.shells}/${i.capacity}`
-    : `Bag ${i.retrieved} · Down ${i.downOnGround}`;
+  // Only what there is to say: an empty bag and no birds down go without saying.
+  return [i.retrieved > 0 && `Bag ${i.retrieved}`, i.downOnGround > 0 && `Down ${i.downOnGround}`,
+    showShells && `Shells ${i.shells}/${i.capacity}`].filter(Boolean).join(' · ');
 }
 
 export interface PhaseInput {

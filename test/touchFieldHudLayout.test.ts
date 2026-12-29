@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '..');
-const css = readFileSync(resolve(root, 'src/three/field.css'), 'utf8');
+const css = readFileSync(resolve(root, 'src/three/field.css'), 'utf8').replace(/\r\n/g, '\n');
 const html = readFileSync(resolve(root, 'index3d.html'), 'utf8');
 
 function ruleBody(selector: string): string {
@@ -30,35 +30,36 @@ describe('touch field HUD and control layout', () => {
     expect(ruleBody('#hunt-hud {')).toContain('pointer-events: none;');
   });
 
-  it('lays all dog commands in one row above the controls at a usable target height', () => {
+  it('lays all dog commands in one row beside the controls at a usable target height', () => {
     const tray = ruleBody('body.touch-controls-active #touch-controls #dog-commands {');
-    expect(tray).toContain('left: 0;');
-    expect(tray).toContain('right: 0;');
-    expect(tray).toContain('width: auto;');
-    expect(tray).toContain('grid-template-columns: repeat(3, minmax(0, 1fr));');
-    expect(tray).toContain('gap: 6px;');
+    expect(tray).toContain('right: calc(100% + 8px);');
+    expect(tray).toContain('grid-auto-flow: column;');
+    expect(tray).toContain('grid-auto-columns: 58px;');
     const buttons = ruleBody('body.touch-controls-active #touch-controls #dog-commands button {');
-    expect(buttons).toContain('min-height: 48px;');
+    expect(buttons).toContain('min-height: 44px;');
     expect(buttons).toContain('width: 100%;');
     expect(buttons).toContain('white-space: normal;');
-    // Existing tray anchoring above the control cluster is retained.
-    expect(ruleBody('#dog-commands {').replace(/\s+/g, ' ')).toMatch(/bottom:\s*calc\(100% \+ 8px\);/);
+    // Upright, five commands still fit one row above the buttons.
+    expect(css).toContain('grid-auto-columns: min(64px, calc((100vw - 44px) / 5));');
+    // The whistle moved into the row; the hawk hunt keeps its own.
+    expect(html.match(/data-action="recall"/g)).toHaveLength(2);
+    expect(css).toContain('#touch-controls > .hawk-whistle { display: none; }');
   });
 
-  it('narrows the left HUD kit on compact landscape screens so it clears the centre and controls', () => {
-    expect(css).toContain('@media (orientation: landscape) and (max-width: 700px) and (max-height: 400px)');
-    expect(css).toContain('width: clamp(212px, calc(100vw - 300px), 288px);');
-    expect(css).toContain('@media (orientation: landscape) and (max-height: 340px)');
-    expect(css).toContain('width: clamp(206px, calc(100vw - 300px), 268px);');
-    // The 844x390 landscape frame stays on the established 300px kit width.
-    const compactOnly = css.slice(css.indexOf('/* Touch HUD/control usability pass'));
-    expect(compactOnly).not.toContain('max-width: 844px');
+  it('runs the field kit as one strip that stops short of Survey and Pause', () => {
+    const slim = css.slice(css.indexOf('/* The clear field:'));
+    expect(slim).toContain('flex-flow: row wrap;');
+    expect(slim).toContain('body.touch-controls-active .field-kit { width: calc(100vw - 184px);');
+    expect(slim).toContain('body.touch-controls-active .field-kit { width: calc(100vw - 104px); }');
   });
 
-  it('lets the wind instrument wrap an optional forecast token without changing its base hierarchy', () => {
-    const instrument = ruleBody('body.touch-controls-active .field-instrument {');
-    expect(instrument).toContain('flex-wrap: wrap;');
-    expect(instrument).toContain('row-gap: 4px;');
+  it('shows a tip until it is read, Reload only with a shell to load, and no arrow to a truck beside you', () => {
+    expect(css).toContain(':has(#field-guidance[data-resting="true"]) { display: none; }');
+    expect(css).toContain('body.touch-controls-active:has(#hunt-hud[data-loaded="true"]) #touch-controls > [data-action="reload"]');
+    expect(css).toContain('#hunt-hud[data-at-truck="true"] .field-truck { display: none; }');
+  });
+
+  it('keeps the wind instrument hierarchy', () => {
     expect(css).toContain('.field-instrument {\n  display: inline-flex;');
     expect(css).toContain('max-width: 100%;');
   });

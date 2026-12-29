@@ -16,7 +16,7 @@ import {
 import { dogScentRadius } from './breeds';
 import { conditionMults } from './conditions';
 import { timeNerveMult, type HuntTime } from './timeOfDay';
-import { Dog, WHISTLE_RANGE, type CommandResponse, type DogEnv, type DogLogEvent, type DogState, type HandlerCommand, type HandlerCommandKind } from './dog';
+import { Dog, FIELD_HONOR_SIGHT, WHISTLE_RANGE, type CommandResponse, type DogEnv, type DogLogEvent, type DogState, type HandlerCommand, type HandlerCommandKind } from './dog';
 import {
   FLANK_NERVE_MULT,
   isFlanking,
@@ -29,7 +29,7 @@ import type { HuntState } from './state';
 import type { RNG, Vec2 } from './types';
 import { windMults } from './wind';
 import { bobwhiteApproachNerveScale, quailPointApproach } from './quailApproach';
-import { coveyRoll, HELD_SINGLE_FLUSH_RADIUS, heldSingles, SECOND_BIRD, SINGLE_FLUSH_RADIUS_MULT, TIGHT_COVEY_NERVE_SCALE, tightCovey, tightCoveyRadius } from './closeFlush';
+import { coveyRoll, HELD_SINGLE_FLUSH_RADIUS, heldSingles, POINT_JOG_NERVE_MULT, POINT_RUN_YD, SECOND_BIRD, SINGLE_FLUSH_RADIUS_MULT, TIGHT_COVEY_NERVE_SCALE, tightCovey, tightCoveyRadius } from './closeFlush';
 import { pheasantApproach } from './pheasantApproach';
 import { openCountryPointRadius, pointWalkInAllowanceMs, usesOpenCountryWalkIn } from './openCountryApproach';
 import { HUNT_CHALLENGES, type HuntChallenge } from './huntChallenge';
@@ -66,7 +66,8 @@ const FALL_SIGHT_HEAVY_COVER = 22;
 
 export type HuntSimulationEvent =
   | { type: 'dog-pointed'; dogIndex: number; birdId: number }
-  | { type: 'command'; kind: HandlerCommandKind; responses: CommandResponse[] }
+  /** `responses` line up with `dogs`, the kennel slots it was given to. */
+  | { type: 'command'; kind: HandlerCommandKind; responses: CommandResponse[]; dogs: number[] }
   | { type: 'dog-note'; dogIndex: number; kind: DogLogEvent['kind']; birdId?: number }
   | { type: 'bird-retrieved'; dogIndex: number; count: number }
   | {
@@ -102,6 +103,8 @@ export interface HuntSimulationInput {
   deliveryPauseMs?: number;
   hunterRunning?: boolean;
   recall?: boolean;
+  /** The one dog of a brace the whistle is for; without it, every dog. */
+  recallTo?: number;
   whistleRange?: number;
   /** Hold the finished dog at heel while its hawk flies or holds quarry. */
   holdDogs?: boolean;
@@ -159,7 +162,8 @@ export class HuntSimulation {
   };
   private readonly escapeLandings = new Map<number, Vec2>();
   private readonly activeRises = new Map<number, Extract<HuntSimulationEvent, { type: 'covey-flushed' }>>();
-  /** Covey-owned and never replenished by a re-point or a second dog. */
+  /** Covey-owned and never replenished by a re-point or a second dog. A covey
+   * that has flown and settled again is a new find, with its own. */
   private readonly pointWalkIns = new Map<number, { remainingMs: number; revision: number; protectedMs: number }>();
   private pointWalkInRevision = 0;
   /** Simulation clock, ms. */
@@ -205,19 +209,23 @@ export class HuntSimulation {
     const doctrine = huntingDoctrine(this.area.id);
     const spatialEncounter = this.continuousEncounter && doctrine.spatialEncounter;
     const huntStyle = doctrine.style;
+    const whistled = this.dogs.filter((_, slot) => input.recallTo === undefined || slot === input.recallTo);
     // The 2D scene handles cast-off itself. Continuous play uses the same
     // whistle once the pack is at heel, without immediately recalling it.
-    const castOff = this.continuousEncounter && !input.holdDogs && !input.guardRaptor && input.recall && this.dogs.every(dog => dog.state === 'heel');
-    if (castOff) for (const dog of this.dogs) dog.castOff();
+    const castOff = this.continuousEncounter && !input.holdDogs && !input.guardRaptor && input.recall && whistled.every(dog => dog.state === 'heel');
+    if (castOff) for (const dog of whistled) dog.castOff();
     for (const command of input.commands ?? []) {
-      const responses = this.dogs.map(dog => dog.command(command, this.hunt.birds, input.hunterPos, input.whistleRange ?? WHISTLE_RANGE));
-      events.push({ type: 'command', kind: command.kind, responses });
+      const dogs = this.dogs.map((_, slot) => slot).filter(slot => command.to === undefined || slot === command.to);
+      const responses = dogs.map(slot => this.dogs[slot].command(command, this.hunt.birds, input.hunterPos, input.whistleRange ?? WHISTLE_RANGE));
+      events.push({ type: 'command', kind: command.kind, responses, dogs });
     }
     if (spatialEncounter) this.stepCripples(dtMs, input.hunterPos);
 
     const broke: number[] = [];
     updateBirds(dtMs, this.hunt.birds, leadDog.pos, {
       workedIds: leadDog.workingBirdId !== null ? [leadDog.workingBirdId] : [],
+      // In the open field birds feel every dog, not just the first.
+      packmates: spatialEncounter ? this.dogs.slice(1).map(dog => ({ pos: dog.pos, workedId: dog.workingBirdId })) : undefined,
       pointedIds: this.dogs.flatMap(dog => dog.state === 'pointing' && dog.pointedBirdId !== null ? [dog.pointedBirdId] : []),
       broke,
       worldScale: spatialEncounter,
@@ -245,6 +253,8 @@ export class HuntSimulation {
       const dog = this.dogs[i];
       if (!['heel', 'whoa', 'pointing', 'honoring', 'marking'].includes(dog.state)) this.hunt.dogWork[i].activeWorkMs = (this.hunt.dogWork[i].activeWorkMs ?? 0) + dtMs;
       const packmate = this.dogs.find((candidate, j) => j !== i && candidate.state === 'pointing');
+      const packmateBird = spatialEncounter && packmate
+        ? this.hunt.birds.find(bird => bird.id === packmate.pointedBirdId)?.pos ?? packmate.pos : undefined;
       const retrievedBefore = this.hunt.birds.filter((bird) => bird.state === 'retrieved').length;
       const motion = input.dogMotion?.[i];
       const env: DogEnv = {
@@ -271,9 +281,12 @@ export class HuntSimulation {
         guardRaptor: input.guardRaptor,
         windAngle: this.hunt.wind,
         scentMult: wind.scent * weather.scent,
-        recall: !castOff && (input.recall ?? false),
+        recall: !castOff && (input.recall ?? false) && whistled.includes(dog),
         whistleRange: input.whistleRange,
         honorPoint: packmate?.pos,
+        honorBird: packmateBird,
+        honorInView: packmateBird && packmate && dog.state !== 'honoring' ? this.openGround(dog.pos, packmate.pos) : undefined,
+        packmate: spatialEncounter && !input.practice ? this.dogs.find((_, j) => j !== i) : undefined,
         drainMult: weather.stamina * (motion?.effortScale ?? 1),
         searchMult: weather.search,
         patches: input.workPatches ?? this.area.patches,
@@ -390,11 +403,14 @@ export class HuntSimulation {
     }
 
     if (input.hunterRunning) {
+      // Birds a dog has pinned sit tighter than the rest of the field: he may
+      // hurry most of the way to a point before they go (POINT_RUN_YD).
       const spooked = birdsSpookedBy(
         this.hunt.birds,
         this.hunt.hunterPos,
         doctrine.hunterSpookRadius ?? HUNT_SPRINT_SPOOK_RADIUS,
-      );
+      ).filter(bird => !spatialEncounter || !this.pinned(bird)
+        || dist(bird.pos, this.hunt.hunterPos) <= this.pointRunRadius());
       if (spooked.length > 0) {
         const event = this.flushBird(spooked[0].id, 'spook', null);
         if (event) events.push(event);
@@ -405,25 +421,30 @@ export class HuntSimulation {
     for (let i = 0; i < this.dogs.length; i++) {
       const dog = this.dogs[i];
       if (dog.state !== 'pointing') continue;
-      let nerveMult = dog.pressure * (input.hunterRunning ? doctrine.sprintNerveMult ?? HUNT_SPRINT_NERVE_MULT : 1);
-      nerveMult *= doctrine.pointNerveMult;
       const pointed = this.hunt.birds.find((bird) => bird.id === dog.pointedBirdId);
+      // Two dogs pointing one covey from either side press it once, not twice.
+      if (spatialEncounter && pointed && this.dogs.slice(0, i).some(other => other.state === 'pointing'
+        && this.hunt.birds.find(bird => bird.id === other.pointedBirdId)?.coveyId === pointed.coveyId)) continue;
+      const rushed = this.rushes(pointed, input.hunterRunning, spatialEncounter);
+      let nerveMult = dog.pressure * (rushed ? doctrine.sprintNerveMult ?? HUNT_SPRINT_NERVE_MULT
+        : input.hunterRunning ? POINT_JOG_NERVE_MULT : 1);
+      nerveMult *= doctrine.pointNerveMult;
       if (pointed) {
         const species = getSpecies(pointed.speciesId);
         nerveMult *= species.pointNerveMult ?? 1;
         if (spatialEncounter && species.id === 'ringneck') {
-          nerveMult *= pheasantApproach(pointed.id, dist(this.hunt.hunterPos, pointed.pos), !!input.hunterRunning, pointed.approachRoll).nerveScale;
+          nerveMult *= pheasantApproach(pointed.id, dist(this.hunt.hunterPos, pointed.pos), rushed, pointed.approachRoll).nerveScale;
         }
         const coveyApproach = spatialEncounter && species.coveyApproach === true;
         // A tight covey lets the hunter walk right in.
-        if (spatialEncounter && !input.hunterRunning && tightCovey(species.id, coveyRoll(this.hunt.birds, pointed.coveyId))) nerveMult *= TIGHT_COVEY_NERVE_SCALE;
+        if (spatialEncounter && !rushed && tightCovey(species.id, coveyRoll(this.hunt.birds, pointed.coveyId))) nerveMult *= TIGHT_COVEY_NERVE_SCALE;
         if (coveyApproach) {
-          nerveMult *= quailPointApproach(pointed.coveyId, dog.pressure, !!input.hunterRunning, this.challenge).nerveScale;
+          nerveMult *= quailPointApproach(pointed.coveyId, dog.pressure, rushed, this.challenge).nerveScale;
           // Bobwhite's close covey walk-in must account for field-scale
           // travel. Other covey species keep their own warier approach.
           if (species.id === 'bobwhite') nerveMult *= bobwhiteApproachNerveScale(
             dist(this.hunt.hunterPos, pointed.pos) * PROPERTY_PX_TO_M,
-            !!input.hunterRunning,
+            rushed,
             this.challenge,
           );
         }
@@ -432,19 +453,19 @@ export class HuntSimulation {
         if (spatialEncounter && usesOpenCountryWalkIn(species.id)) {
           let walkIn = this.pointWalkIns.get(pointed.coveyId);
           if (!walkIn) {
-            const radius = openCountryPointRadius(species.id, doctrine.pointRadius * (species.pointRadiusMult ?? 1), this.challenge, false);
-            walkIn = { remainingMs: pointWalkInAllowanceMs(dist(this.hunt.hunterPos, pointed.pos) * PROPERTY_PX_TO_M, radius, this.challenge), revision: -1, protectedMs: 0 };
+            const radius = openCountryPointRadius(species.id, doctrine.pointRadius * (species.pointRadiusMult ?? 1), this.challenge, false, coveyRoll(this.hunt.birds, pointed.coveyId));
+            walkIn = { remainingMs: pointWalkInAllowanceMs(dist(this.hunt.hunterPos, pointed.pos) * PROPERTY_PX_TO_M, radius, this.challenge, species.id, coveyRoll(this.hunt.birds, pointed.coveyId)), revision: -1, protectedMs: 0 };
             this.pointWalkIns.set(pointed.coveyId, walkIn);
           }
           // A world-space cast may leave several walking seconds between
           // handler and point. Spend its allowance once per simulation tick,
-          // including while running; running still burns normal nerve.
+          // including while running; rushing them still burns normal nerve.
           if (walkIn.revision !== this.pointWalkInRevision) {
             walkIn.protectedMs = Math.min(walkIn.remainingMs, Math.max(0, dtMs));
             walkIn.remainingMs -= walkIn.protectedMs;
             walkIn.revision = this.pointWalkInRevision;
           }
-          if (!input.hunterRunning && dtMs > 0) nerveMult *= 1 - walkIn.protectedMs / dtMs;
+          if (!rushed && dtMs > 0) nerveMult *= 1 - walkIn.protectedMs / dtMs;
         }
       }
       const wild = updateBirdNerve(dtMs, this.hunt.birds, dog.pointedBirdId, nerveMult);
@@ -461,15 +482,16 @@ export class HuntSimulation {
       const bird = this.hunt.birds.find((candidate) => candidate.id === dog.pointedBirdId);
       const species = bird ? getSpecies(bird.speciesId) : undefined;
       const coveyApproach = spatialEncounter && species?.coveyApproach === true;
-      const tight = !!bird && !!species && spatialEncounter && species.flushAsCovey !== false && !input.hunterRunning && tightCovey(species.id, coveyRoll(this.hunt.birds, bird.coveyId));
+      const rushed = this.rushes(bird, input.hunterRunning, spatialEncounter);
+      const tight = !!bird && !!species && spatialEncounter && species.flushAsCovey !== false && !rushed && tightCovey(species.id, coveyRoll(this.hunt.birds, bird.coveyId));
       const radius = tight
         ? tightCoveyRadius(species!.id, coveyRoll(this.hunt.birds, bird!.coveyId)) * HUNT_CHALLENGES[this.challenge].approach
         : bird && coveyApproach
-        ? quailPointApproach(bird.coveyId, dog.pressure, !!input.hunterRunning).flushRadius * HUNT_CHALLENGES[this.challenge].approach * (species?.pointRadiusMult ?? 1)
+        ? quailPointApproach(bird.coveyId, dog.pressure, rushed).flushRadius * HUNT_CHALLENGES[this.challenge].approach * (species?.pointRadiusMult ?? 1)
         : bird && spatialEncounter && species?.id === 'ringneck'
-          ? pheasantApproach(bird.id, dist(this.hunt.hunterPos, bird.pos), !!input.hunterRunning, bird.approachRoll).flushRadius * HUNT_CHALLENGES[this.challenge].approach
+          ? pheasantApproach(bird.id, dist(this.hunt.hunterPos, bird.pos), rushed, bird.approachRoll).flushRadius * HUNT_CHALLENGES[this.challenge].approach
           : species && spatialEncounter && usesOpenCountryWalkIn(species.id)
-            ? openCountryPointRadius(species.id, doctrine.pointRadius * (species.pointRadiusMult ?? 1), this.challenge, !!input.hunterRunning)
+            ? openCountryPointRadius(species.id, doctrine.pointRadius * (species.pointRadiusMult ?? 1), this.challenge, rushed, coveyRoll(this.hunt.birds, bird!.coveyId))
             : doctrine.pointRadius * (species?.pointRadiusMult ?? 1);
       const trigger = bird && coveyApproach
         ? this.hunt.birds.filter(candidate => candidate.state === 'hidden' && candidate.coveyId === bird.coveyId)
@@ -485,6 +507,41 @@ export class HuntSimulation {
     }
 
     return events;
+  }
+
+  /** One standing dog can see another over the lie of the ground. */
+  private openGround(from: Vec2, to: Vec2): boolean {
+    const eye = .6, span = dist(from, to);
+    if (span > FIELD_HONOR_SIGHT) return false;
+    const steps = Math.ceil(span / 4);
+    const a = this.landscape.heightAtProperty(from.x, from.y) + eye, b = this.landscape.heightAtProperty(to.x, to.y) + eye;
+    for (let i = 1; i < steps; i++) {
+      const t = i / steps;
+      if (this.landscape.heightAtProperty(from.x + (to.x - from.x) * t, from.y + (to.y - from.y) * t) > a + (b - a) * t) return false;
+    }
+    return true;
+  }
+
+  /** How near the hunter may run to a pointed bird before it goes, yards. */
+  private pointRunRadius(): number {
+    return POINT_RUN_YD * HUNT_CHALLENGES[this.challenge].approach;
+  }
+
+  /** The hunter is running right in on this pointed bird, not just coming to
+   * the point. The old 2D field keeps its own rule: any running rushes it. */
+  private rushes(pointed: Bird | undefined, running: boolean | undefined, spatial: boolean): boolean {
+    return !!running && (!spatial || !pointed || dist(pointed.pos, this.hunt.hunterPos) <= this.pointRunRadius());
+  }
+
+  /** A dog on point holds this bird: its covey, or a pheasant's near neighbours. */
+  private pinned(bird: Bird): boolean {
+    return this.dogs.some(dog => {
+      if (dog.state !== 'pointing' || dog.pointedBirdId === null) return false;
+      const pointed = this.hunt.birds.find(candidate => candidate.id === dog.pointedBirdId);
+      if (!pointed || pointed.state !== 'hidden') return false;
+      return pointed.id === bird.id || (getSpecies(pointed.speciesId).flushAsCovey !== false && pointed.coveyId === bird.coveyId)
+        || (pointed.speciesId === 'ringneck' && bird.speciesId === 'ringneck' && dist(pointed.pos, bird.pos) <= SECOND_BIRD.reach);
+    });
   }
 
   private coverAffinity(point: Vec2): number {
@@ -550,6 +607,7 @@ export class HuntSimulation {
         this.startles.push({ birdId: neighbour.id, atMs: this.clockMs + SECOND_BIRD.minMs + roll / SECOND_BIRD.chance * (SECOND_BIRD.maxMs - SECOND_BIRD.minMs) });
       }
     }
+    this.pointWalkIns.delete(bird.coveyId);
     this.dogs.forEach((dog, index) => {
       dog.onFlush(this.rng, bird.pos, spatialEncounter ? flushed.map(b => b.id) : undefined);
       this.readDogLog(index);

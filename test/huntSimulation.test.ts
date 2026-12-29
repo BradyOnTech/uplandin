@@ -246,7 +246,8 @@ describe('HuntSimulation shared orchestration', () => {
   });
   it('keeps wary pheasants and sprinting approaches capable of a distant break', () => {
     for (const running of [false, true]) {
-      const f = pointedSimulation(20, true, 'pheasant-coverts', 'ringneck');
+      // He may hurry most of the way to a point (POINT_RUN_YD), not the last of it.
+      const f = pointedSimulation(running ? 14 : 20, true, 'pheasant-coverts', 'ringneck');
       const id = Array.from({length: 100}, (_, i) => i + 1).find(id => pheasantApproach(id, 20, false).flushRadius > 22)!;
       f.bird.id = id; f.dog.pointedBirdId = id;
       const events = f.simulation.update(16, {hunterPos:f.hunt.hunterPos, hunterRunning:running});
@@ -280,7 +281,7 @@ describe('HuntSimulation shared orchestration', () => {
     const fixture = (continuousEncounter: boolean, speciesId = 'chukar') => {
       const hunt = createHunt(area, mulberry32(11));
       const bird: Bird = { id: 9001, coveyId: 77, speciesId, pos: { ...birdPos },
-        state: 'hidden', runs: false, runEnergy: 2500, restingMs: 0, nerveMs: 10000 };
+        state: 'hidden', runs: false, runEnergy: 2500, restingMs: 0, nerveMs: 10000, approachRoll: .5 };
       hunt.birds = [bird]; hunt.hunterPos = { ...hunterPos };
       const dog = new Dog({ x: birdPos.x + 12, y: birdPos.y },
         { breed: getBreed('english-setter'), level: 8 }, mulberry32(12), area.world);
@@ -289,10 +290,11 @@ describe('HuntSimulation shared orchestration', () => {
       return { hunt, bird, simulation };
     };
     const spatial = fixture(true), legacy = fixture(false);
-    // Running bypasses the finite quiet walk-in allowance, so this compares
-    // the actual slope pressure immediately without waiting for its expiry.
-    spatial.simulation.update(16, { hunterPos, hunterRunning: true });
-    legacy.simulation.update(16, { hunterPos, hunterRunning: true });
+    // With the finite walk-in allowance already spent, this compares the
+    // actual slope pressure.
+    (spatial.simulation as unknown as { pointWalkIns: Map<number, object> }).pointWalkIns.set(77, { remainingMs: 0, revision: -1, protectedMs: 0 });
+    spatial.simulation.update(16, { hunterPos });
+    legacy.simulation.update(16, { hunterPos });
     expect(10000 - spatial.bird.nerveMs).toBeCloseTo((10000 - legacy.bird.nerveMs) * 1.4, 5);
     expect(spatial.simulation.flushBird(9001, 'nerve', 0)?.slopeApproach).toBe('below');
     expect(legacy.simulation.flushBird(9001, 'nerve', 0)?.slopeApproach).toBe('level');
@@ -384,9 +386,16 @@ describe('HuntSimulation shared orchestration', () => {
     expect(events).toContainEqual(expect.objectContaining({type:'covey-flushed',cause:'proximity',pointCredit:true}));
   });
   it('still flushes a close pointed covey wild when the hunter sprints in', () => {
-    const f = pointedSimulation(20, true);
+    const f = pointedSimulation(14, true);
     const events=f.simulation.update(16,{hunterPos:f.hunt.hunterPos,hunterRunning:true});
     expect(events).toContainEqual(expect.objectContaining({type:'covey-flushed',cause:'spook',pointCredit:false}));
+  });
+  it('holds a pointed covey while the hunter hurries over, but not birds no dog has found', () => {
+    const f = pointedSimulation(20, true);
+    expect(f.simulation.update(16,{hunterPos:f.hunt.hunterPos,hunterRunning:true}).some(e=>e.type==='covey-flushed')).toBe(false);
+    f.dog.state='quartering'; f.dog.pointedBirdId=null; f.dog.pos={x:600,y:600};
+    expect(f.simulation.update(16,{hunterPos:f.hunt.hunterPos,hunterRunning:true}))
+      .toContainEqual(expect.objectContaining({type:'covey-flushed',cause:'spook'}));
   });
   it('keeps nerve expiry as a risk during a quiet 3D approach', () => {
     // An ordinary covey (approach roll .5 is not one that sits tight).

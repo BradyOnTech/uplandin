@@ -69,12 +69,13 @@ describe('world-scale held-point walk-in', () => {
     expect(radii[2]).toBeGreaterThan(radii[1] * 1.35);
   });
 
-  it('still expires for a stationary handler, and running or Wild makes a far point less forgiving', () => {
+  it('still expires for a stationary handler, lets him hurry most of the way, and is less forgiving on Wild', () => {
     const quiet = fixture('sharptail', 60).untilRise();
     const running = fixture('sharptail', 60).untilRise(true, true);
     const wild = fixture('sharptail', 60, 'wild').untilRise();
-    expect(quiet.cause).toBe('nerve'); expect(quiet.ms).toBeGreaterThan(12000); expect(quiet.ms).toBeLessThan(23000);
-    expect(running.ms).toBeLessThan(3000); expect(running.rangeM).toBeGreaterThan(45);
+    expect(quiet.cause).toBe('nerve'); expect(quiet.ms).toBeGreaterThan(12000); expect(quiet.ms).toBeLessThan(33000);
+    // Running right in puts them up, at the one learnable distance.
+    expect(running.cause).toBe('spook'); expect(running.rangeM).toBeGreaterThan(12); expect(running.rangeM).toBeLessThan(14);
     expect(wild.ms).toBeLessThan(quiet.ms / 2);
   });
 
@@ -102,11 +103,11 @@ describe('world-scale held-point walk-in', () => {
     expect(brace.dogs.every(d => d.state === 'pointing')).toBe(true);
     expect(single.bird.nerveMs).toBe(2400);
     expect(brace.bird.nerveMs).toBe(2400);
-    // After that same allowance is spent, the two actual pointing dogs still
-    // exert the existing extra pressure; they do not earn another walk-in.
+    // After that same allowance is spent, two dogs on one covey press it as
+    // one does: the second used to double it, which made a brace a handicap.
     const singleRise = single.untilRise(), braceRise = brace.untilRise();
     expect(braceRise.ms).toBeGreaterThan(12000);
-    expect(braceRise.ms).toBeLessThan(singleRise.ms);
+    expect(braceRise.ms).toBe(singleRise.ms);
   });
 
   it('leaves legacy scene-cut nerve and non-target species unchanged', () => {
@@ -114,11 +115,27 @@ describe('world-scale held-point walk-in', () => {
       const f = fixture(species, 60, 'balanced', false);
       expect(f.untilRise().ms).toBeLessThan(4500);
     }
-    for (const species of ['bobwhite', 'ringneck', 'hun']) {
+    for (const species of ['bobwhite', 'ringneck']) {
       const f = fixture(species, 60);
       const before = f.bird.nerveMs; f.step();
       expect(f.bird.nerveMs).toBeLessThan(before);
     }
+  });
+
+  it.each(['hun', 'prairie-chicken'])('gives a %s covey time for a direct walk to the point, and little more', species => {
+    const direct = fixture(species, 40).untilRise(true), dawdled = fixture(species, 40).untilRise();
+    expect(direct.rangeM).toBeLessThan(12);
+    expect(dawdled.cause).toBe('nerve'); expect(dawdled.ms).toBeLessThan(26000);
+  });
+
+  it('treats a covey that has flown and settled as a new find', () => {
+    const f = fixture('sharptail', 50);
+    for (let i = 0; i < 15 * 30; i++) f.step();
+    f.sim.flushBird(f.bird.id, 'spook', null);
+    // It lands again and is pointed afresh.
+    f.bird.state = 'hidden'; f.bird.nerveMs = 2400;
+    f.dog.state = 'pointing'; f.dog.gait = 'still'; f.dog.pointedBirdId = f.bird.id;
+    for (let i = 0; i < 12 * 30; i++) expect(f.step().some(e => e.type === 'covey-flushed')).toBe(false);
   });
 
   it('does not grant new protection to an already exhausted point or alter an unpointed scent flush', () => {

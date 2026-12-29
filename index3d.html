@@ -55,8 +55,8 @@
             <span class="field-truck" title="Parked at the entry"><span class="field-beacon-label">Truck</span><span class="field-compass-arrow" aria-hidden="true">↑</span><span class="field-compass-distance"></span></span>
           </div>
           <div class="field-status">
-            <span id="hunt-phase" aria-live="polite">Hunting</span>
-            <span id="hunt-tally">Bag 0 · Down 0 · Shells 3/3</span>
+            <span id="hunt-phase" aria-live="polite"></span>
+            <span id="hunt-tally">Shells 3/3</span>
           </div>
         </div>
       </div>
@@ -80,10 +80,12 @@
     <div id="touch-move-guide" aria-hidden="true"><span>Move</span><small>Drag farther to run</small></div>
     <div id="touch-look-guide" aria-hidden="true">Drag to look</div>
     <div id="touch-controls" aria-label="Hunting controls" hidden>
-      <button data-action="recall" type="button" aria-label="Whistle to recall dog">Whistle</button>
+      <button data-action="recall" class="hawk-whistle" type="button" aria-label="Whistle to recall dog">Whistle</button>
       <button data-action="whoa" type="button" aria-label="Whoa: stop or steady the dog">Whoa</button>
       <button data-action="dog-commands" type="button" aria-expanded="false" aria-controls="dog-commands">Dog ▸</button>
       <div id="dog-commands" hidden aria-label="Dog commands">
+        <button data-action="address" type="button" hidden aria-label="Which dog hears you">Both dogs</button>
+        <button data-action="recall" type="button" aria-label="Whistle to recall dog">Whistle</button>
         <button data-action="release" type="button">Hunt on</button>
         <button data-action="cast" type="button" aria-label="Cast the dog the way you are facing">This way</button>
         <button data-action="dead" type="button" aria-label="Dead bird: send the dog to hunt where you are looking">Dead bird</button>
@@ -229,7 +231,7 @@
         <section id="field-panel-guide" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-guide" hidden>
         <div id="field-guide" hidden>
         <p class="field-section-kicker">FIELDCRAFT</p><h3 class="field-section-heading">A little know-how</h3>
-        <p id="field-guide-baseline" class="field-guide-baseline"><strong>Pointing dog:</strong> watch for a still dog with a raised paw. Walk in slowly when the dog holds point.</p>
+        <p id="field-guide-baseline" class="field-guide-baseline"><strong>Pointing dog:</strong> watch for a still dog with a raised paw. Run over to a point if you like, but be walking by the time you reach the dog.</p>
         <div id="field-instructions" tabindex="0" role="region" aria-label="Controls and fieldcraft">
           <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-walk-title">
             <p class="field-help-kicker">01 · Move</p>
@@ -254,6 +256,7 @@
               <div><dt><kbd>C</kbd></dt><dd>Cast: the way you face</dd></div>
               <div><dt><kbd>V</kbd></dt><dd>Dead bird: where you look</dd></div>
               <div><dt><kbd>E</kbd></dt><dd>Good dog: when it stands beside you</dd></div>
+              <div><dt><kbd>T</kbd></dt><dd>Two dogs: talk to one, or both</dd></div>
             </dl>
             <p class="field-help-small">Commands carry as far as your whistle.</p>
           </section>
@@ -283,9 +286,9 @@
             <p class="field-help-kicker">02 · Your dog</p>
             <h4 id="help-touch-dog-title">Handle your dog</h4>
             <dl class="field-help-keys">
-              <div><dt><span class="help-mouse">Whistle</span></dt><dd>Recall; whistle again at heel to send your dog hunting</dd></div>
+              <div><dt><span class="help-mouse">Dog ▸ Whistle</span></dt><dd>Recall; whistle again at heel to send your dog hunting</dd></div>
               <div><dt><span class="help-mouse">Whoa</span></dt><dd>Stop the dog, or steady it on point</dd></div>
-              <div><dt><span class="help-mouse">Dog ▸</span></dt><dd>Hunt on, This way (cast where you face), and Dead bird (hunt where you look)</dd></div>
+              <div><dt><span class="help-mouse">Dog ▸</span></dt><dd>Hunt on, This way (cast where you face), and Dead bird (hunt where you look). With two dogs, pick which one hears you</dd></div>
               <div><dt><span class="help-mouse">Good dog</span></dt><dd>Appears when your dog stands beside you</dd></div>
             </dl>
           </section>

@@ -54,6 +54,7 @@ import { endFieldSession, endHuntEarly } from '../../game/state';
 import { windMults } from '../../game/wind';
 import { huntingDoctrine } from '../../game/huntDoctrine';
 import { getSpecies } from '../../game/species';
+import { BraceLanes, braceRangeM, type LaneOffset } from '../../game/braceLanes';
 import { DEFAULT_DOG_RANGE, DOG_RANGES, type DogRange } from '../../game/dogRange';
 import { effectiveGearTier } from '../../game/huntAssists';
 import { huntAssists, onHuntAssists } from '../assistsRuntime';
@@ -239,7 +240,10 @@ export class Hunt3DSystem implements Subsystem {
   private liveSpawnSynced = false;
   private liveIntroHolding = false;
   private liveIntroHunter: Vec2 = { x: 0, y: 0 };
-  private liveDogAnchor: Vec2 = { x: 0, y: 0 };
+  /** Where each dog's hunting centres: a brace splits the ground between them. */
+  private liveDogAnchors: Vec2[] = [];
+  private lanes = new BraceLanes();
+  private readonly laneOffset: LaneOffset = { left: 0, ahead: 0 };
   private deliverySpot: Vec2 = { x: 0, y: 0 };
   private simulation!: HuntSimulation;
   private lookDirection = new THREE.Vector3();
@@ -305,6 +309,8 @@ export class Hunt3DSystem implements Subsystem {
   falconry: GoshawkFlight | null = null;
   /** Call names for feedback; career dogs by name, Quick dogs by breed. */
   private dogNames: string[] = [];
+  /** The one dog of a brace the handler is talking to, or null for both. */
+  private addressed: number | null = null;
   private ctxRef: Ctx | null = null;
   private hasSolids = false;
   /** The last cast went to a mark (birds.aimedMark), for its feedback. */
@@ -350,13 +356,14 @@ export class Hunt3DSystem implements Subsystem {
     onHuntAssists(next => {
       this.gearTier = effectiveGearTier(next, earnedTier);
       this.dogRange = next.dogRange;
-      for (const motion of this.liveDogMotions) motion.rangeRadius = DOG_RANGES[this.dogRange].radiusM / PROPERTY_PX_TO_M;
+      for (const motion of this.liveDogMotions) motion.rangeRadius = braceRangeM(DOG_RANGES[this.dogRange].radiusM, this.simDogs.length) / PROPERTY_PX_TO_M;
     }, this.assistsAbort.signal);
     this.ctxRef = ctx;
     if (typeof ctx.events?.addEventListener === 'function') {
       const signal = this.feedbackAbort.signal;
       const noteCallout = (event: Event) => this.noteCallout((event as DogFeedbackEvent).dogFeedback);
       ctx.events.addEventListener('dog-feedback', noteCallout, { signal });
+      ctx.events.addEventListener('hunt-action', event => { if (!ctx.paused && (event as CustomEvent).detail === 'address') this.addressNext(); }, { signal });
       ctx.events.addEventListener('hunt-milestone', noteCallout, { signal });
       ctx.events.addEventListener('pause', ((event: Event) => {
         if ((event as CustomEvent<boolean>).detail === false) return;
@@ -440,7 +447,9 @@ export class Hunt3DSystem implements Subsystem {
     this.hasSolids = this.landscape.solidBlockers().length > 0;
     this.dogWater = new ShallowWater(this.landscape);
     const solids = this.landscape.solidBlockers();
-    this.liveDogMotions = this.simDogs.map((dog) => ({
+    this.liveDogAnchors = this.simDogs.map(() => ({ x: 0, y: 0 }));
+    this.lanes = new BraceLanes();
+    this.liveDogMotions = this.simDogs.map((dog, slot) => ({
       obstacles: propObstacles,
       // A dog finds its way round a canyon's rims to a fall or a bird.
       ...(solids.length ? (() => { const nav = new LandformNav(solids); return { navigate: (from: Vec2, to: Vec2) => nav.steer(from, to) }; })() : {}),
@@ -448,8 +457,8 @@ export class Hunt3DSystem implements Subsystem {
       momentum: true,
       effortScale: LIVE_DOG_EFFORT_SCALE,
       movementScale: liveMovementScaleForGait(dog.gait),
-      rangeRadius: DOG_RANGES[this.dogRange].radiusM / PROPERTY_PX_TO_M,
-      workAnchor: this.liveDogAnchor,
+      rangeRadius: braceRangeM(DOG_RANGES[this.dogRange].radiusM, this.simDogs.length) / PROPERTY_PX_TO_M,
+      workAnchor: this.liveDogAnchors[slot],
     }));
     this.dogObstaclesSynced = false;
     this.simulation = new HuntSimulation({
@@ -467,6 +476,9 @@ export class Hunt3DSystem implements Subsystem {
       this.trainingStarted = { ...loadCareer().date };
       this.applyTrainingStage(ctx);
     }
+
+    this.addressed = null;
+    this.showAddressed();
 
     // Cover patches in world meters, once.
     for (const p of this.area.patches) {
@@ -544,10 +556,15 @@ export class Hunt3DSystem implements Subsystem {
     const yaw = ctx.camera.rotation.y;
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
-    this.liveDogAnchor.x =
-      hunterPos.x + (forwardX * DOG_RANGES[this.dogRange].aheadM) / PROPERTY_PX_TO_M;
-    this.liveDogAnchor.y =
-      hunterPos.y + (forwardZ * DOG_RANGES[this.dogRange].aheadM) / PROPERTY_PX_TO_M;
+    const range = DOG_RANGES[this.dogRange], split = this.simDogs.length > 1 && !this.training;
+    if (split) this.lanes.update(dtMs, this.simDogs.map(dog => dog.state));
+    for (let slot = 0; slot < this.liveDogAnchors.length; slot++) {
+      const lane = split ? this.lanes.offset(slot, range.radiusM, this.laneOffset) : null;
+      const ahead = range.aheadM + (lane?.ahead ?? 0), left = lane?.left ?? 0, anchor = this.liveDogAnchors[slot];
+      // The hunter's left is (-cos yaw, sin yaw).
+      anchor.x = hunterPos.x + (forwardX * ahead - Math.cos(yaw) * left) / PROPERTY_PX_TO_M;
+      anchor.y = hunterPos.y + (forwardZ * ahead + Math.sin(yaw) * left) / PROPERTY_PX_TO_M;
+    }
     // A retrieve is presented a stride in front of the hunter, where he looks:
     // the whole dog stays in the ordinary view instead of cropping at his feet.
     planDeliverySpot(hunterPos, forwardX, forwardZ, this.area.world,
@@ -633,7 +650,7 @@ export class Hunt3DSystem implements Subsystem {
     // Every command goes out on the whistle, whether or not the dog is in its carry.
     const given = this.falconry ? [] : (player.consumeCommands?.() ?? []);
     for (const kind of given) playWhistle(kind);
-    const commands = given.map(kind => this.commandFor(ctx, kind));
+    const commands = given.map(kind => ({ ...this.commandFor(ctx, kind), ...(this.addressed === null ? {} : { to: this.addressed }) }));
     const guard = this.falconry?.guardPoint();
     const events = this.simulation.update(dtMs, {
       hunterPos: hunterPos,
@@ -641,6 +658,7 @@ export class Hunt3DSystem implements Subsystem {
       deliveryPauseMs: this.falconry ? undefined : HANDOFF_PRESENT.pauseS * 1000,
       hunterRunning: player.isRunning(),
       recall,
+      recallTo: this.addressed ?? undefined,
       holdDogs: this.falconry?.holdsDog,
       guardRaptor: guard ? this.worldToSim(guard.x,guard.z,{x:0,y:0}) : undefined,
       whistleRange: this.gearTier >= 3 ? Infinity : undefined,
@@ -991,11 +1009,12 @@ export class Hunt3DSystem implements Subsystem {
         if (event.kind === 'dead' && event.responses.some(response => response === 'hunting-dead')) {
           this.clearUnmarkedFallFeedback();
         }
-        const states = this.simDogs.map(dog => dog.state);
-        const said = dogCommandFeedback(event.kind, event.responses as CommandResponse[], states, this.dogNames);
+        const states = event.dogs.map(slot => this.simDogs[slot].state), names = event.dogs.map(slot => this.dogNames[slot]);
+        const to = this.addressed === null ? undefined : this.dogNames[this.addressed];
+        const said = dogCommandFeedback(event.kind, event.responses as CommandResponse[], states, names, to);
         // A cast to his mark says where it went.
         this.say(event.kind === 'cast' && this.castToMark ? said.replace(/ casts? out/, match => `${match.replace(' out', '')} to your mark`) : said,
-          { kind: 'command', command: event.kind, responses: [...event.responses], states });
+          { kind: 'command', command: event.kind, responses: [...event.responses], states, ...(to ? { to } : {}) });
         continue;
       }
       if (event.type === 'dog-note') {
@@ -1604,6 +1623,24 @@ export class Hunt3DSystem implements Subsystem {
   }
 
   /** Career dogs by name; Quick dogs by breed. */
+  /** Which dog of a brace commands go to; null is both. */
+  addressedDog(): number | null { return this.addressed; }
+
+  /** Both, then each dog in turn, then both again. */
+  private addressNext(): void {
+    if (this.simDogs.length < 2 || this.training || this.falconry) return;
+    this.addressed = this.addressed === null ? 0 : this.addressed + 1 < this.simDogs.length ? this.addressed + 1 : null;
+    this.showAddressed();
+    this.say(this.addressed === null ? `Talking to ${this.dogNames.join(' and ')}` : `Talking to ${this.dogNames[this.addressed]}`);
+  }
+
+  private showAddressed(): void {
+    const button = globalThis.document?.querySelector?.<HTMLElement>('#dog-commands [data-action="address"]');
+    if (!button) return;
+    button.hidden = this.simDogs.length < 2 || !!this.training;
+    button.textContent = this.addressed === null ? 'Both dogs' : this.dogNames[this.addressed];
+  }
+
   dogName(slot = 0): string { return this.dogNames[slot] ?? 'Dog'; }
 
   /** Is this world point in the rimrock, or too tight against it for a dog? */

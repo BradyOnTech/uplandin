@@ -17,7 +17,7 @@ export interface GeneratedFieldIntent {
   slam?: number | null;
   /** Crown height (m) of the standing cover the dog is in; 0 in the open. */
   coverHeight?: number;
-  /** On point but breaking it to creep a step closer. */
+  /** On point but breaking it to creep a step closer, or easing in to back one. */
   creeping?: boolean;
   /** How close the bird it points sits: 0 at the edge of its point, 1 right under its nose. */
   pointNear?: number;
@@ -30,8 +30,8 @@ export type GeneratedFieldPerformance = 'neutral' | 'search' | 'checking' | 'loc
 export function fieldPerformance(intent: GeneratedFieldIntent | undefined): GeneratedFieldPerformance {
   if (!intent) return 'neutral';
   // A creeping pup has broken its point: it walks the step low and intent,
-  // then sets up again.
-  if (intent.state === 'pointing' && intent.creeping) return 'stalking';
+  // then sets up again. A backing dog walks in behind the point the same way.
+  if ((intent.state === 'pointing' || intent.state === 'honoring') && intent.creeping) return 'stalking';
   if (intent.state === 'pointing' || intent.state === 'honoring') return 'point';
   if (intent.state === 'whoa') return 'waiting';
   if (intent.state === 'marking') return 'marking';

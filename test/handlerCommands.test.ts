@@ -170,7 +170,7 @@ describe('the shared simulation', () => {
     const dogs = [new Dog({ ...hunt.dogsPos[0] }, { breed, level: 6 }, mulberry32(9), area.world)];
     const sim = new HuntSimulation({ hunt, dogs, area, rng: mulberry32(1), continuousEncounter: true });
     const events = sim.update(50, { hunterPos: hunt.hunterPos, commands: [{ kind: 'whoa' }] });
-    expect(events).toContainEqual({ type: 'command', kind: 'whoa', responses: ['stopped'] });
+    expect(events).toContainEqual({ type: 'command', kind: 'whoa', responses: ['stopped'], dogs: [0] });
     expect(dogs[0].state).toBe('whoa');
     expect(hunt.dogWork[0].commands).toBe(1);
     sim.recordShotSafety('low'); sim.recordShotSafety('dog-in-line');

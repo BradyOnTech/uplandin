@@ -103,10 +103,15 @@ export function pheasantPointGuidance(dogDistanceM: number, dogHeading: number):
   return `Follow the dog's nose ${direction} into cover. Identify the bird before firing.`;
 }
 
+/** How near the dog a running hunter is told to walk, metres. */
+export const POINT_SLOW_M = 14;
+
 export function pointApproachCue(dogDistanceM: number, running: boolean, areaId = ''): string {
   const style = huntingDoctrine(areaId).style;
-  if (style === 'pheasant') return running ? 'ON POINT · SLOW YOUR APPROACH'
-    : dogDistanceM > 9 ? 'ON POINT · WALK IN QUIETLY' : 'ON POINT · WATCH THE COVER';
+  // He may hurry over, but must be walking by the time he reaches the dog:
+  // running nearer than that puts the birds up (POINT_RUN_YD), on any ground.
+  if (running && dogDistanceM < POINT_SLOW_M) return 'ON POINT · SLOW YOUR APPROACH';
+  if (style === 'pheasant') return dogDistanceM > 9 ? 'ON POINT · WALK IN QUIETLY' : 'ON POINT · WATCH THE COVER';
   if (areaId === 'sharptail-prairie' && dogDistanceM < 42) return 'ON POINT · HOLD THE COVEY EDGE';
   if (style === 'chukar' && dogDistanceM < 42) return 'ON POINT · HOLD THE HIGH SIDE';
   if (style === 'bench-covey' && dogDistanceM < 42) return 'ON POINT · FLANK THE BENCH';
@@ -117,7 +122,6 @@ export function pointApproachCue(dogDistanceM: number, running: boolean, areaId 
   if (areaId === 'mearns-canyons' && dogDistanceM < 20) return 'ON POINT · STEP INTO THE DRAW';
   if (areaId === 'grouse-woods' && dogDistanceM < 20) return 'ON POINT · CLOSE THE OPENING';
   if ((style === 'woods' || style === 'bottoms' || style === 'canyon') && dogDistanceM < 20) return 'ON POINT · STEP IN QUIETLY';
-  if (running && dogDistanceM < 28) return 'ON POINT · SLOW YOUR APPROACH';
   if (dogDistanceM > 28) return 'ON POINT · FOLLOW THE DOG';
   if (dogDistanceM > 9) return 'ON POINT · WALK IN QUIETLY';
   return 'ON POINT · WATCH THE COVER';
@@ -176,4 +180,10 @@ export function dogWorkLabel(dog: { state: DogState; scentStage: DogScentStage; 
   if (dog.state === 'breaking') return 'DOG CHASING';
   if (dog.state === 'quartering') return SEARCH_LABELS[areaId] ?? 'DOG SEARCHING';
   return 'DOG SEARCHING';
+}
+
+/** With a brace out, the status names its dog: "ADA ON POINT", "ADA · SCENT CHECK". */
+export function braceDogStatus(status: string, name: string): string {
+  const called = name.toUpperCase();
+  return /^DOG\b/.test(status) ? status.replace(/^DOG\b/, () => called) : `${called} · ${status}`;
 }

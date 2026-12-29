@@ -51,7 +51,7 @@ describe('field HUD rules-to-display', () => {
   });
 
   it('can leave the shell count to the status line without dropping the shotgun bag or down count', () => {
-    expect(hudTally({ retrieved: 1, downOnGround: 0, shells: 0, capacity: 3 }, false)).toBe('Bag 1 · Down 0');
+    expect(hudTally({ retrieved: 1, downOnGround: 0, shells: 0, capacity: 3 }, false)).toBe('Bag 1');
     expect(hudTally({ training: { round: 2, roundCount: 4 }, retrieved: 0, downOnGround: 0, shells: 0, capacity: 3 }, false)).toBe('TRAINING · REP 2/4');
     expect(hudTally({ falconry: { recovered: 1, flights: 3, catches: 2 }, retrieved: 0, downOnGround: 0, shells: 0, capacity: 3 }, false)).toBe('Bag 1 · Flights 3 · Catches 2');
   });
@@ -121,7 +121,7 @@ describe('field HUD rules-to-display', () => {
 
   it('lets the locator own dog state so the status line only adds an action', () => {
     expect(hudPhase(phase({ tier: 3, dog: pointing, rangeM: 26 }))).toBe('Walk in quietly');
-    expect(hudPhase(phase({ tier: 3, dog: pointing, rangeM: 26, running: true }))).toBe('Slow your approach');
+    expect(hudPhase(phase({ tier: 3, dog: pointing, rangeM: 12, running: true }))).toBe('Slow your approach');
     expect(hudPhase(phase({ tier: 3, dog: pointing, rangeM: 5 }))).toBe('Watch the cover');
     expect(hudPhase(phase({ tier: 2, areaId: 'chukar-ridge', dog: pointing, rangeM: 18 }))).toBe('Hold the high side');
     expect(hudPhase(phase({ tier: 2, dog: { ...pointing, state: 'whoa' } }))).toBe('X hunt on · Q whistle in');

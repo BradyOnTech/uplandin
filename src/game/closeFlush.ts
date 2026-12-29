@@ -30,11 +30,11 @@ export const CLOSE_FLUSH_THRESHOLD = .35;
  * Some coveys sit tight and let the hunter walk right in on them. `coveyRoll`
  * is the covey's own seeded 0..1 value (see coveyRoll), so it is stable while
  * the hunter approaches and differs from hunt to hunt. Chukar do it now and
- * then, bobwhite more often, sharptail only occasionally.
+ * then, bobwhite more often, sharptail a little less than chukar.
  */
 export function tightCoveyShare(speciesId: string): number {
   return speciesId === 'bobwhite' ? .26 : speciesId === 'chukar' ? .3
-    : speciesId === 'hun' ? .18 : speciesId === 'sharptail' ? .12 : speciesId === 'prairie-chicken' ? .08 : 0;
+    : speciesId === 'hun' ? .18 : speciesId === 'sharptail' ? .22 : speciesId === 'prairie-chicken' ? .08 : 0;
 }
 export function tightCovey(speciesId: string, coveyRoll: number): boolean {
   return coveyRoll < tightCoveyShare(speciesId);
@@ -78,6 +78,17 @@ export const HELD_SINGLE_FLUSH_RADIUS = 6;
 /** A relit single, marked down and walked up, holds to the boot: it flushes
  * at this share of the distance its covey would have, close and hard. */
 export const SINGLE_FLUSH_RADIUS_MULT = .6;
+
+/**
+ * How near a hunter may hurry to a point, in property yards. Birds under a
+ * dog's nose sit through him jogging over from across the field; it is
+ * running the last of it that puts them up. Every ground uses the one
+ * distance, scaled by the challenge, so it can be learned: jog to the point,
+ * then slow to a walk.
+ */
+export const POINT_RUN_YD = 15;
+/** Jogging up from further out wears a pointed bird's nerve this much faster. */
+export const POINT_JOG_NERVE_MULT = 1.25;
 
 /**
  * Pheasants rarely sit alone in good cover. When one rooster or hen goes,

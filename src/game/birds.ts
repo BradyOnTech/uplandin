@@ -498,6 +498,8 @@ export interface RunnerEnv {
   hunterPos?: Vec2;
   /** Birds whose scent the lead dog is working: their coveys feel the pressure. */
   workedIds?: readonly number[];
+  /** Other dogs on the ground, and the bird whose scent each is working. */
+  packmates?: readonly { pos: Vec2; workedId: number | null }[];
   /** Birds a dog is pointing: their coveys answer to the point's nerve instead. */
   pointedIds?: readonly number[];
   /** Out: hidden birds that have stood all the pressure they will and flush. */
@@ -537,14 +539,16 @@ function applyPressure(dtMs: number, birds: Bird[], dogPos: Vec2, env: RunnerEnv
     }
     return out;
   };
-  const pointedCoveys = coveysOf(env.pointedIds), workedCoveys = coveysOf(env.workedIds);
+  const pointedCoveys = coveysOf(env.pointedIds);
+  const working = [{ pos: dogPos, coveys: coveysOf(env.workedIds) },
+    ...(env.packmates ?? []).map(mate => ({ pos: mate.pos, coveys: coveysOf(mate.workedId === null ? [] : [mate.workedId]) }))];
   for (const b of birds) {
     if (b.state !== 'hidden' || b.heldSingle || pointedCoveys.has(b.coveyId)) continue;
     const runner = getSpecies(b.speciesId).runnerBehavior;
     const limit = runner?.pressLimitMs;
     if (!limit) continue;
     const reach = (runner.fleeRadius ?? RUNNER_FLEE_RADIUS) * PRESS_REACH;
-    const pressed = workedCoveys.has(b.coveyId) && dist(b.pos, dogPos) <= reach;
+    const pressed = working.some(dog => dog.coveys.has(b.coveyId) && dist(b.pos, dog.pos) <= reach);
     b.pressedMs = Math.max(0, (b.pressedMs ?? 0) + (pressed ? dtMs : -dtMs));
     const roll = pressRoll(b), budget = limit * (.85 + .3 * roll);
     if (b.pressedMs < budget) continue;
@@ -595,10 +599,10 @@ function nearestTrailDirection(point: Vec2, trails: readonly AreaTrail[]): Vec2 
  * reaches the end of its cover pins there rather than crossing the open —
  * that's how you block a rooster at the end of a slough.
  */
-export function updateBirds(dtMs: number, birds: Bird[], dogPos: Vec2, env: RunnerEnv = {}): void {
+export function updateBirds(dtMs: number, birds: Bird[], leadPos: Vec2, env: RunnerEnv = {}): void {
   const bounds = env.bounds ?? FIELD_BOUNDS;
   const dt = dtMs / 1000;
-  applyPressure(dtMs, birds, dogPos, env);
+  applyPressure(dtMs, birds, leadPos, env);
   for (const b of birds) {
     if (b.state !== 'hidden' || !b.runs) continue;
     const species = getSpecies(b.speciesId);
@@ -618,6 +622,9 @@ export function updateBirds(dtMs: number, birds: Bird[], dogPos: Vec2, env: Runn
       b.restingMs = Math.max(0, b.restingMs - dtMs);
       continue;
     }
+    // It runs from whichever dog is nearest.
+    let dogPos = leadPos;
+    for (const mate of env.packmates ?? []) if (dist(b.pos, mate.pos) < dist(b.pos, dogPos)) dogPos = mate.pos;
     if (dist(b.pos, dogPos) > fleeRadius) continue;
     if (b.runEnergy <= 0) {
       b.restingMs = restMs;
