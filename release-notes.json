@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-28",
+      "through": "7b4678e",
+      "notes": [
+        "Hunt at a steadier pace: smoother walking on Chukar Ridge, and no short freezes when something first comes into view",
+        "Let the game match your computer: weaker graphics chips start on the lighter setting, and High eases its sharpness when it has to",
+        "If your laptop runs the game on its weaker chip, see how to switch under Graphics",
+        "Open to a new title picture, and choose your ground from four new ones, each with a dog on point"
+      ]
+    },
+    {
+      "date": "2026-12-28",
       "through": "a8a3e78",
       "notes": [
         "Watch your dog blink, glance about and prick its ears on scent; it pants with its tongue out after a hard run, and shakes off after water",
