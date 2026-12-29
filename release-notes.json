@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-28",
+      "through": "74b5e97",
+      "notes": [
+        "Hunt behind three newly sculpted dogs, each with its own coat: the shorthair's ticking, the setter's feathering, the Griffon's wiry beard",
+        "Watch the dog's back round and stretch as it gallops, and its body curve into a turn",
+        "See its tail, ears and hair trail and settle, and its flanks breathe when it stands",
+        "Watch it bow down to pick up a bird"
+      ]
+    },
+    {
+      "date": "2026-12-28",
       "through": "8d9ccbd",
       "notes": [
         "Play the whole hunt and the menus with a game controller, with rumble; plug one in and press a button",
