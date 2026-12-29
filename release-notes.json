@@ -3,6 +3,13 @@
   "releases": [
     {
       "date": "2026-12-28",
+      "through": "564f0e9",
+      "notes": [
+        "Tap B to keep walking and B again to stop, so a laptop touchpad is free to look around"
+      ]
+    },
+    {
+      "date": "2026-12-28",
       "through": "7b4678e",
       "notes": [
         "Hunt at a steadier pace: smoother walking on Chukar Ridge, and no short freezes when something first comes into view",
