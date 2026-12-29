@@ -3,6 +3,17 @@
   "releases": [
     {
       "date": "2026-12-28",
+      "through": "a8a3e78",
+      "notes": [
+        "Watch your dog blink, glance about and prick its ears on scent; it pants with its tongue out after a hard run, and shakes off after water",
+        "Tell it \"Good dog\" when it stands beside you: E, A on a controller, or a tap",
+        "See every point stood a little differently: low on a close bird, tall on a far one, head turned to the scent",
+        "Notice the setter's silky feathering, muscle moving under the coat, and a slim collar, with a bell on High",
+        "See it step down a slope to pick up a bird"
+      ]
+    },
+    {
+      "date": "2026-12-28",
       "through": "74b5e97",
       "notes": [
         "Hunt behind three newly sculpted dogs, each with its own coat: the shorthair's ticking, the setter's feathering, the Griffon's wiry beard",
