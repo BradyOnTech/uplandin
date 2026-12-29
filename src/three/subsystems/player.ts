@@ -56,6 +56,9 @@ export class PlayerSystem implements Subsystem {
     this.pitch = THREE.MathUtils.clamp(this.pitch - pitch * optics, -1.4, 1.4);
     this.place(ctx);
   }
+  /** Walking on without a key held. Laptops ignore the touchpad while a key is
+   * down, so a held W would leave the player unable to look round. */
+  private walkOn = false;
   private middleLook = false;
   private touchLookCloser = false;
   /** Dog commands pressed since the hunt last read them. */
@@ -111,7 +114,7 @@ export class PlayerSystem implements Subsystem {
     signal.addEventListener('abort', stopComfort, { once: true });
     const clear = () => {
       const ids = [this.touchMove?.id, this.touchLook?.id];
-      this.keys.clear(); this.touchMove = null; this.touchLook = null; this.vel.set(0, 0, 0); this.showStick();
+      this.keys.clear(); this.walkOn = false; this.touchMove = null; this.touchLook = null; this.vel.set(0, 0, 0); this.showStick();
       this.middleLook = false; this.touchLookCloser = false; this.padMove(0, 0, false);
       for (const id of ids) if (id !== undefined && canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
     };
@@ -181,6 +184,8 @@ export class PlayerSystem implements Subsystem {
       window.addEventListener('keydown', (event) => {
         if (ctx.paused || (event.target instanceof HTMLElement && /INPUT|SELECT|BUTTON/.test(event.target.tagName))) return;
         this.keys.add(event.code);
+        if (event.code === 'KeyB' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.altKey) this.walkOn = !this.walkOn;
+        else if (event.code === 'KeyW' || event.code === 'KeyS') this.walkOn = false;
         if (event.code === 'KeyQ' && !event.repeat) this.recallPending = true;
         const command = ({ KeyZ: 'whoa', KeyX: 'release', KeyC: 'cast', KeyV: 'dead' } as const)[event.code as 'KeyZ'];
         if (command && !event.repeat && !document.body?.classList.contains('falconry-hunt')) this.commandQueue.push(command);
@@ -239,7 +244,7 @@ export class PlayerSystem implements Subsystem {
     }
   }
   isRunning(): boolean {
-    const keyboardMoving = this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD');
+    const keyboardMoving = this.walkOn || this.keys.has('KeyW') || this.keys.has('KeyA') || this.keys.has('KeyS') || this.keys.has('KeyD');
     return this.waterDepth < .12 && (!this.climbs || this.breath.canRun())
       && ((keyboardMoving && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))) || !!this.touchMove?.running || this.pad.running);
   }
@@ -281,8 +286,9 @@ export class PlayerSystem implements Subsystem {
     }
     this.waterDepth = this.water?.depthAtWorld(this.pos.x, this.pos.z) ?? 0;
     this.hunt ??= ctx.get<Hunt3DSystem>('hunt3d');
+    if (this.hunt.falconry?.phase === 'picking-up') this.walkOn = false;
     if (dt > 0 && !this.captureMode && !ctx.paused && this.hunt.falconry?.phase !== 'picking-up') {
-      const f = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - (this.touchMove?.dy ?? 0) - this.pad.y;
+      const f = (this.walkOn || this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0) - (this.touchMove?.dy ?? 0) - this.pad.y;
       const s = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0) + (this.touchMove?.dx ?? 0) + this.pad.x;
       // Camera right is +X when yaw=0; movement matches the visible view.
       this.vel.set(-Math.sin(this.yaw) * f + Math.cos(this.yaw) * s, 0, -Math.cos(this.yaw) * f - Math.sin(this.yaw) * s);

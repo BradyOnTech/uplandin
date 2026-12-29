@@ -193,6 +193,7 @@ export class FieldInterface {
           <h4 id="help-goshawk-move-title">Work the field</h4>
           <dl class="field-help-keys">
             <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
+            <div><dt><kbd>B</kbd></dt><dd>Keep walking; again to stop</dd></div>
             <div><dt><kbd>Shift</kbd></dt><dd>Run</dd></div>
             <div><dt><span class="help-mouse">Mouse</span></dt><dd>Look</dd></div>
             <div><dt><kbd>Q</kbd></dt><dd>Whistle the dog</dd></div>

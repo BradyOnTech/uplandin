@@ -21,7 +21,7 @@ describe('field guide first-spread layout', () => {
   it('keeps the Hold Look closer binding, dog commands, fallback help and habitat tip in the guide', () => {
     expect(html).toContain('<dd>Hold Look closer: study stance and tail</dd>');
     expect(html).toContain('<span class="help-or">or</span><span class="help-mouse">Middle mouse</span>');
-    expect(html).toContain('On a trackpad or without mouse lock: <kbd>F</kbd> raises the gun, <kbd>Space</kbd> fires, drag to look and swing.');
+    expect(html).toContain('On a trackpad or without mouse lock: <kbd>B</kbd> keeps you walking, <kbd>F</kbd> raises the gun, <kbd>Space</kbd> fires, drag to look and swing.');
     expect(html).toContain('class="field-tip"');
     expect(html).toContain('Commands carry as far as your whistle.');
   });
