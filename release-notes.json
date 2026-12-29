@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-29",
+      "through": "2738b40",
+      "notes": [
+        "Hunt with a flushing dog: the English Cocker Spaniel works close to you, in five coats",
+        "When your pointing dog is on point, the cocker sits by you until you send it in: press E, A on a controller, or tap the button on a phone",
+        "Take a cocker out alone and it puts up the birds near you; a pointing dog still finds far more on open ground",
+        "Every dog’s ears hang properly when it turns to look at you"
+      ]
+    },
+    {
+      "date": "2026-12-29",
       "through": "66e5567",
       "notes": [
         "Birds hold tighter for your dog: more chukar and sharptail get up close, and you can hurry over to a point if you walk the last 15 yards",
