@@ -142,6 +142,12 @@ const LIVE_DOG_MOVEMENT_SCALE = 0.05;
 const LIVE_DOG_EFFORT_SCALE = LIVE_DOG_MOVEMENT_SCALE;
 /** Enough catch-up capacity to follow the player's 4.18 m/s dry sprint. */
 const LIVE_DOG_HEEL_SCALE = 0.07;
+/** A flushing dog driving in on its bird, flat out over a few yards. */
+const LIVE_DOG_FLUSH_SCALE = 0.066;
+/** A flusher quarters this near in front of the gun (m). */
+const FLUSHER_AHEAD_M = 5;
+/** The hunter is close enough to the point to send the flusher in (m). */
+const SEND_IN_M = 13;
 /**
  * The 2D sim speed was authored in screen pixels. Held trots and
  * low scent work need separate world-space scales. An active cover-bound
@@ -176,7 +182,8 @@ export function liveMovementScaleForDog(
   // cast label as a gentle trot halved translation to about 3 m/s. The shared
   // CAST_SPEED_MULT now supplies its modest lead over controlled cover work;
   // renderers select canter/gallop from actual displacement, not this label.
-  const base = state === 'heel' ? LIVE_DOG_HEEL_SCALE
+  const base = state === 'heel' || (state === 'honoring' && gait !== 'still') ? LIVE_DOG_HEEL_SCALE
+    : state === 'flushing' ? LIVE_DOG_FLUSH_SCALE
     : state === 'retrieving' ? LIVE_DOG_RETRIEVE_SCALE : activelySearching ? LIVE_DOG_MOVEMENT_SCALE
     : state === 'tracking' && gait === 'track' ? LIVE_DOG_STALK_SCALE
     : liveMovementScaleForGait(gait);
@@ -198,7 +205,7 @@ const DEAD_BIRD_REACH_M = 70;
 /** A fall lands at least this far (yd) inside the fence: past the dog's own
  * 4 yd keep-in, with room to stand over the bird. */
 const FALL_FENCE_INSET = 6;
-const shortBreedName = (id: string) => ({ gsp: 'GSP', 'english-setter': 'Setter', griffon: 'Griffon' } as Record<string, string>)[id] ?? getBreed(id).name;
+const shortBreedName = (id: string) => ({ gsp: 'GSP', 'english-setter': 'Setter', griffon: 'Griffon', 'english-cocker': 'Cocker' } as Record<string, string>)[id] ?? getBreed(id).name;
 const LIVE_DOG_INTRO_ANGLE = -1.15;
 
 /** Sim tick budget (ms). The sim is tiny; blowing this means a bug. */
@@ -356,7 +363,7 @@ export class Hunt3DSystem implements Subsystem {
     onHuntAssists(next => {
       this.gearTier = effectiveGearTier(next, earnedTier);
       this.dogRange = next.dogRange;
-      for (const motion of this.liveDogMotions) motion.rangeRadius = braceRangeM(DOG_RANGES[this.dogRange].radiusM, this.simDogs.length) / PROPERTY_PX_TO_M;
+      for (const motion of this.liveDogMotions) motion.rangeRadius = this.dogRadius();
     }, this.assistsAbort.signal);
     this.ctxRef = ctx;
     if (typeof ctx.events?.addEventListener === 'function') {
@@ -457,7 +464,7 @@ export class Hunt3DSystem implements Subsystem {
       momentum: true,
       effortScale: LIVE_DOG_EFFORT_SCALE,
       movementScale: liveMovementScaleForGait(dog.gait),
-      rangeRadius: braceRangeM(DOG_RANGES[this.dogRange].radiusM, this.simDogs.length) / PROPERTY_PX_TO_M,
+      rangeRadius: this.dogRadius(),
       workAnchor: this.liveDogAnchors[slot],
     }));
     this.dogObstaclesSynced = false;
@@ -546,6 +553,11 @@ export class Hunt3DSystem implements Subsystem {
     return true;
   }
 
+  /** Only pointing dogs share the ground out front; a flusher works at the hunter's feet. */
+  private dogRadius(): number {
+    return braceRangeM(DOG_RANGES[this.dogRange].radiusM, this.simDogs.filter(dog => !dog.flusher).length) / PROPERTY_PX_TO_M;
+  }
+
   private tick(ctx: Ctx, dtMs: number): void {
     const t0 = performance.now();
     this.feedbackClockMs += Math.max(0, dtMs);
@@ -556,11 +568,11 @@ export class Hunt3DSystem implements Subsystem {
     const yaw = ctx.camera.rotation.y;
     const forwardX = -Math.sin(yaw);
     const forwardZ = -Math.cos(yaw);
-    const range = DOG_RANGES[this.dogRange], split = this.simDogs.length > 1 && !this.training;
+    const range = DOG_RANGES[this.dogRange], split = this.simDogs.length > 1 && !this.training && !this.simDogs.some(dog => dog.flusher);
     if (split) this.lanes.update(dtMs, this.simDogs.map(dog => dog.state));
     for (let slot = 0; slot < this.liveDogAnchors.length; slot++) {
       const lane = split ? this.lanes.offset(slot, range.radiusM, this.laneOffset) : null;
-      const ahead = range.aheadM + (lane?.ahead ?? 0), left = lane?.left ?? 0, anchor = this.liveDogAnchors[slot];
+      const ahead = (this.simDogs[slot]?.flusher ? FLUSHER_AHEAD_M : range.aheadM) + (lane?.ahead ?? 0), left = lane?.left ?? 0, anchor = this.liveDogAnchors[slot];
       // The hunter's left is (-cos yaw, sin yaw).
       anchor.x = hunterPos.x + (forwardX * ahead - Math.cos(yaw) * left) / PROPERTY_PX_TO_M;
       anchor.y = hunterPos.y + (forwardZ * ahead + Math.sin(yaw) * left) / PROPERTY_PX_TO_M;
@@ -649,8 +661,8 @@ export class Hunt3DSystem implements Subsystem {
     if (recall) playWhistle('recall');
     // Every command goes out on the whistle, whether or not the dog is in its carry.
     const given = this.falconry ? [] : (player.consumeCommands?.() ?? []);
-    for (const kind of given) playWhistle(kind);
-    const commands = given.map(kind => ({ ...this.commandFor(ctx, kind), ...(this.addressed === null ? {} : { to: this.addressed }) }));
+    for (const kind of given) playWhistle(kind === 'flush' ? 'release' : kind);
+    const commands = given.map(kind => ({ ...this.commandFor(ctx, kind), ...(this.addressed === null || kind === 'flush' ? {} : { to: this.addressed }) }));
     const guard = this.falconry?.guardPoint();
     const events = this.simulation.update(dtMs, {
       hunterPos: hunterPos,
@@ -743,7 +755,7 @@ export class Hunt3DSystem implements Subsystem {
 
   /** A command's target: where the hunter faces (cast) or looks (dead bird). */
   private commandFor(ctx: Ctx, kind: HandlerCommandKind): HandlerCommand {
-    if (kind === 'whoa' || kind === 'release') return { kind };
+    if (kind === 'whoa' || kind === 'release' || kind === 'flush') return { kind };
     const cam = ctx.camera.position, dir = ctx.camera.getWorldDirection(this.lookDirection);
     let x = cam.x, z = cam.z;
     if (kind === 'cast') {
@@ -1010,7 +1022,7 @@ export class Hunt3DSystem implements Subsystem {
           this.clearUnmarkedFallFeedback();
         }
         const states = event.dogs.map(slot => this.simDogs[slot].state), names = event.dogs.map(slot => this.dogNames[slot]);
-        const to = this.addressed === null ? undefined : this.dogNames[this.addressed];
+        const to = this.addressed === null || event.kind === 'flush' ? undefined : this.dogNames[this.addressed];
         const said = dogCommandFeedback(event.kind, event.responses as CommandResponse[], states, names, to);
         // A cast to his mark says where it went.
         this.say(event.kind === 'cast' && this.castToMark ? said.replace(/ casts? out/, match => `${match.replace(' out', '')} to your mark`) : said,
@@ -1622,7 +1634,20 @@ export class Hunt3DSystem implements Subsystem {
     return this.simDogs.length;
   }
 
-  /** Career dogs by name; Quick dogs by breed. */
+  /** The flushing dog that sits ready while another holds a point near this spot, by name. */
+  sendInOffer(at: { x: number; z: number }): string | null {
+    if (this.training || this.falconry) return null;
+    const ready = this.simDogs.findIndex(dog => dog.readyToFlush);
+    if (ready < 0) return null;
+    const near = this.simDogs.some((dog, slot) => {
+      if (dog.state !== 'pointing' || dog.pointedBirdId === null) return false;
+      const point = this.dogWorld(this.sendInSpot, slot);
+      return Math.hypot(point.x - at.x, point.z - at.z) <= SEND_IN_M;
+    });
+    return near ? this.dogNames[ready] ?? 'the dog' : null;
+  }
+  private sendInSpot = new THREE.Vector3();
+
   /** Which dog of a brace commands go to; null is both. */
   addressedDog(): number | null { return this.addressed; }
 
@@ -1641,6 +1666,7 @@ export class Hunt3DSystem implements Subsystem {
     button.textContent = this.addressed === null ? 'Both dogs' : this.dogNames[this.addressed];
   }
 
+  /** Career dogs by name; Quick dogs by breed. */
   dogName(slot = 0): string { return this.dogNames[slot] ?? 'Dog'; }
 
   /** Is this world point in the rimrock, or too tight against it for a dog? */

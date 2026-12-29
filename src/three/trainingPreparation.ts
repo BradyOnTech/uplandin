@@ -1,6 +1,6 @@
 import './training.css';
 import { loadCareer, workingDogs } from '../game/career';
-import { BREEDS, getBreed } from '../game/breeds';
+import { getBreed, isFlusher, POINTING_BREEDS } from '../game/breeds';
 import { isModeledBreed, resolveCoatFor } from '../game/dogCoats';
 import { dateLabel } from '../game/season';
 import { loadQuickConfig } from '../game/quick';
@@ -18,15 +18,16 @@ bindReducedMotionRoot();
 
 const root = document.getElementById('training')!;
 const params = new URLSearchParams(location.search);
-const career = loadCareer(), quick = loadQuickConfig(), dogs = workingDogs(career);
+const career = loadCareer(), quick = loadQuickConfig(), dogs = workingDogs(career).filter(dog => !isFlusher(dog.breedId));
 const backToDog = params.get('step') === 'dog';
 const initialParams = new URLSearchParams(params);
 if (!parseTraining(initialParams.toString())) initialParams.set('training', 'planted-birds');
 const initial = parseTraining(initialParams.toString())!;
 let mode: 'quick' | 'career' = params.get('mode') === 'career' ? 'career' : 'quick';
 let drill: TrainingDrill = initial.drill, difficulty = initial.difficulty, cover = initial.cover, wind = initial.wind, seed = initial.seed;
-let dogId = params.get('trainee') ?? career.activeDogId ?? dogs[0]?.id ?? '';
-let breedId: string = isModeledBreed(params.get('breed') ?? '') ? params.get('breed')! : isModeledBreed(quick.breedId) ? quick.breedId : 'gsp';
+let dogId = params.get('trainee') ?? career.activeDogId ?? '';
+if (!dogs.some(dog => dog.id === dogId)) dogId = dogs[0]?.id ?? '';
+let breedId: string = [params.get('breed'), quick.breedId].find((id): id is string => !!id && isModeledBreed(id) && !isFlusher(id)) ?? 'gsp';
 let level = Math.max(1, Math.min(10, Number(params.get('level')) || quick.level));
 const music = menuMusicOnFirstGesture();
 enableOfflineHunts();
@@ -70,7 +71,7 @@ function render(): void {
       setup.append(node('p', `${dateLabel(career.date)} · ${budget.skillXp.toFixed(1)} skill XP and ${budget.dogXp} dog XP available this week.`, 'training-budget'), renderDogDevelopment(selectedDog));
     }
   } else {
-    setup.append(select('Dog breed', breedId, BREEDS.filter(b => isModeledBreed(b.id)).map(b => [b.id, b.name]), value => { breedId = value; }));
+    setup.append(select('Dog breed', breedId, POINTING_BREEDS.filter(b => isModeledBreed(b.id)).map(b => [b.id, b.name]), value => { breedId = value; }));
     const label = node('label', '', 'training-control'); label.append(node('span', `Dog ability · Level ${level}`));
     const slider = node('input'); slider.type = 'range'; slider.min = '1'; slider.max = '10'; slider.value = String(level); slider.setAttribute('aria-label', 'Dog ability');
     slider.addEventListener('change', () => { level = Number(slider.value); render(); }); label.append(slider); setup.append(label);

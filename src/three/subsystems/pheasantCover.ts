@@ -642,7 +642,7 @@ export class PheasantCoverSystem implements Subsystem {
       this.trackWake(ctx, slot);
       // On point the dog has pressed into the stand: the stems around it lie
       // back a little further, so a hunter walking in sees it sooner.
-      const state = this.hunt.dog(slot).state, still = state === 'pointing' || state === 'honoring';
+      const { state, flusher } = this.hunt.dog(slot), still = state === 'pointing' || (state === 'honoring' && !flusher);
       const reach = this.dogReach.value[slot];
       this.dogReach.value[slot] = reach + ((still ? 1.3 : .85) - reach) * Math.min(1, Math.max(0, dt) * (still ? 1.2 : 3));
     }

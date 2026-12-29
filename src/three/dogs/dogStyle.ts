@@ -33,6 +33,7 @@ export const DEFAULT_DOG_STYLE: Record<ModeledBreedId, DogStyle> = {
   gsp: 'smooth',
   'english-setter': 'faceted',
   griffon: 'faceted',
+  'english-cocker': 'faceted',
 };
 
 export function resolveDogStyle(value: string | null | undefined): DogStyle | null {

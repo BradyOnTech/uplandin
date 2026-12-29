@@ -1,5 +1,5 @@
 import { developmentForLevel, readDevelopment, type DogDevelopment } from './dogDevelopment';
-import { levelForXp } from './breeds';
+import { isFlusher, levelForXp } from './breeds';
 import { hunterLevelForXp } from './progression';
 import { advanceWeeks, nextSeason, startingDate, type SeasonDate } from './season';
 import { sanitizeHuntJournal, type CareerJournalEntry } from './huntJournal';
@@ -195,8 +195,10 @@ export function awardDogXp(
 }
 
 /** A dog that has yet to point a bird for this hunter. A dog from an older
- * save that was already earning experience before the record began has. */
+ * save that was already earning experience before the record began has. A
+ * flushing dog never will: its record counts flushes in the same place. */
 export function awaitsFirstPoint(dog: KennelDog): boolean {
+  if (isFlusher(dog.breedId)) return false;
   if (dog.firstPoint) return false;
   return dog.lifetime ? dog.lifetime.points === 0 : dog.xp === 0;
 }

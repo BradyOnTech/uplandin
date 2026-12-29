@@ -19,7 +19,32 @@ export function dogPoints(work: DogWork): number {
   return Math.max(work.pointFlushes, (work.points ?? 0) + (work.relocations ?? 0));
 }
 
+/** A flushing dog's tally: it puts birds up and never points them. */
+export function isFlusherWork(work: DogWork): boolean { return work.flushes !== undefined; }
+
+/** Finds, however this dog makes them: points, or for a flushing dog its flushes. */
+export function dogFinds(work: DogWork): number { return isFlusherWork(work) ? work.flushes ?? 0 : dogPoints(work); }
+
+function flusherReport(name: string, work: DogWork): DogReport {
+  const flushes = work.flushes ?? 0, sentIn = work.sentIn ?? 0;
+  const stats = [
+    { label: 'Flushes', value: flushes },
+    { label: 'Sent in', value: sentIn },
+    { label: 'Retrieves', value: work.retrieves },
+    { label: 'Broke', value: work.breaks ?? 0 },
+  ].filter((stat, i) => i < 3 || stat.value > 0);
+  const notes: string[] = [];
+  if ((work.breaks ?? 0) > 0) notes.push(`Broke and chased ${times(work.breaks!)}. Whoa (Z) sits it down as the birds go up.`);
+  if (sentIn > 0) notes.push(`Went in on your word and put up ${plural(sentIn, 'point')}.`);
+  if ((work.deadFinds ?? 0) > 0) notes.push(`Found ${plural(work.deadFinds!, 'unmarked fall')} with its nose.`);
+  if ((work.deadMisses ?? 0) > 0) notes.push(`Came up empty hunting dead ${times(work.deadMisses!)}.`);
+  if (flushes - sentIn > 0) notes.push(`Nosed out ${plural(flushes - sentIn, 'rise')} of its own, close to the gun.`);
+  if (!notes.length) notes.push('Nothing in the cover it worked. It only finds what you walk near: take it through the thick stuff.');
+  return { name, stats, notes: notes.slice(0, 3) };
+}
+
 export function dogReport(name: string, work: DogWork): DogReport {
+  if (isFlusherWork(work)) return flusherReport(name, work);
   const points = dogPoints(work);
   const stats = [
     { label: 'Points', value: points },

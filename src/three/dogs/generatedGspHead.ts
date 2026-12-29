@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { germanShorthairedPointerAppearance, type GspCoatId } from './germanShorthairedPointer';
 import { englishSetterAppearance, type EnglishSetterCoatId } from './englishSetter';
+import { englishCockerAppearance, isEnglishCockerCoatId, type EnglishCockerCoatId } from './englishCocker';
 import { griffonAppearance, griffonHash, griffonMarkerTone, type GriffonCoatId } from './griffon';
 import { GSP_HEAD_HIGH, GSP_HEAD_LITE, type GspHeadVertex } from './generatedGspHeadData';
 
@@ -64,7 +65,7 @@ export function griffonHeadVertex(v: GspHeadVertex): GspHeadVertex {
   return [x, y, z, v[3], v[4], v[5]];
 }
 
-type HeadBreed = { breed: 'gsp'; coatId: GspCoatId } | { breed: 'english-setter'; coatId: EnglishSetterCoatId }
+type HeadBreed = { breed: 'gsp'; coatId: GspCoatId } | { breed: 'english-setter'; coatId: EnglishSetterCoatId | EnglishCockerCoatId }
   | { breed: 'griffon'; coatId: GriffonCoatId };
 
 /** Authored head surface in the generated head bone's local coordinates. */
@@ -72,7 +73,7 @@ export function createGeneratedGspHead(detail: 'high' | 'lite', coatId: GspCoatI
   return createGeneratedHead(detail, { breed: 'gsp', coatId }, faceted);
 }
 
-export function createGeneratedSetterHead(detail: 'high' | 'lite', coatId: EnglishSetterCoatId, faceted = false): THREE.BufferGeometry {
+export function createGeneratedSetterHead(detail: 'high' | 'lite', coatId: EnglishSetterCoatId | EnglishCockerCoatId, faceted = false): THREE.BufferGeometry {
   return createGeneratedHead(detail, { breed: 'english-setter', coatId }, faceted);
 }
 
@@ -119,7 +120,7 @@ function createGeneratedHead(detail: 'high' | 'lite', choice: HeadBreed, faceted
       return brown.clone().lerp(deep, lock * .35);
     };
   } else {
-    const a = englishSetterAppearance(choice.coatId);
+    const a = isEnglishCockerCoatId(choice.coatId) ? englishCockerAppearance(choice.coatId) : englishSetterAppearance(choice.coatId);
     const marker = new THREE.Color(GENERATED_COAT_MARKER), primary = new THREE.Color(a.primary);
     const deep = new THREE.Color(a.primaryDeep), tan = a.tanPoint === undefined ? null : new THREE.Color(a.tanPoint);
     nose = new THREE.Color(a.nose); eye = new THREE.Color(a.eye);

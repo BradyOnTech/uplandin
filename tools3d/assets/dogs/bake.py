@@ -187,7 +187,7 @@ def low_try(dog, name, faces, flow=None):
         if name != 'hair': V, I = D.compact(V, D.islands(V, I, 240))
         p = to_head(V)
         if name == 'head':
-            found = dog.body_field(V, True)[1]; want = np.maximum(step(.026, .012, np.linalg.norm(p - dog.eye()[0], axis=1)) * .8, step(dog.z(.134), dog.z(.146), p[:, 2]) * step(-.055, -.045, p[:, 1]) * .62); want = np.maximum(want, .35 * step(.03, .06, p[:, 2])); want = np.maximum(np.maximum(want, .40 * dog.on_ear(V, found)), .20)
+            found = dog.body_field(V, True)[1]; want = np.maximum(step(.026, .012, np.linalg.norm(p - dog.eye()[0], axis=1)) * .8, step(dog.z(.134), dog.z(.146), p[:, 2]) * step(-.055, -.045, p[:, 1]) * .62); want = np.maximum(want, .35 * step(.03, .06, p[:, 2])); want = np.maximum(np.maximum(want, .40 * dog.pick(1, 1, 1, 1.5) * dog.on_ear(V, found)), .20)
         elif name == 'hair':
             # Only what stands clear of the skin; its roots sink into the quads beneath.
             V, I = D.compact(V, I[(dog.bare_field(V)[I] > -.0015).any(1)]); V, I = D.compact(V, D.islands(V, I, 60)); want = np.full(len(V), .2, F)

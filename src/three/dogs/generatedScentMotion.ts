@@ -23,12 +23,22 @@ export interface GeneratedFieldIntent {
   pointNear?: number;
   /** Following foot scent along the ground rather than winding a bird. */
   roading?: boolean;
+  /** A flushing dog: it never points, sets or stalks. */
+  flusher?: boolean;
+  /** Stopped, a flushing dog sits ("hup"): for a point, a command, or the birds in the air. */
+  sitting?: boolean;
 }
 
-export type GeneratedFieldPerformance = 'neutral' | 'search' | 'checking' | 'locating' | 'stalking' | 'locking' | 'point' | 'waiting' | 'marking';
+export type GeneratedFieldPerformance = 'neutral' | 'search' | 'checking' | 'locating' | 'stalking' | 'locking' | 'point' | 'waiting' | 'marking' | 'driving';
 
 export function fieldPerformance(intent: GeneratedFieldIntent | undefined): GeneratedFieldPerformance {
   if (!intent) return 'neutral';
+  if (intent.flusher) {
+    if (intent.state === 'flushing') return 'driving';
+    if (intent.state === 'honoring') return intent.sitting ? 'waiting' : 'neutral';
+    // It makes game with its whole tail, right up to the bird.
+    if (intent.state === 'tracking' && !intent.waitingForHandler && intent.scentStage !== 'none') return intent.scentStage === 'checking' ? 'checking' : 'locating';
+  }
   // A creeping pup has broken its point: it walks the step low and intent,
   // then sets up again. A backing dog walks in behind the point the same way.
   if ((intent.state === 'pointing' || intent.state === 'honoring') && intent.creeping) return 'stalking';
@@ -134,6 +144,13 @@ export class GeneratedScentMotion {
         // Tail up and feathering fast: a dog making game, readable at range.
         tailPitch = .3;
         tailYaw = Math.sin(progress * Math.PI * 2) * .05 * (1 - progress) + Math.sin(this.elapsed * 17) * .13;
+        // A spaniel's whole back end says so.
+        if (intent?.flusher) { neckPitch = .42; headPitch = -.20; reach = .05; tailPitch = .16; tailYaw = Math.sin(this.elapsed * 31) * .52; }
+        break;
+      case 'driving':
+        // In on the bird flat out: neck stretched, nose down to it.
+        neckPitch = .34; headPitch = -.26; reach = .07; height = -.03;
+        yaw = bearing; tailPitch = .30; tailYaw = Math.sin(this.elapsed * 34) * .34;
         break;
       case 'stalking':
       case 'locking':
@@ -155,6 +172,12 @@ export class GeneratedScentMotion {
         neckPitch = -.12; headPitch = .09; height = .012; reach = .018;
         yaw = bearing; tailPitch = -.06;
         break;
+    }
+    // Sitting, the tail lies along the ground and sweeps it, hardest with birds in front of it.
+    if (intent?.sitting) {
+      const keen = this.performance === 'waiting' ? 1 : this.performance === 'marking' ? .35 : .5;
+      neckPitch = this.performance === 'marking' ? -.10 : -.04; headPitch = 0; reach = 0; height = 0; tailPitch = 0;
+      tailYaw = Math.sin(this.elapsed * (8 + 6 * keen)) * .34 * keen;
     }
     // First scent and the flush both snap the head up.
     const blend = reset ? 1 : 1 - Math.exp(-Math.max(0, dt) * (this.performance === 'checking' || this.performance === 'marking' ? 18 : 11));

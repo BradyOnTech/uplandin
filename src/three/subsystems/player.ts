@@ -1,5 +1,6 @@
 import { ShallowWater, wadingSpeedMultiplier } from '../../game/shallowWater';
 import * as THREE from 'three';
+import type { HandlerCommandKind } from '../../game/dog';
 import { unlockAudio, playFootstep } from '../../audio';
 import { onRoute, stepSurface } from '../sound/stepSounds';
 import { PROPERTY_PX_TO_M, type GroundSample } from '../../game/landscape';
@@ -62,7 +63,7 @@ export class PlayerSystem implements Subsystem {
   private middleLook = false;
   private touchLookCloser = false;
   /** Dog commands pressed since the hunt last read them. */
-  private commandQueue: Array<'whoa' | 'release' | 'cast' | 'dead'> = [];
+  private commandQueue: Array<HandlerCommandKind> = [];
   private abort = new AbortController();
   private touchMove: { id: number; x: number; y: number; dx: number; dy: number; running:boolean } | null = null;
   private touchLook: { id: number; x: number; y: number } | null = null;
@@ -124,7 +125,7 @@ export class PlayerSystem implements Subsystem {
     signal.addEventListener('abort', clear, { once:true });
     ctx.events.addEventListener('hunt-action', ((event: CustomEvent) => {
       if (!ctx.paused && event.detail === 'recall') this.recallPending = true;
-      if (!ctx.paused && ['whoa', 'release', 'cast', 'dead'].includes(event.detail)) this.commandQueue.push(event.detail);
+      if (!ctx.paused && ['whoa', 'release', 'cast', 'dead', 'flush'].includes(event.detail)) this.commandQueue.push(event.detail);
     }) as EventListener, { signal });
     window.addEventListener('blur', clear, { signal });
     // A bird erupting at the hunter's feet makes them flinch: a short jerk of
@@ -250,7 +251,7 @@ export class PlayerSystem implements Subsystem {
       && ((keyboardMoving && (this.keys.has('ShiftLeft') || this.keys.has('ShiftRight'))) || !!this.touchMove?.running || this.pad.running);
   }
   consumeRecall(): boolean { const pending = this.recallPending; this.recallPending = false; return pending; }
-  consumeCommands(): Array<'whoa' | 'release' | 'cast' | 'dead'> { return this.commandQueue.splice(0); }
+  consumeCommands(): Array<HandlerCommandKind> { return this.commandQueue.splice(0); }
   setHuntHeading(ctx: Ctx, heading: number): void { this.yaw = -heading - Math.PI / 2; this.place(ctx); }
   /** Capture and review poses. `lift` raises the eye above its standing
    * height for map-review overviews; ordinary play always passes zero. */

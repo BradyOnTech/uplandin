@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { playBlip, unlockAudio } from '../audio';
-import { BREEDS, DOG_NAMES, type BreedConfig } from '../game/breeds';
+import { POINTING_BREEDS, DOG_NAMES, type BreedConfig } from '../game/breeds';
 import { addDogToKennel, loadCareer, saveCareer, setActiveDog } from '../game/career';
 import { configureLogicalViewport } from './logicalViewport';
 import {
@@ -87,9 +87,9 @@ export class BreedScene extends Phaser.Scene {
     configureLogicalViewport(this);
     this.fromKennel = data.fromKennel ?? false;
     this.selectedIndex = data.resume
-      ? Math.max(0, BREEDS.findIndex((breed) => breed.id === data.resume?.breedId))
+      ? Math.max(0, POINTING_BREEDS.findIndex((breed) => breed.id === data.resume?.breedId))
       : 0;
-    this.listStart = Math.max(0, Math.min(this.selectedIndex, BREEDS.length - VISIBLE_BREEDS));
+    this.listStart = Math.max(0, Math.min(this.selectedIndex, POINTING_BREEDS.length - VISIBLE_BREEDS));
     this.puppyName = data.resume?.name ?? '';
     this.phase = data.resume ? 'name' : 'breed';
 
@@ -99,7 +99,7 @@ export class BreedScene extends Phaser.Scene {
   }
 
   private selectedBreed(): BreedConfig {
-    return BREEDS[this.selectedIndex];
+    return POINTING_BREEDS[this.selectedIndex];
   }
 
   private renderBreedScreen(): void {
@@ -122,7 +122,7 @@ export class BreedScene extends Phaser.Scene {
         .setInteractive({ useHandCursor: true })
         .on('pointerover', () => {
           const index = this.listStart + slot;
-          if (index < BREEDS.length) {
+          if (index < POINTING_BREEDS.length) {
             this.selectedIndex = index;
             this.refreshBreedScreen();
           }
@@ -131,7 +131,7 @@ export class BreedScene extends Phaser.Scene {
           unlockAudio();
           playBlip();
           const index = this.listStart + slot;
-          if (index < BREEDS.length) {
+          if (index < POINTING_BREEDS.length) {
             this.selectedIndex = index;
             this.refreshBreedScreen();
           }
@@ -171,7 +171,7 @@ export class BreedScene extends Phaser.Scene {
 
     this.listRows.forEach((row, slot) => {
       const index = this.listStart + slot;
-      const breed = BREEDS[index];
+      const breed = POINTING_BREEDS[index];
       row.box.setVisible(Boolean(breed));
       row.name.setVisible(Boolean(breed));
       row.portrait.setVisible(Boolean(breed));
@@ -312,12 +312,12 @@ export class BreedScene extends Phaser.Scene {
       this.goBack();
     } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       const dir = event.key === 'ArrowUp' ? -1 : 1;
-      this.selectedIndex = (this.selectedIndex + dir + BREEDS.length) % BREEDS.length;
+      this.selectedIndex = (this.selectedIndex + dir + POINTING_BREEDS.length) % POINTING_BREEDS.length;
       playBlip();
       this.refreshBreedScreen();
     } else if (event.key === 'PageUp' || event.key === 'PageDown') {
       const dir = event.key === 'PageUp' ? -VISIBLE_BREEDS : VISIBLE_BREEDS;
-      this.selectedIndex = Phaser.Math.Clamp(this.selectedIndex + dir, 0, BREEDS.length - 1);
+      this.selectedIndex = Phaser.Math.Clamp(this.selectedIndex + dir, 0, POINTING_BREEDS.length - 1);
       playBlip();
       this.refreshBreedScreen();
     } else if (event.key === 'Enter' || event.key === ' ') {

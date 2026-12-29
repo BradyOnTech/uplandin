@@ -59,7 +59,7 @@ const at = new THREE.Vector3(), low = new THREE.Vector3(), high = new THREE.Vect
 /** Record where a dog's parts are this frame, from its bones' world matrices. */
 export function writeDogShade(slot: number, joints: Readonly<Record<string, THREE.Object3D>>, root: THREE.Object3D): void {
   if (slot >= DOGS) return;
-  const start = slot * STRIDE * 4, scale = root.scale.x;
+  const start = slot * STRIDE * 4, scale = root.scale.x * (root.parent?.scale.x ?? 1);
   low.setScalar(Infinity); high.setScalar(-Infinity);
   let i = start + 4;
   for (const part of BODY) for (const [name, x, y, z, radius] of part) {

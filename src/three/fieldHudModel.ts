@@ -53,6 +53,8 @@ export interface LocatorDog {
   carryingBirdId: number | null;
   waitingForHandler?: boolean;
   searchAreaChecked?: boolean;
+  /** A flushing dog: it gives no point. */
+  flusher?: boolean;
   raptorDuty?: 'guarding' | 'approaching' | null;
 }
 

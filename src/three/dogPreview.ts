@@ -708,7 +708,8 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
   }
   function applyPose(speed: number): void {
     for (const p of panels) {
-      p.dog.state = pose === 'point' ? 'pointing' : speed > .03 ? 'quartering' : 'heel';
+      // A flushing dog sits where the others point.
+      p.dog.state = pose === 'point' ? (p.dog.flusher ? 'honoring' : 'pointing') : speed > .03 || p.dog.flusher ? 'quartering' : 'heel';
       p.dog.gait = speed <= .03 ? 'still' : speed < 1.4 ? 'track' : speed >= 4.8 ? 'run' : 'trot';
       p.dog.pointedBirdId = pose === 'point' ? 1 : null;
       p.dog.scentStage = 'none'; p.dog.scentProgress = 0;
@@ -731,8 +732,11 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     const count = Math.max(1, panels.length);
     const view = layout.panels[0];
     const aspect = view?.aspect ?? 1;
+    // A small dog by itself is looked at from nearer; beside a big one it shows its size.
+    const near = panels.length === 1 && panels[0].dog.flusher ? .8 : 1;
     if (scenic) {
-      const framing = previewFraming(aspect, count, view?.height ?? 420);
+      const seen = previewFraming(aspect, count, view?.height ?? 420);
+      const framing = { ...seen, distance: seen.distance * near, targetY: seen.targetY - .38 * (1 - near) };
       camera.fov = framing.fov;
       controls.target.set(0, framing.targetY, travel + framing.targetZ);
       camera.position.set(
@@ -742,9 +746,9 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
       );
     } else {
       const wide = panels.length > 1 && layoutHeight < layoutWidth * 1.2;
-      const distance = wide ? 3.3 : panels.length > 1 ? 3.1 : 2.7;
+      const distance = (wide ? 3.3 : panels.length > 1 ? 3.1 : 2.7) * near;
       const direction = new THREE.Vector3(.72, .3, .64).normalize();
-      controls.target.set(0, .42, .12 + travel);
+      controls.target.set(0, .42 * near, .12 * near + travel);
       camera.position.copy(controls.target).addScaledVector(direction, distance);
     }
     controls.update();
@@ -767,6 +771,11 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     renderer.setScissorTest(true);
     layout.panels.forEach((view, i) => {
       const p = panels[i]; if (!p) return;
+      // Over nothing at all, the long hair has to carry its own opacity into the picture.
+      if (!scenic) p.scene.traverse(node => {
+        const material = (node as THREE.Mesh).material as THREE.Material | undefined;
+        if (material?.name === 'Dog hair') { material.blendSrcAlpha = THREE.OneFactor; material.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; }
+      });
       p.camera.position.copy(camera.position); p.camera.quaternion.copy(camera.quaternion);
       p.camera.fov = camera.fov; p.camera.aspect = view.aspect; p.camera.updateProjectionMatrix();
       renderer.setViewport(view.left, view.bottom, view.width, view.height);

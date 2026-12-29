@@ -131,7 +131,7 @@ export function mountPadSettings(settings: HTMLElement | null, guide: HTMLElemen
   }
   if (guide) {
     const lines: [string, string][] = falconry ? [['Sticks', 'Walk and look; click the left stick to run'], ['RT', 'Slip the hawk'], ['A', 'Pick up the hawk'], ['X', 'Recall the hawk'], ['Y', 'Follow the hawk'], ['B', 'Whistle the dog'], ['LB', 'Hold to look closer'], ['View · Menu', 'Survey map · Pause']]
-      : [['Sticks', 'Walk and look; click the left stick to run'], ['LT · RT', 'Hold to raise the gun · Shoot'], ['X', 'Reload'], ['LB', 'Hold to look closer'], ['B', 'Whistle: recall, or send on from heel'], ['D-pad ↓ ↑', 'Whoa · Hunt on'], ['D-pad → ←', 'Cast where you face · Dead bird'], ['RB', 'Two dogs: talk to one, or both'], ['Right stick click', 'Photo mode'], ['View · Menu', 'Survey map · Pause']];
+      : [['Sticks', 'Walk and look; click the left stick to run'], ['LT · RT', 'Hold to raise the gun · Shoot'], ['X', 'Reload'], ['LB', 'Hold to look closer'], ['B', 'Whistle: recall, or send on from heel'], ['D-pad ↓ ↑', 'Whoa · Hunt on'], ['A', 'Good dog, or send the flusher in'], ['D-pad → ←', 'Cast where you face · Dead bird'], ['RB', 'Two dogs: talk to one, or both'], ['Right stick click', 'Photo mode'], ['View · Menu', 'Survey map · Pause']];
     const card = document.createElement('section');
     card.tabIndex = 0; card.className = 'field-help-card pad-instructions'; card.setAttribute('aria-labelledby', 'help-pad-title');
     card.innerHTML = `<p class="field-help-kicker">Controller</p><h4 id="help-pad-title">On a gamepad</h4><dl class="field-help-keys">${lines.map(([key, words]) => `<div><dt><kbd>${key}</kbd></dt><dd>${words}</dd></div>`).join('')}</dl>`;

@@ -59,6 +59,13 @@ const EYES_YAW = .60, EYES_PITCH = .38, EYES_RATE = 24;
 /** Lower than this over the ground (m), the nose is held up out of it. */
 const NOSE_CLEAR = .045;
 
+/** Sitting: how far the back tips up (rad), how much of the rest the loin tucks, how far the shoulders settle (m),
+ * where the hind paws come in under it (m, across and along), and how flat the hocks lie (rad). */
+const SIT_PITCH = .60, SIT_TUCK = .26, SIT_SETTLE = .035, SIT_ACROSS = .098, SIT_ALONG = -.075, SIT_HOCK = -1.42;
+/** How long a dog takes to sit, and to be up again (s). */
+const SIT_S = .40, RISE_S = .20;
+const SHOULDER = new THREE.Vector3(0, .515, .205);
+
 const GAIT_RANK: Record<LocomotionGait, number> = { walk: 0, trot: 1, canter: 2, gallop: 3, bound: 3 };
 // Retain the generated dog's established pace centers, but require a real
 // acceleration/deceleration through a band before changing footfall law.
@@ -125,7 +132,7 @@ export class GeneratedFieldMotion {
   private boundStride=BOUND_STRIDE;
   readonly scentMotion=new GeneratedScentMotion();
   private bodySupport=new GeneratedBodySupport();
-  private earGravity=new GeneratedEarGravity();
+  private earGravity:GeneratedEarGravity;
   private tailFollow=new GeneratedTailFollow();
   private hairSwing=new GeneratedHairSwing();
   readonly mouthMotion=new GeneratedMouthMotion();
@@ -149,6 +156,11 @@ export class GeneratedFieldMotion {
   /** How low the point has sunk (m), and how far the head is turned to its bird over the trunk (rad). */
   private sink=0;
   private twist=0;
+  /** How far into a sit (0..1), and where the hind paws were when it began. */
+  private sit=0;
+  private sitFrom=[new THREE.Vector3(),new THREE.Vector3()];
+  private shoulder=new THREE.Vector3();
+  private shoulderWas=new THREE.Vector3();
   /** How far into a careful stalk (0..1). */
   private stalk=0;
   /** Where the eyes are in the head now (rad). */
@@ -187,6 +199,7 @@ export class GeneratedFieldMotion {
     this.scentMotion.setBreed(this.breedMotion);
     this.vigor=this.breedVigor();
     this.character=new GeneratedCharacter(this.asset.root.userData.breedId);
+    this.earGravity=new GeneratedEarGravity(this.asset.root.userData.breedId==='english-cocker');
     this.character.setReducedMotion(this.reducedMotion);
     // Torso support has its own continuous response; blending its solved
     // position a second time would accumulate the ribcage pivot offset.
@@ -214,7 +227,7 @@ export class GeneratedFieldMotion {
       this.pivotSteps.reset();
       this.gaitBody.reset();
       this.vitality.reset();
-      this.stalk=this.sink=this.twist=this.stepIn=this.stepTaken=0;
+      this.stalk=this.sink=this.twist=this.stepIn=this.stepTaken=this.sit=0;
       this.think('neutral',true,distance/Math.max(dt,1e-3),!!retrieve,depth,field,dt);
       this.mouthMotion.update(this.asset.joints.jaw,retrieve?.stage==='carry'?retrieve:undefined,dt);
       this.earGravity.update(this.asset.joints,dt,!this.placed||!wasSwimming||distance>3,this.character.ears);
@@ -399,13 +412,25 @@ export class GeneratedFieldMotion {
         this.transitionRaised=false;posedFoot=-1;
       }
     }
-    const pivotEligible=!reset&&!moving&&!skidding&&!blending&&posedFoot<0&&action!=='pickup';
+    const sitting=!!field?.sitting&&!moving&&!retrieve&&!point&&slam===null&&this.pointPresence===0;
+    if(sitting&&this.sit===0)this.sitFrom.forEach((from,k)=>{if(this.feet[k+2].initialized)from.copy(this.feet[k+2].target);else this.asset.paws[k+2].getWorldPosition(from);});
+    this.sit=reset?(sitting?1:0):THREE.MathUtils.clamp(this.sit+(sitting?Math.max(0,dt)/SIT_S:-Math.max(0,dt)/RISE_S),0,1);
+    const seated=this.sit*this.sit*(3-2*this.sit);
+    const pivotEligible=!sitting&&!reset&&!moving&&!skidding&&!blending&&posedFoot<0&&action!=='pickup';
     if(pivotEligible)this.asset.paws.forEach((paw,i)=>paw.getWorldPosition(this.pivotNominal[i]));
     const plannedPivot=this.pivotSteps.update(this.feet,this.pivotNominal,x,z,yaw,signedTurnRate,dt,
       pivotEligible,this.contact,()=>this.nextPlantId++);
     // Climbing or dropping off a steep face a dog shortens its action.
     const gaitBody=this.gaitBody.update(this.gait,this.cycle,this.lead,this.vigor*(1-.5*this.bodySupport.grade),moving,dt,reset);
     this.feet.forEach((foot,i)=>{
+      if(sitting&&i>1){
+        // The hind paws come in under it as its quarters go down.
+        const across=(i===2?-1:1)*SIT_ACROSS;
+        foot.goal.set(x+Math.cos(yaw)*across+Math.sin(yaw)*SIT_ALONG,0,z-Math.sin(yaw)*across+Math.cos(yaw)*SIT_ALONG);foot.goal.y=this.contact(foot.goal.x,foot.goal.z)+.023;
+        foot.target.lerpVectors(this.sitFrom[i-2],foot.goal,seated);foot.target.y+=Math.sin(Math.PI*seated)*.018;
+        if(!foot.locked){foot.locked=true;foot.plantId=this.nextPlantId++;}
+        foot.step=0;foot.initialized=true;this.groundNormal(foot.target.x,foot.target.z,foot.normal);return;
+      }
       if(plannedPivot){this.groundNormal(foot.target.x,foot.target.z,foot.normal);return;}
       this.asset.paws[i].getWorldPosition(this.nominal);
       // Stepping down to a bird, the forepaws go on ahead to stand under the chest that is coming over them.
@@ -481,6 +506,7 @@ export class GeneratedFieldMotion {
     this.feet.forEach((foot,i)=>{
       if(foot.step>0){const fold=Math.sin(Math.PI*foot.step);this.asset.lean[i]+=(.6-this.asset.lean[i])*fold;this.asset.sole[i]=.5*fold;}
       else if(foot.locked)this.asset.sole[i]=0;
+      if(seated>0&&i>1)this.asset.lean[i]=THREE.MathUtils.lerp(this.asset.lean[i],SIT_HOCK,seated);
     });
     // The neck and head are remembered before the stride's nod is laid on
     // them: a change of gait blends from here, and must not count it twice.
@@ -492,7 +518,7 @@ export class GeneratedFieldMotion {
     const bend=THREE.MathUtils.clamp(this.curve*BEND_SPAN,-BEND_MOST,BEND_MOST);
     const gaitLift=this.gaitBody.apply(this.asset,-bend);
     // Standing about, it eases its weight; set on birds or a command, hardly at all.
-    const performance=fieldPerformance(field),easy=!moving&&!point&&!retrieve&&slam===null&&this.stillFor>.5&&!this.reducedMotion?performance==='neutral'||performance==='search'?1:.3:0;
+    const performance=fieldPerformance(field),easy=!moving&&!point&&!retrieve&&slam===null&&this.stillFor>.5&&!this.reducedMotion?(performance==='neutral'||performance==='search'?1:.3)*(1-this.sit):0;
     this.atEase=reset?0:THREE.MathUtils.lerp(this.atEase,easy,1-Math.exp(-Math.max(0,dt)*(easy?1.6:7)));
     this.easeClock+=Math.max(0,dt);
     this.gaitBody.ease(this.asset,this.atEase*(1-this.pointPresence),this.easeClock);
@@ -537,7 +563,8 @@ export class GeneratedFieldMotion {
     const breathHeave=this.vitality.heave;
     this.asset.joints.body.position.y+=breathHeave;
     // Store the smoothed carriage only: the leap and crouch are re-applied.
-    this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift-bowLift+crouch-breathHeave;
+    if(seated>0)this.sitDown(seated);
+    else this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift-bowLift+crouch-breathHeave;
     // A planted paw the leg can no longer reach (a gait change out of tall
     // cover, a break off point) is picked up and put down again, not dragged.
     if(moving&&!skidding)this.feet.forEach((foot,i)=>{
@@ -630,6 +657,19 @@ export class GeneratedFieldMotion {
     this.stillFor=moving||reset?0:this.stillFor+Math.max(0,dt);
     this.lastYaw=yaw;
     this.last.set(x,ground,z);this.placed=true;
+  }
+  /** Once the head has turned to look at something, its ears hang again from where it ended up. */
+  hangEars(){this.earGravity.rehang(this.asset.joints);}
+  /** Quarters down, forelegs straight: the back tips up about the shoulders and the loin rounds to put the seat on the ground. */
+  private sitDown(t:number){
+    const {body,spine,loin,pelvis,neck,head,tail}=this.asset.joints;
+    this.shoulderWas.copy(SHOULDER).applyQuaternion(body.quaternion);
+    body.rotation.x-=SIT_PITCH*t;
+    this.shoulder.copy(SHOULDER).applyQuaternion(body.quaternion);
+    body.position.add(this.shoulderWas).sub(this.shoulder);body.position.y-=SIT_SETTLE*t;
+    spine.rotation.x-=SIT_TUCK*.2*t;loin.rotation.x-=SIT_TUCK*.35*t;pelvis.rotation.x-=SIT_TUCK*.45*t;
+    // The head stays level and looks where it looked.
+    neck.rotation.x+=SIT_PITCH*.50*t;head.rotation.x+=SIT_PITCH*.38*t;tail.rotation.x+=(SIT_PITCH+SIT_TUCK)*.55*t;
   }
   /** Bring the dog's own mind up to date with what it is doing. */
   private think(performance:CharacterInput['performance'],moving:boolean,speed:number,mouthFull:boolean,depth:number,field:GeneratedFieldIntent|undefined,dt:number){

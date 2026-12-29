@@ -1,5 +1,5 @@
 import { AREAS } from './areas';
-import { BREEDS } from './breeds';
+import { BREEDS, isFlusher } from './breeds';
 import {
   awaitsFirstPoint,
   inLastSeason,
@@ -24,7 +24,7 @@ import { dateLabel, type SeasonDate } from './season';
  */
 
 export type DogRecordStatus = 'lead' | 'bracemate' | 'kennel' | 'last-season' | 'retired';
-export type DogRecordFirstPointState = 'recorded' | 'ahead' | 'predates-record';
+export type DogRecordFirstPointState = 'recorded' | 'ahead' | 'predates-record' | 'none';
 export type DogRecordLifetimeNote = 'recorded' | 'empty' | 'unrecorded';
 
 export interface DogRecordPartner {
@@ -96,6 +96,8 @@ export interface DogFieldRecord {
   lastSeason: number | null;
   retiredSeason: number | null;
   retiredSeasons: number | null;
+  /** A flushing dog: its finds are flushes, and it has no first point. */
+  flusher: boolean;
   firstPointState: DogRecordFirstPointState;
   firstPoint: {
     huntNumber: number;
@@ -284,7 +286,7 @@ export function buildDogRecord(career: Career, dogOrId: KennelDog | string): Dog
   const firstDay = first ? days.find((day) => day.huntNumber === first.huntNumber
     && day.areaId === first.areaId) ?? null : null;
   const firstPointState: DogRecordFirstPointState = first ? 'recorded'
-    : awaitsFirstPoint(dog) ? 'ahead' : 'predates-record';
+    : isFlusher(dog.breedId) ? 'none' : awaitsFirstPoint(dog) ? 'ahead' : 'predates-record';
 
   const placeMap = new Map<string, DogRecordPlace>();
   for (const day of days) {
@@ -331,7 +333,7 @@ export function buildDogRecord(career: Career, dogOrId: KennelDog | string): Dog
   } : null;
   const lifetime = dog.lifetime ? { ...dog.lifetime } : null;
   const lifetimeNote: DogRecordLifetimeNote = lifetime ? 'recorded'
-    : awaitsFirstPoint(dog) ? 'empty' : 'unrecorded';
+    : awaitsFirstPoint(dog) || (isFlusher(dog.breedId) && dog.xp === 0) ? 'empty' : 'unrecorded';
   const status = statusOf(career, dog);
   return {
     dogId: dog.id,
@@ -345,6 +347,7 @@ export function buildDogRecord(career: Career, dogOrId: KennelDog | string): Dog
     lastSeason: dog.lastSeason ?? null,
     retiredSeason: dog.retiredSeason ?? null,
     retiredSeasons: isRetired(dog) ? seasonsHunted(dog) : null,
+    flusher: isFlusher(dog.breedId),
     firstPointState,
     firstPoint: first && firstArea ? {
       huntNumber: first.huntNumber,

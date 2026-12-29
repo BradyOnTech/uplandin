@@ -33,18 +33,24 @@ export type DogState =
   /** Stopped on the handler's "whoa"; stands until released or whistled in. */
   | 'whoa'
   /** Sent to "dead bird": hunting a fall it did not mark. */
-  | 'seeking';
+  | 'seeking'
+  /** A flushing dog driving in to put its birds up. */
+  | 'flushing';
 
 /**
  * What the handler can tell the dog. Every command is heard only within the
  * whistle's carry. Targets are property positions chosen by the adapter
  * (where the hunter is facing or looking).
  */
-export type HandlerCommandKind = 'whoa' | 'release' | 'cast' | 'dead';
+export type HandlerCommandKind = 'whoa' | 'release' | 'cast' | 'dead' | 'flush';
 /** `to` is the one dog of a brace it is meant for; without it, every dog. */
-export interface HandlerCommand { kind: HandlerCommandKind; target?: Vec2; to?: number }
+export interface HandlerCommand {
+  kind: HandlerCommandKind; target?: Vec2; to?: number;
+  /** The bird a packmate is pointing, for the dog sent in to put it up. */
+  birdId?: number;
+}
 /** The dog's answer, for handler feedback. */
-export type CommandResponse = 'stopped' | 'steadied' | 'released' | 'relocating' | 'cast' | 'hunting-dead' | 'busy' | 'out-of-earshot';
+export type CommandResponse = 'stopped' | 'steadied' | 'released' | 'relocating' | 'cast' | 'hunting-dead' | 'sent-in' | 'busy' | 'out-of-earshot';
 
 /** Moments of dog work worth reporting after the hunt. */
 export type DogLogKind = 'point' | 'back' | 'break' | 'bump' | 'creep' | 'relocated' | 'unproductive'
@@ -90,6 +96,34 @@ const BACK_NEAR = 11;
 const BACK_PACE = 1.15 / PROPERTY_PX_TO_M;
 const BACK_EASE_MS = 7000;
 const BACK_BIRD_MARGIN = 2;
+/** A flushing dog hunts this near the gun (yd), whatever the ground or the
+ * dog-range setting: a bird it puts up must be a bird in range. */
+export const FLUSHER_RANGE = 13;
+/** It drives in on a bird only with the gun this near it (yd), and sits to
+ * wait for the hunter otherwise, this long before it gives the bird up. */
+export const FLUSHER_GUN_REACH = 12;
+const FLUSHER_WAIT_MS = 14_000;
+/** It hunts by quartering close under the gun, not by casting for body scent
+ * across the wind, so on open ground it winds a bird from only this share of
+ * a pointing dog's distance, and passes most of what a wide dog would find.
+ * Rooting through heavy pheasant cover, it gives nothing away. */
+const FLUSHER_OPEN_NOSE = .21;
+/** Where it sits to wait (yd from the bird). */
+const FLUSHER_SIT_OFF = 6;
+/** How near it must get to a bird to put it up (yd). */
+const FLUSH_CONTACT = 1.4;
+/** A driving dog that cannot catch up with a runner leaves it after this. */
+const FLUSH_DRIVE_MS = 9000;
+/** It passes a dog on point this wide (yd). */
+const POINT_BERTH = 2.4;
+/** While a packmate points it sits off the hunter's side (yd across, and yd
+ * ahead, in the hunter's view), but never up level with the point. */
+const FLUSHER_SIDE = 1.9;
+const FLUSHER_FORWARD = 2.3;
+const FLUSHER_BEHIND_POINT = 1.5;
+/** It takes the left, away from the gun, unless the right is this much nearer (yd). */
+const FLUSHER_LEFT_BIAS = 3;
+const FLUSHER_SIDE_SLACK = 1.4;
 /** Two dogs hunting this close (yd) drift apart. */
 const PACKMATE_ROOM = 10;
 
@@ -479,6 +513,8 @@ export interface DogEnv {
   trails?: readonly AreaTrail[];
   /** Shared ground score so the dog chooses habitat that fits this property. */
   coverAffinity?: (point: Vec2) => number;
+  /** Whether a bird sits in the heavy cover a flushing dog is made for. */
+  heavyCover?: (bird: Bird) => boolean;
   /** Property hunting language, supplied by the shared adapter. */
   huntStyle?: HuntStyle;
   /** Exact property id; removes ambiguity when several maps share a style. */
@@ -530,6 +566,8 @@ export class Dog {
   heading: number;
   /** Set when the dog bumps a bird (creep or breaking); the scene flushes it wild. */
   bumpedBirdId: number | null = null;
+  /** The bird it bumped is one it was working to put up: a flushing dog's job. */
+  putUp = false;
   staminaMs: number;
   readonly maxStaminaMs: number;
   /** True after breaking chase: the next retrieve needs a search first. */
@@ -618,7 +656,15 @@ export class Dog {
   /** This dog has worked, or passed over, that piece of cover. */
   hasChecked(key: string): boolean { return this.checkedLocalBeats.has(key); }
   /** The hidden bird whose scent the dog is working, while it works it. */
-  get workingBirdId(): number | null { return this.state === 'tracking' ? this.scentTargetId : null; }
+  get workingBirdId(): number | null { return this.state === 'tracking' ? this.scentTargetId : this.flushTargetId; }
+  /** This dog flushes its birds; it never points them. */
+  get flusher(): boolean { return this.profile.breed.role === 'flusher'; }
+  /** Sitting at the hunter's side by a point, to be sent in. */
+  get readyToFlush(): boolean { return this.flusher && this.state === 'honoring'; }
+  private flushTargetId: number | null = null;
+  private flushMsLeft = 0;
+  private flusherWaitMs = 0;
+  private sideMoving = false;
   /** ms left of the first-scent freeze. */
   private scentStageMs = 0;
   private scentStageTotalMs = 0;
@@ -781,7 +827,8 @@ export class Dog {
     const t = this.scentClockMs / 1000, phase = bird.id * 2.39996;
     const gust = .5 + .5 * Math.sin(t * 1.9 + phase) * Math.sin(t * .73 + phase * 1.7);
     const running = bird.runs && (bird.restingMs > 0 || bird.runEnergy < RUNNER_MAX_ENERGY);
-    return reach * FIELD_LIVE_SCENT_SCALE * (running ? FIELD_FOOT_SCENT : 1) *
+    const close = this.flusher && !env.heavyCover?.(bird) ? FLUSHER_OPEN_NOSE : 1;
+    return reach * close * FIELD_LIVE_SCENT_SCALE * (running ? FIELD_FOOT_SCENT : 1) *
       (FIELD_SCENT_GUST_FLOOR + (1 - FIELD_SCENT_GUST_FLOOR) * gust);
   }
 
@@ -974,6 +1021,19 @@ export class Dog {
       if (airborne || env.waitForRetrieve) return;
       this.markingBirdIds = [];
       this.state = 'quartering'; // The normal retrieve/search priorities resume below.
+    }
+
+    if (this.state === 'flushing') {
+      if (this.driveIn(dtMs, birds, env)) return;
+    } else this.flushTargetId = null;
+
+    if (this.flusher && env.honorPoint && !birds.some(b => b.state === 'downed' && !b.fallPending)
+      && (this.state === 'quartering' || this.state === 'tracking' || this.state === 'honoring')) {
+      // A bird dog has them: the flushing dog comes in to the gun, sits, and
+      // walks up at the hunter's side until sent.
+      if (this.state !== 'honoring') { this.state = 'honoring'; this.resetScentApproach(); this.clearDirection(); }
+      this.waitAtSide(dt, movementDt, env.honorPoint, env);
+      return;
     }
 
     // Backing a packmate's point: stand and face it until the point
@@ -1194,7 +1254,7 @@ export class Dog {
     // A packmate is on point within sight: a finished dog stops and backs.
     // Soft young dogs may fail the roll and keep hunting — stealing the
     // point, with all the bumping that invites.
-    if (env.honorPoint && this.seesPoint(dtMs, env.honorPoint, env)) {
+    if (!this.flusher && env.honorPoint && this.seesPoint(dtMs, env.honorPoint, env)) {
       if (!this.honorRolled) {
         this.honorRolled = true;
         this.willHonor = this.rng() >= breedBreakChance(this.profile.breed, this.skill('steadiness'));
@@ -1258,7 +1318,7 @@ export class Dog {
         this.scentLostMs = 0;
         if ((this.scentStage === 'stalking' || this.scentStage === 'locking') &&
           (birdDistance > POINT_SETTLE_RANGE + 8 ||
-            (this.scentCloseOrigin && dist(this.scentCloseOrigin, bird.pos) > 3))) {
+            (!this.flusher && this.scentCloseOrigin && dist(this.scentCloseOrigin, bird.pos) > 3))) {
           this.startScentStage('locating', style.locateMs);
         }
       }
@@ -1358,6 +1418,26 @@ export class Dog {
         // movementScale can slow 3D presentation without desynchronizing it.
         const d = dist(this.pos, bird.pos);
         this.scentProgress = clamp(1 - (d - POINT_SETTLE_RANGE) / (fieldScent ? 5 : Math.max(1, SCENT_RADIUS - POINT_SETTLE_RANGE)), 0, 1);
+        if (this.flusher) {
+          // No point from this one. With the gun up it goes straight in; with
+          // the hunter too far back it works in close, then sits on the scent till
+          // he comes.
+          const inReach = !env.hunterPos || dist(bird.pos, env.hunterPos) <= FLUSHER_GUN_REACH;
+          if (!inReach && this.flusherWaitMs < FLUSHER_WAIT_MS) {
+            this.flusherWaitMs += dtMs;
+            this.heading = turnToward(this.heading, direct, 4 * dt);
+            if (d > FLUSHER_SIT_OFF) {
+              this.gait = 'track';
+              this.advance(this.heading, Math.min(d - FLUSHER_SIT_OFF, this.workingSpeed(env, this.trackSpeed) * style.stalkPace * movementDt), d - FLUSHER_SIT_OFF);
+              return;
+            }
+            this.waitingForHandler = true;
+            this.gait = 'still';
+            return;
+          }
+          this.beginFlush(bird.id);
+          return;
+        }
         this.heading = turnToward(this.heading, direct, (2.8 + this.scentProgress * 2.2) * dt);
         this.gait = 'track';
         this.advanceTowardPoint(this.heading, d, this.workingSpeed(env, this.trackSpeed) * style.stalkPace * movementDt);
@@ -1641,6 +1721,17 @@ export class Dog {
     const s = this.state;
     if (s === 'retrieving' || this.raptorDuty) return 'busy';
     switch (cmd.kind) {
+      case 'flush': {
+        // "Get 'em up": in on the bird a packmate holds, or the one it has
+        // the scent of itself.
+        const id = cmd.birdId ?? (s === 'tracking' ? this.scentTargetId : null);
+        if (!this.flusher || id === null || s === 'flushing' || s === 'breaking' || s === 'seeking'
+          || !birds.some(bird => bird.id === id && bird.state === 'hidden')) return 'busy';
+        this.markingBirdIds = [];
+        this.clearDirection();
+        this.beginFlush(id);
+        return 'sent-in';
+      }
       case 'whoa':
         if (s === 'pointing' || s === 'honoring') {
           // Steady on point: no more creeping, and a better chance to stand the flush.
@@ -1826,7 +1917,7 @@ export class Dog {
   /** A running dog hitting strong scent close to its bird stops dead,
    * unless it is so far out that it must first wait for its handler. */
   private slamsInto(bird: Bird, env: DogEnv, wasWaiting: boolean): boolean {
-    return this.state === 'quartering' && this.recentSpeed >= SLAM_MIN_SPEED
+    return !this.flusher && this.state === 'quartering' && this.recentSpeed >= SLAM_MIN_SPEED
       && dist(this.pos, bird.pos) <= POINT_SETTLE_RANGE + SLAM_REACH
       && !(env.hunterPos && dist(this.pos, env.hunterPos) > this.scentHandlerLimit(env, wasWaiting));
   }
@@ -2265,6 +2356,7 @@ export class Dog {
   private effectiveRangeRadius(env: DogEnv): number {
     const proficiency = env.rangeRadius !== undefined && this.profile.development
       ? rangeMult(this.profile.breed, this.skill('handling')) / rangeMult(this.profile.breed, 10) : 1;
+    if (this.flusher && env.rangeRadius !== undefined) return FLUSHER_RANGE;
     return (env.rangeRadius ?? this.rangeRadius) * proficiency * this.doctrineFor(env).dogRangeMult;
   }
 
@@ -2411,6 +2503,68 @@ export class Dog {
     this.advance(this.heading, step);
   }
 
+  private beginFlush(birdId: number): void {
+    this.resetScentApproach();
+    this.state = 'flushing';
+    this.gait = 'run';
+    this.flushTargetId = birdId;
+    this.flushMsLeft = FLUSH_DRIVE_MS;
+    this.flusherWaitMs = 0;
+  }
+
+  /** Straight in, hard, round the dog that has them pointed. Returns false
+   * once there is nothing left to put up. */
+  private driveIn(dtMs: number, birds: readonly Bird[], env: DogEnv): boolean {
+    const bird = birds.find(b => b.id === this.flushTargetId);
+    this.flushMsLeft -= dtMs;
+    if (!bird || bird.state !== 'hidden' || this.flushMsLeft <= 0) {
+      this.flushTargetId = null; this.state = 'quartering';
+      return false;
+    }
+    const dt = dtMs / 1000, d = dist(this.pos, bird.pos);
+    this.work(dtMs * (env.drainMult ?? 1));
+    if (d <= FLUSH_CONTACT) { this.bumpedBirdId = bird.id; this.putUp = true; this.gait = 'run'; return true; }
+    let aim: Vec2 = env.navigate ? env.navigate(this.pos, bird.pos) : bird.pos;
+    const mate = env.honorPoint;
+    if (mate) {
+      const ux = (aim.x - this.pos.x) / (d || 1), uy = (aim.y - this.pos.y) / (d || 1);
+      const along = (mate.x - this.pos.x) * ux + (mate.y - this.pos.y) * uy;
+      const side = (mate.x - this.pos.x) * uy - (mate.y - this.pos.y) * ux;
+      if (along > -.5 && along < d && Math.abs(side) < POINT_BERTH) {
+        const away = side >= 0 ? 1 : -1;
+        aim = { x: mate.x - uy * away * POINT_BERTH, y: mate.y + ux * away * POINT_BERTH };
+      }
+    }
+    this.gait = 'run';
+    this.heading = turnToward(this.heading, Math.atan2(aim.y - this.pos.y, aim.x - this.pos.x), 7 * dt);
+    this.advance(this.heading, Math.min(this.trackSpeed * dt * (env.movementScale ?? 1), Math.max(d - FLUSH_CONTACT * .6, .05)));
+    return true;
+  }
+
+  /** Come in to the hunter's side, off the line to the point, and sit there. */
+  private waitAtSide(dt: number, movementDt: number, point: Vec2, env: DogEnv): void {
+    const facePoint = Math.atan2(point.y - this.pos.y, point.x - this.pos.x), hunter = env.hunterPos;
+    this.gait = 'still';
+    this.staminaMs = Math.min(this.maxStaminaMs, this.staminaMs + dt * 1000);
+    if (hunter) {
+      const far = dist(hunter, point) || 1, ux = (point.x - hunter.x) / far, uy = (point.y - hunter.y) / far;
+      const ahead = clamp(far - FLUSHER_BEHIND_POINT, 0, FLUSHER_FORWARD);
+      // Property y runs south, so the hunter's left is (uy, -ux).
+      const beside = (left: number) => ({ x: hunter.x + ux * ahead + uy * left * FLUSHER_SIDE, y: hunter.y + uy * ahead - ux * left * FLUSHER_SIDE });
+      const left = beside(1), right = beside(-1), spot = dist(this.pos, right) + FLUSHER_LEFT_BIAS < dist(this.pos, left) ? right : left;
+      const off = dist(this.pos, spot);
+      if (off > (this.sideMoving ? .35 : FLUSHER_SIDE_SLACK)) {
+        this.sideMoving = true;
+        this.gait = off > 5 ? 'run' : 'trot';
+        this.heading = turnToward(this.heading, Math.atan2(spot.y - this.pos.y, spot.x - this.pos.x), 8 * dt);
+        this.advance(this.heading, Math.min(off, RECALL_SPEED * movementDt), off);
+        return;
+      }
+    }
+    this.sideMoving = false;
+    this.heading = turnToward(this.heading, facePoint, 5 * dt);
+  }
+
   /** Hunting shoulder to shoulder finds nothing twice: the two drift apart. */
   private steerFromPackmate(dt: number): void {
     const mate = this.packmate;
@@ -2491,7 +2645,7 @@ export class Dog {
     let bestRange = Infinity;
     for (const b of birds) {
       if (b.state !== 'hidden') continue;
-      if (env.hunterPos && dist(b.pos, env.hunterPos) <= (this.isFieldScent(env) ? FIELD_AVOID_HUNTER_RADIUS : AVOID_HUNTER_RADIUS)) continue;
+      if (env.hunterPos && !this.flusher && dist(b.pos, env.hunterPos) <= (this.isFieldScent(env) ? FIELD_AVOID_HUNTER_RADIUS : AVOID_HUNTER_RADIUS)) continue;
       const d = dist(this.pos, b.pos);
       const range = this.liveScentDistance(b, env);
       if (d <= range && d < bestRange) {

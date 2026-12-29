@@ -12,7 +12,7 @@ import {
   type KennelDog,
 } from './career';
 import { unlocksAtLevel } from './progression';
-import { dogPoints, dogReport } from './dogReport';
+import { dogFinds, dogReport } from './dogReport';
 import { regionOfArea } from './regions';
 import { HOME_HUNT_WEEKS, seasonOver, TRIP_HUNT_WEEKS } from './season';
 import type { HuntState } from './state';
@@ -87,11 +87,11 @@ export function settleCareerHunt(
     if (!work) return;
     // Finding an unmarked fall and relocating a runner are skilled work too.
     const gained = Math.round(
-      (2 * work.pointFlushes + work.retrieves + 3 * work.downedOverPoint + (work.deadFinds ?? 0) + (work.relocations ?? 0))
+      (2 * (work.pointFlushes + (work.flushes ?? 0)) + work.retrieves + 3 * (work.downedOverPoint + (work.downedOverFlush ?? 0)) + (work.deadFinds ?? 0) + (work.relocations ?? 0))
         * getBreed(dog.breedId).xpRate,
     );
     // The record reads the dog as it came to this hunt, before its award.
-    const record = recordDogHunt(next, dog.id, { points: dogPoints(work), retrieves: work.retrieves },
+    const record = recordDogHunt(next, dog.id, { points: dogFinds(work), retrieves: work.retrieves },
       { huntNumber: next.hunts, areaId: hunt.areaId, season: career.date.season });
     const practice = developDog(readDevelopment(dog.development, dog.level), developmentFromHunt(work), getBreed(dog.breedId).xpRate);
     const developed = { ...record.career, kennel: record.career.kennel.map(candidate => candidate.id === dog.id ? { ...candidate, development: practice.development } : candidate) };

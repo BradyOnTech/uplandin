@@ -3,7 +3,7 @@ import { isFalconryPractice, FALCONRY_PRACTICE, stageFalconryPractice } from './
 import { hawkMonth, loadHawk } from './hawkSeason';
 import { areaBirdCount, getArea, isOfferedArea, type AreaConfig } from './areas';
 import { getSpecies } from './species';
-import { BREEDS, getBreed, type BreedConfig } from './breeds';
+import { BREEDS, getBreed, isFlusher, type BreedConfig } from './breeds';
 import {
   activeDog,
   braceDog,
@@ -155,10 +155,12 @@ export function resolveThreeHuntProfile(
   const training = parseTraining(search);
   if (training) {
     const params = new URLSearchParams(search), career = training.mode === 'career' ? loadCareer(storage) : null;
-    const dog = career?.kennel.find(d => d.id === params.get('trainee') && d.retiredSeason === undefined) ?? (career ? activeDog(career) : null);
-    if (career && !dog) throw new Error('Choose a working career dog before training.');
+    const dog = career?.kennel.find(d => d.id === params.get('trainee') && d.retiredSeason === undefined && !isFlusher(d.breedId))
+      ?? (career ? [activeDog(career), ...career.kennel].find(d => d && d.retiredSeason === undefined && !isFlusher(d.breedId)) ?? null : null);
+    // The drills are all built on a point.
+    if (career && !dog) throw new Error('Choose a working pointing dog before training.');
     const requested = params.get('breed') ?? loadQuickConfig(storage).breedId;
-    const breedId = dog?.breedId ?? getBreed(requested).id;
+    const breedId = dog?.breedId ?? (isFlusher(requested) ? 'gsp' : getBreed(requested).id);
     const requestedLevel = Number(params.get('level') ?? loadQuickConfig(storage).level);
     const level = dog?.level ?? Math.max(1, Math.min(10, Math.round(Number.isFinite(requestedLevel) ? requestedLevel : 5)));
     const mentor = training.drill === 'honoring' ? { breedId: 'english-setter', level: 10, ageMultiplier: 1, kennelDog: null } : null;

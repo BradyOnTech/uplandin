@@ -1353,14 +1353,15 @@ export class GunSystem implements Subsystem {
     (this.birds as Partial<BirdsSystem>).holdInHand?.(h.simId, grip, birdQuaternion, lift);
   }
 
-  /** The walk-in: a dog on point near the hunter, or birds in the air. */
+  /** The walk-in: a dog on point or going in to flush near the hunter, or birds in the air. */
   private walkInReady(ctx: Ctx): number {
     if (this.isReloading()) return 0;
     const cam = ctx.camera.position;
     const hunt = this.hunt as Partial<Hunt3DSystem>;
     const dogs = hunt.dogCount?.() ?? 0;
     if (hunt.dog && hunt.dogWorld) for (let slot = 0; slot < dogs; slot++) {
-      if (hunt.dog(slot)?.state !== 'pointing') continue;
+      const dog = hunt.dog(slot);
+      if (dog?.state !== 'pointing' && dog?.state !== 'flushing') continue;
       const at = hunt.dogWorld(this.dogProbe, slot);
       if (Math.hypot(at.x - cam.x, at.z - cam.z) < READY_POINT_M) return 1;
     }

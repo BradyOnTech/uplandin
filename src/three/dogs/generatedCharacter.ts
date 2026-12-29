@@ -41,6 +41,8 @@ const BREED: Record<ModeledBreedId, { ground: number; low: number; pawUp: number
   'english-setter': { ground: .45, low: .100, pawUp: .72, twist: 1 },
   // The griffon stands foursquare and works the ground.
   griffon: { ground: 1, low: .040, pawUp: .64, twist: .65 },
+  // The cocker never points; its nose is hardly ever off the ground.
+  'english-cocker': { ground: 1, low: .040, pawUp: 0, twist: .65 },
 };
 
 /** Lifted forepaw (0 left, 1 right, -1 neither) and what makes this point its own. */

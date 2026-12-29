@@ -10,7 +10,7 @@ import { GeneratedAttention, type GeneratedAttentionLimits } from '../dogs/gener
 import type { BirdsSystem } from './birds';
 import type { TrainingGroundSystem } from './trainingGround';
 import type { GeneratedFieldIntent } from '../dogs/generatedScentMotion';
-import { generatedBreedForCoat, type GeneratedCoatId, type GeneratedLook } from '../dogs/generatedGsp';
+import { GENERATED_SIZE, generatedBreedForCoat, type GeneratedCoatId, type GeneratedLook } from '../dogs/generatedGsp';
 import { dogRendererId } from '../dogs/rendererId';
 import type { HuntArrivalFrame } from '../huntArrival';
 import { installDogReview } from '../dogs/dogReview';
@@ -47,6 +47,20 @@ export class GeneratedDogSystem implements Subsystem {
   readonly id:string;
   constructor(private readonly coatId:GeneratedCoatId='liver-white',private readonly slot=0,private readonly look:GeneratedLook='smooth'){this.id=dogRendererId(slot);}
   private motion?:GeneratedFieldMotion;
+  /**
+   * A small dog is the same rig made small. It is posed at the rig's own size,
+   * in a world made larger to match (every distance divided by `size`), so its
+   * strides, contacts and reaches hold; then `frame` shrinks the finished pose
+   * to the real field. Full-size dogs stand in the scene directly.
+   */
+  private size=1;
+  private frame?:THREE.Group;
+  private scaled=new THREE.Vector3();
+  private shown=new THREE.Vector3();
+  private grow(){if(this.frame){this.frame.scale.setScalar(1);this.frame.updateWorldMatrix(false,false);}}
+  private shrink(){if(this.frame){this.frame.scale.setScalar(this.size);this.frame.updateMatrixWorld(true);}}
+  /** A place in the field, as the pose sees it. */
+  private sized(at:THREE.Vector3|null):THREE.Vector3|null{return at&&this.frame?this.scaled.copy(at).divideScalar(this.size):at;}
   private stopComfort?:()=>void;
   private hunt!:Hunt3DSystem;
   private position={x:0,z:0};
@@ -89,7 +103,7 @@ export class GeneratedDogSystem implements Subsystem {
     const mouth=new THREE.Vector3();this.mouthWorld(mouth);
     return {source:'generated-gsp',version:1,slot:this.slot,breed:generatedBreedForCoat(this.coatId),coatId:this.coatId,frame:this.auditFrame,state:this.hunt.dog(this.slot).state,moving:this.motion.moving,speed:this.speed,gait:this.motion.gait,
       field:{...this.field,performance:this.motion.scentMotion.performance},jawAngle:this.motion.mouthMotion.angle,
-      swimming:this.motion.swimming,clamped:this.motion.clamped,stats:this.motion.asset.stats,root:this.motion.asset.root.position.toArray(),mouth:mouth.toArray(),feet:this.motion.contactSnapshot()};
+      swimming:this.motion.swimming,clamped:this.motion.clamped,stats:this.motion.asset.stats,root:this.root.toArray(),size:this.size,mouth:mouth.toArray(),feet:this.motion.contactSnapshot()};
   };
   /** Settles once the dog wears its sculpted body, or will go without. */
   dressed:Promise<void>=Promise.resolve();
@@ -101,7 +115,11 @@ export class GeneratedDogSystem implements Subsystem {
     // Paws plant on the terrain as it is drawn; the trunk reads the smooth heightfield.
     const drawn=terrain.surfaceHeightAt?(x:number,z:number)=>terrain.surfaceHeightAt!(x,z):undefined;
     const reduced=reducedMotionActive();
-    this.motion=new GeneratedFieldMotion(ctx.quality,(x,z)=>terrain.heightAt(x,z),(x,z)=>water.depthAtWorld(x,z),this.coatId,this.look,drawn,reduced);ctx.scene.add(this.motion.asset.root);
+    const size=this.size=GENERATED_SIZE[generatedBreedForCoat(this.coatId)];
+    const fit=(read:(x:number,z:number)=>number)=>size===1?read:(x:number,z:number)=>read(x*size,z*size)/size;
+    this.motion=new GeneratedFieldMotion(ctx.quality,fit((x,z)=>terrain.heightAt(x,z)),fit((x,z)=>water.depthAtWorld(x,z)),this.coatId,this.look,drawn&&fit(drawn),reduced);
+    if(size===1)ctx.scene.add(this.motion.asset.root);
+    else{this.frame=new THREE.Group();this.frame.name='dog-size';this.frame.add(this.motion.asset.root);ctx.scene.add(this.frame);this.shrink();}
     this.motion.asset.root.traverse(object=>{
       if(!(object instanceof THREE.Mesh))return;
       object.castShadow=false;(Array.isArray(object.material)?object.material:[object.material]).forEach(ownShade);
@@ -134,7 +152,16 @@ export class GeneratedDogSystem implements Subsystem {
   private uninstallReview?:()=>void;
   update(ctx:Ctx,frameDt:number){
     if(!this.motion)return;
-    if(this.arrival){this.updateArrival(frameDt);this.shade();return;}
+    this.grow();
+    if(this.arrival)this.updateArrival(frameDt);else this.updateField(ctx,frameDt);
+    this.shrink();
+    const {character}=this.motion;
+    if(!this.arrival&&(character.wet>0||this.spray))(this.spray??=new GeneratedSpray(ctx.scene)).update(this.sprayDt,character.shaking,character.wet,this.thrown??=['head','spine','pelvis','tail-2'].map(name=>this.motion!.asset.joints[name]),this.root.y);
+    this.shade();
+  }
+  private sprayDt=0;
+  private updateField(ctx:Ctx,frameDt:number){
+    const motion=this.motion!,{size}=this;
     // A frozen capture renders with dt 0; advance the pose by the hunt
     // ticks stepped since the last render instead, so it settles honestly.
     let dt=frameDt;
@@ -143,6 +170,7 @@ export class GeneratedDogSystem implements Subsystem {
       dt=this.captureTicks<0?0:Math.min(2,(ticks-this.captureTicks)/30);
       this.captureTicks=ticks;
     }
+    this.sprayDt=dt;
     const dog=this.hunt.dog(this.slot);this.hunt.dogRenderWorld(ctx.fixedAlpha,this.position,this.slot);
     const distance=this.placed?Math.hypot(this.position.x-this.previous.x,this.position.z-this.previous.z):0;
     // The hunt snaps its first live placement away from the authored map
@@ -172,19 +200,23 @@ export class GeneratedDogSystem implements Subsystem {
     }
     this.field.state=dog.state;this.field.scentStage=dog.scentStage;this.field.scentProgress=dog.scentProgress??0;
     this.field.waitingForHandler=dog.waitingForHandler??false;
+    // Stopped, a flushing dog sits: at a point, on a command, to birds in the air, or at heel.
+    const flusher=!!dog.flusher,halted=dog.gait==='still'&&this.speed<.25;
+    this.field.flusher=flusher;
+    this.field.sitting=flusher&&halted&&(dog.state==='honoring'||dog.state==='whoa'||dog.state==='marking'||dog.state==='heel'||(dog.state==='tracking'&&!!dog.waitingForHandler));
     const creeping=dog.state==='pointing'&&(dog.creeping??false);
-    this.field.creeping=creeping||(dog.state==='honoring'&&dog.gait!=='still'&&this.speed>.06);
+    this.field.creeping=creeping||(!flusher&&dog.state==='honoring'&&dog.gait!=='still'&&this.speed>.06);
     this.field.slam=slam;
     this.field.roading=dog.state==='tracking'&&dog.scentStage==='locating'&&this.speed<2.6;
     this.field.pointNear=this.nearness(dog);
     this.field.inCover=dog.state==='quartering'&&this.inCoverPatch();
-    this.field.coverHeight=this.coverHeightAt(ctx,this.position.x,this.position.z);
+    this.field.coverHeight=this.coverHeightAt(ctx,this.position.x,this.position.z)/size;
     // Model yaw is pi/2 minus the simulation heading, so intent relative to
     // the torso has the opposite sign. Wrap before clamping in the pose layer.
     this.field.intentYaw=Math.atan2(Math.sin(this.heading-intentHeading),Math.cos(this.heading-intentHeading));
     // A creep step walks out of the point pose; the dog sets up again after.
-    const point=(dog.state==='pointing'&&!creeping)||(dog.state==='honoring'&&(dog.gait==='still'||this.speed<=.06));
-    this.parting+=((point?2:.9)-this.parting)*(1-Math.exp(-Math.max(0,dt)*(point?3:6)));
+    const point=(dog.state==='pointing'&&!creeping)||(!flusher&&dog.state==='honoring'&&(dog.gait==='still'||this.speed<=.06));
+    this.parting+=((point?2:.9)*size-this.parting)*(1-Math.exp(-Math.max(0,dt)*(point?3:6)));
     const retrieveId=dog.carryingBirdId??dog.reservedRetrieveId?.();
     const retrieve: GeneratedRetrievePose | undefined = dog.state === 'retrieving'
       ? { stage: dog.carryingBirdId !== null ? dog.gait === 'still' && dog.retrieveHoldTimeMs() > 0 ? 'deliver' : 'carry' : 'pickup',
@@ -194,8 +226,8 @@ export class GeneratedDogSystem implements Subsystem {
     // Only settle into pickup once the simulation has reached the actual fall.
     const retrievePose = retrieve?.stage === 'pickup' && dog.gait !== 'still' ? undefined : retrieve;
     if(retrievePose?.stage==='pickup'&&retrieveId!=null&&(ctx.get<BirdsSystem>('birds').groundedTarget?.(retrieveId,this.pickupTarget)||practice?.target(retrieveId,this.pickupTarget)))
-      retrievePose.target=this.pickupTarget;
-    this.motion.update(this.position.x,this.position.z,Math.PI/2-this.heading,dt,dog.gait!=='still'&&this.speed>.06&&!point,point,retrievePose,this.field,this.speed);
+      retrievePose.target=this.pickupTarget.divideScalar(size);
+    motion.update(this.position.x/size,this.position.z/size,Math.PI/2-this.heading,dt,dog.gait!=='still'&&this.speed>.06&&!point,point,retrievePose,this.field,this.speed/size);
     this.auditFrame++;
     // Running out to a fall, a dog has its eyes on the mark until it is near
     // enough to put its nose down; the pickup's own reach takes the head then.
@@ -209,12 +241,12 @@ export class GeneratedDogSystem implements Subsystem {
     // dog or the brief settle is reduced-motion-disabled.
     const handler=ctx.camera?.position;
     const handlerFocus=handler&&(retrievePose?.stage==='deliver'
-      ||(retrievePose===undefined&&dog.state==='quartering'&&this.motion.settlingAfterGive));
+      ||(retrievePose===undefined&&dog.state==='quartering'&&motion.settlingAfterGive));
     let focusLimits: GeneratedAttentionLimits | undefined;
-    const {character}=this.motion;
+    const {character}=motion;
     if(!focus&&handlerFocus) {
       this.attentionTarget.copy(handler); this.attentionTarget.y-=.16; focus=this.attentionTarget;
-    } else if(!focus&&handler&&!this.motion.reducedMotionEnabled&&dog.checkingIn) {
+    } else if(!focus&&handler&&!motion.reducedMotionEnabled&&dog.checkingIn) {
       // Quiet terrain check-ins are moving quartering visits, never a point,
       // objective or command. Glance at the actual handler within a
       // restrained forward-biased cone so a handler behind neither twists the
@@ -225,13 +257,12 @@ export class GeneratedDogSystem implements Subsystem {
       // Standing, it looks to see where you are, or just looks at you.
       this.attentionTarget.copy(handler); this.attentionTarget.y-=.10; focus=this.attentionTarget; focusLimits=LOOK_BACK;
     }
-    this.attention.update(this.motion.asset,focus,dt,focusLimits);
+    this.attention.update(motion.asset,this.sized(focus),dt,focusLimits);
+    motion.hangEars();
     // The eyes go where the head goes, and get there first. A dog on point may
     // roll them back at its handler without moving anything else.
-    if(!focus&&handler&&character.eyesBack)this.motion.look(this.handlerEye.copy(handler));else this.motion.look(focus);
-    if(character.wet>0||this.spray)(this.spray??=new GeneratedSpray(ctx.scene)).update(dt,character.shaking,character.wet,this.thrown??=['head','spine','pelvis','tail-2'].map(name=>this.motion!.asset.joints[name]),this.motion.asset.root.position.y);
+    if(!focus&&handler&&character.eyesBack)motion.look(this.sized(this.handlerEye.copy(handler)));else motion.look(this.sized(focus));
     this.previous.x=this.position.x;this.previous.z=this.position.z;this.placed=true;
-    this.shade();
   }
   private thrown?:THREE.Object3D[];
   /** 0 at the edge of its point, 1 with the bird right under its nose: only what its nose tells it. */
@@ -247,12 +278,12 @@ export class GeneratedDogSystem implements Subsystem {
   }
   private heard={shakes:0,shaking:0,panting:0};
   /** Where it stands in the world. */
-  get root():THREE.Vector3{return this.motion?.asset.root.position??NOWHERE;}
+  get root():THREE.Vector3{if(!this.motion)return NOWHERE;const at=this.motion.asset.root.position;return this.frame?this.shown.copy(at).multiplyScalar(this.size):at;}
   /** Whether a word from the handler at this spot would reach a dog free to enjoy it. */
   canPraise(at:{x:number;z:number}):boolean{
     if(!this.motion||this.arrival)return false;
     const {state,gait}=this.hunt.dog(this.slot);
-    return state!=='pointing'&&state!=='honoring'&&state!=='tracking'&&state!=='retrieving'&&(gait==='still'||this.speed<1.2)&&Math.hypot(at.x-this.position.x,at.z-this.position.z)<PRAISE_M;
+    return state!=='pointing'&&state!=='honoring'&&state!=='flushing'&&state!=='tracking'&&state!=='retrieving'&&(gait==='still'||this.speed<1.2)&&Math.hypot(at.x-this.position.x,at.z-this.position.z)<PRAISE_M;
   }
   praise():void{this.motion?.praise();}
   private shade():void{
@@ -264,7 +295,8 @@ export class GeneratedDogSystem implements Subsystem {
     const walking = pose.locomotion === 'walk', airborne = pose.locomotion === 'hop';
     const contacts = walking ? asset.setLocomotion('trot', Math.max(0, elapsed - 1.02) * 3.1 % 1) : undefined;
     if (!walking) asset.setPose('stand');
-    asset.root.position.set(pose.x, pose.y, pose.z);
+    const { size } = this;
+    asset.root.position.set(pose.x, pose.y, pose.z).divideScalar(size);
     asset.root.rotation.set(-pose.pitch, Math.PI / 2 - pose.heading, 0, 'YXZ');
     const joints = asset.joints;
     joints.body.position.y -= pose.bodyCompression * .12;
@@ -291,7 +323,7 @@ export class GeneratedDogSystem implements Subsystem {
       asset.root.updateMatrixWorld(true);
       asset.paws.forEach((paw, i) => {
         paw.getWorldPosition(this.arrivalFeet[i]);
-        this.arrivalFeet[i].y = pose.y + .023 + (contacts?.feet[i].lift ?? 0);
+        this.arrivalFeet[i].y = pose.y / size + .023 + (contacts?.feet[i].lift ?? 0);
       });
       asset.solveWorldFeet(this.arrivalFeet, this.arrivalNormals);
     }
@@ -328,6 +360,7 @@ export class GeneratedDogSystem implements Subsystem {
     clearDogShade(this.slot);
     this.spray?.dispose();this.spray=undefined;this.thrown=undefined;
     this.motion?.dispose();this.motion=undefined;
+    this.frame?.removeFromParent();this.frame=undefined;
     this.arrival=null;
   }
 }

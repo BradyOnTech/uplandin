@@ -61,12 +61,12 @@ export function developedStats(breed: BreedConfig, development: DogDevelopment):
 /** Real work, not simply a level-up, develops the dog. Command credit is
  * bounded so tapping the whistle repeatedly cannot train a dog to its cap. */
 export function developmentFromHunt(work: DogWork): Partial<DogDevelopment> {
-  const points = Math.max(work.pointFlushes, work.points ?? 0);
+  const points = Math.max(work.pointFlushes, work.points ?? 0, work.flushes ?? 0);
   const clean = Math.max(0, work.pointFlushes - (work.creeps ?? 0) - (work.breaks ?? 0));
   const minutes = Math.min(30, (work.activeWorkMs ?? 0) / 60000);
   return {
     scent: points * 2 + (work.deadFinds ?? 0) * 2 + (work.relocations ?? 0) * 3,
-    steadiness: clean * 3 + (work.backs ?? 0) * 3 + Math.min(2, work.whoas ?? 0) * .5,
+    steadiness: clean * 3 + (work.sentIn ?? 0) * 3 + (work.backs ?? 0) * 3 + Math.min(2, work.whoas ?? 0) * .5,
     retrieving: work.retrieves * 4 + (work.deadFinds ?? 0),
     handling: Math.min(3, (work.commands ?? 0) * .25) + Math.min(2, minutes * .2),
     conditioning: minutes * .6,

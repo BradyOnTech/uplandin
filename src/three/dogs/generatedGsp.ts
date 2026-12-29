@@ -8,20 +8,24 @@ import type { PointStyle } from './generatedCharacter';
 import { createTongue, type DogTongue } from './generatedTongue';
 import { bellAnchor, CollarBell, createBellGeometry, createCollarGeometry, createCollarHardware, createCollarMaterial, createHardwareMaterial, createWebbingGeometry, fitWebbing, measureNeck, webbingWeave } from './generatedCollar';
 import { createSculptedCoat } from './dogCoat';
-import { loosenHair, type DogSculpt } from './dogSculpt';
+import { BODY_DROP, loosenHair, type DogSculpt } from './dogSculpt';
 import { germanShorthairedPointerAppearance, isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
 import { englishSetterAppearance, isEnglishSetterCoatId, type EnglishSetterCoatId } from './englishSetter';
 import { griffonAppearance, griffonHash, griffonMarkerTone, isGriffonCoatId, type GriffonCoatId } from './griffon';
+import { englishCockerAppearance, isEnglishCockerCoatId, type EnglishCockerCoatId } from './englishCocker';
 import { resolveCoatFor, type ModeledBreedId } from '../../game/dogCoats';
 
 /** Coat ids are disjoint between breeds, so a coat also names its breed. */
-export type GeneratedCoatId = GspCoatId | EnglishSetterCoatId | GriffonCoatId;
+export type GeneratedCoatId = GspCoatId | EnglishSetterCoatId | GriffonCoatId | EnglishCockerCoatId;
 export type GeneratedBreed = ModeledBreedId;
 export function generatedBreedForCoat(coatId: GeneratedCoatId): GeneratedBreed {
-  return isEnglishSetterCoatId(coatId) ? 'english-setter' : isGriffonCoatId(coatId) ? 'griffon' : 'gsp';
+  return isEnglishSetterCoatId(coatId) ? 'english-setter' : isGriffonCoatId(coatId) ? 'griffon' : isEnglishCockerCoatId(coatId) ? 'english-cocker' : 'gsp';
 }
+/** How big each breed stands beside the rig it is posed on, a GSP's; a cocker is the same dog's bones made small, under a larger head. */
+export const GENERATED_SIZE: Record<GeneratedBreed, number> = { gsp: 1, 'english-setter': 1, griffon: 1, 'english-cocker': .74 };
+const COCKER_HEAD = 1.13;
 export function isGeneratedCoatId(value: string | null | undefined): value is GeneratedCoatId {
-  return isGspCoatId(value) || isEnglishSetterCoatId(value) || isGriffonCoatId(value);
+  return isGspCoatId(value) || isEnglishSetterCoatId(value) || isGriffonCoatId(value) || isEnglishCockerCoatId(value);
 }
 /** A coat of this breed's model: the requested one if it belongs, else the default. */
 export function generatedCoatFor(breed: GeneratedBreed, coatId: string | null | undefined): GeneratedCoatId {
@@ -98,8 +102,8 @@ if (vGspWhiteSurface > 0.5) {
  * dense flecking that resolves to an even tint at field distance rather than
  * shimmering, plus a few soft patches and optional tricolour tan points.
  */
-function applySetterCoat(material: THREE.MeshLambertMaterial, coatId: EnglishSetterCoatId, faceted = false): void {
-  const a = englishSetterAppearance(coatId);
+function applySetterCoat(material: THREE.MeshLambertMaterial, coatId: EnglishSetterCoatId | EnglishCockerCoatId, faceted = false): void {
+  const a = isEnglishCockerCoatId(coatId) ? englishCockerAppearance(coatId) : englishSetterAppearance(coatId);
   material.onBeforeCompile = shader => {
     withCoatLighting(shader);
     shader.uniforms.setterGround = { value: new THREE.Color(a.ground).lerp(new THREE.Color(0xe2dccf), .20) };
@@ -286,8 +290,8 @@ function loinSkinBlend(p: THREE.Vector3): number {
  * follows the cervical column. The nape begins turning above the shoulder;
  * the upper throat reaches full neck weight before meeting the head.
  */
-function neckSkinBlend(p: THREE.Vector3): number {
-  const nape = THREE.MathUtils.smoothstep(p.z, .2, .33) * THREE.MathUtils.smoothstep(p.y, .5, .68);
+function neckSkinBlend(p: THREE.Vector3, drop = 0): number {
+  const nape = THREE.MathUtils.smoothstep(p.z, .2, .33) * THREE.MathUtils.smoothstep(p.y + drop, .5, .68);
   const throat = THREE.MathUtils.smoothstep(p.z, .25, .345);
   return Math.max(nape, throat);
 }
@@ -359,9 +363,11 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // planes: the sculpted low-poly dog on the same skinned rig and motion.
   const faceted = look === 'faceted';
   const sides = detail === 'high' ? (faceted ? 8 : 10) : 6;
-  const breed = generatedBreedForCoat(coatId), setter = breed === 'english-setter', griffon = breed === 'griffon';
+  const breed = generatedBreedForCoat(coatId), cocker = breed === 'english-cocker', griffon = breed === 'griffon';
+  // Until its own sculpt arrives a cocker borrows the setter's plain body.
+  const setter = breed === 'english-setter' || cocker;
   const root = new THREE.Group(); root.name = `generated-${breed}`;
-  const label = setter ? englishSetterAppearance(coatId as EnglishSetterCoatId).label
+  const label = cocker ? englishCockerAppearance(coatId as EnglishCockerCoatId).label : setter ? englishSetterAppearance(coatId as EnglishSetterCoatId).label
     : griffon ? griffonAppearance(coatId as GriffonCoatId).label : germanShorthairedPointerAppearance(coatId as GspCoatId).label;
   root.userData.coatId = coatId; root.userData.coatLabel = label; root.userData.breedId = breed; root.userData.look = look;
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -372,7 +378,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // A few hairs of grizzled brown, darker than the coat marker so they keep
   // their own colour: the Griffon's eyebrows.
   const brow = (p: THREE.Vector3) => [0x958979, 0x837767, 0x726656][Math.floor(griffonHash(p.z, p.y, p.x) * 3)];
-  if (setter) applySetterCoat(material, coatId as EnglishSetterCoatId, faceted);
+  if (setter) applySetterCoat(material, coatId as EnglishSetterCoatId | EnglishCockerCoatId, faceted);
   else if (griffon) applyGriffonCoat(material, coatId as GriffonCoatId, faceted);
   else applyGspCoat(material, coatId as GspCoatId);
   const geometries: THREE.BufferGeometry[] = [];
@@ -384,11 +390,13 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const s = new Surface(ringSides); author(s); const geometry = s.geometry(faceted ? 0 : softness); geometries.push(geometry);
     const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
   };
-  const body = joint('body', root, [0, 0, 0]);
+  // A cocker's body is let down between shorter legs; the bones above them are the same.
+  const drop = BODY_DROP[breed];
+  const body = joint('body', root, [0, -drop, 0]);
   // Behind the ribcage the trunk is compressed toward a square outline: a
   // GSP is barely longer than tall, a setter a little longer, and a Griffon
   // slightly longer than tall, with a moderate tuck-up.
-  const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * (setter ? .96 : griffon ? .945 : .915) : z;
+  const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * (cocker ? .935 : setter ? .96 : griffon ? .945 : .915) : z;
   // The back: the hindquarters hang from the ribcage by a chain that runs
   // where the backbone does, so a bend rounds the whole loin instead of
   // folding at one hinge. It carries the gallop's gather and stretch, the
@@ -439,6 +447,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const neck = joint('neck', body, [0,.51,.245]);
   torsoMesh.userData.neckJoint = neck;
   const head = joint('head', neck, [0,.19,.105]);
+  if (cocker) head.scale.setScalar(COCKER_HEAD);
   // A modest uniform head grown about the mouth socket keeps the carry grip
   // fixed while giving the skull, nose and jaw more presence on the body.
   const gripPivot = new THREE.Vector3(...GENERATED_MOUTH_GRIP);
@@ -461,7 +470,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // The faceted head uses the coarser authored surface: broader planes that
   // match the body's.
   const headDetail = faceted ? 'lite' : detail;
-  const headGeometry = setter ? createGeneratedSetterHead(headDetail, coatId as EnglishSetterCoatId, faceted)
+  const headGeometry = setter ? createGeneratedSetterHead(headDetail, coatId as EnglishSetterCoatId | EnglishCockerCoatId, faceted)
     : griffon ? createGeneratedGriffonHead(headDetail, coatId as GriffonCoatId, faceted)
     : createGeneratedGspHead(headDetail, coatId as GspCoatId, faceted);
   // The hanging ear leather turns out from its attachment a little so the
@@ -490,9 +499,11 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   head.add(headMesh);
   const tail = joint('tail', pelvis, underPelvis([0,.576,rear(-.366)]));
   // Three more links let the tail whip and follow through (generatedFollowThrough.ts).
-  const tailLength = setter ? .42 : griffon ? .265 : .25;
+  const tailLength = cocker ? .165 : setter ? .42 : griffon ? .265 : .25;
   TAIL_JOINTS.slice(1).forEach((name, i) => joint(name, joints[TAIL_JOINTS[i]], [0, [.006, .006, .002][i], -tailLength / 4]));
-  if (setter) {
+  if (cocker) {
+    surface(tail, s => s.loft([[0,.012,-.17,.008,.009],[0,.010,-.12,.014,.015,.030],[0,.004,-.06,.018,.019,.028],[0,0,0,.022,.024]], coat), .8);
+  } else if (setter) {
     // A long, tapering setter tail carried near the topline. Its underside
     // carries a layered flag of feathering that is longest through the middle
     // third and sweeps a little back from the curved shaft.
@@ -519,7 +530,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // Layered tail feathering: a long central plume and two shorter side
   // streamers make the setter flag and the Griffon's rough scut read as hair
   // rather than a single machined cone. All belong to the same one skin.
-  if (setter) {
+  if (setter && !cocker) {
     const plume = (x: number, drop: number, thickness: number) => fringe(tail, [
       [0, -.012, -.372, .010], [0, -.008, -.312, .052 + drop * .35],
       [0, -.004, -.245, .084 + drop], [0, -.002, -.175, .091 + drop],
@@ -549,9 +560,12 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   for (let i = 0; i < 4; i++) {
     const fore = i < 2, side = i % 2 ? 1 : -1, prefix = `${fore ? 'front' : 'hind'}-${side < 0 ? 'left' : 'right'}`;
     const upper = fore ? joint(prefix, body, [side*.068,.515,.205]) : joint(prefix, pelvis, underPelvis([side*.068,.515,rear(-.292)]));
-    const upperEnd: Point = [0,fore ? -.195 : -.205,fore ? -.055 : .090];
-    const lowerEnd: Point = [0,fore ? -.25 : -.17,fore ? .062 : -.110];
-    const distalEnd: Point = [0,fore ? -.048 : -.117,fore ? .012 : .016];
+    // Each joint of a shorter leg, where the same drop leaves it (`settle` in build_dogs.py).
+    const fall = (y: number) => drop * THREE.MathUtils.clamp(fore ? (y - .07) / .35 : (y - .10) / .34, 0, 1);
+    const heights = (fore ? [.515, .320, .070, .022] : [.515, .310, .140, .023]).map((y, k) => y - (k ? fall(y) : drop));
+    const upperEnd: Point = [0,heights[1] - heights[0],fore ? -.055 : .090];
+    const lowerEnd: Point = [0,heights[2] - heights[1],fore ? .062 : -.110];
+    const distalEnd: Point = [0,heights[3] - heights[2],fore ? .012 : .016];
     const lower = joint(prefix+'-lower', upper, upperEnd);
     const distal = joint(prefix+'-distal', lower, lowerEnd);
     const paw = joint(prefix+'-paw', distal, distalEnd); paws.push(paw);
@@ -616,7 +630,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   root.updateMatrixWorld(true);
   // The field collar is fitted to the bind-pose neck before the parts merge:
   // mid-neck, behind the ears, square to the neck's rise.
-  const collarCenter = new THREE.Vector3(0, .647, .282), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
+  const collarCenter = new THREE.Vector3(0, .647 - drop, .282), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
   const collarRadii = measureNeck(torsoMesh, collarCenter, collarAxis);
   const chains: readonly Chain[] = [spineChain(), tailChain(tail.getWorldPosition(new THREE.Vector3()).z, tailLength),
     earChain('left', leftEar.getWorldPosition(new THREE.Vector3()).y), earChain('right', rightEar.getWorldPosition(new THREE.Vector3()).y)];
@@ -647,7 +661,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       let first = bones.indexOf(owner), second = first, blend = 0;
       if (mesh.userData.neckJoint) {
         second = bones.indexOf(mesh.userData.neckJoint);
-        blend = neckSkinBlend(p);
+        blend = neckSkinBlend(p, drop);
       }
       if (owner === body && blend === 0) {
         // Behind the last rib the trunk, and any coat on it, follows the pelvis.
@@ -704,7 +718,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const position = collarGeometry.getAttribute('position'), v = new THREE.Vector3(), skinIndex: number[] = [], skinWeight: number[] = [];
     const bodyIndex = bones.indexOf(body), neckIndex = bones.indexOf(neck);
     for (let i = 0; i < position.count; i++) {
-      const blend = neckSkinBlend(v.fromBufferAttribute(position, i));
+      const blend = neckSkinBlend(v.fromBufferAttribute(position, i), drop);
       skinIndex.push(bodyIndex, neckIndex, 0, 0); skinWeight.push(1 - blend, blend, 0, 0);
     }
     collarGeometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
@@ -736,7 +750,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // A setter holds a high, still flag on point, near twelve o'clock; the
   // docked GSP tail stays firm just above the topline, and the Griffon's
   // nearly level with it.
-  const pointTail = setter ? 1.2 : griffon ? .08 : .20;
+  const pointTail = cocker ? .3 : setter ? 1.2 : griffon ? .08 : .20;
   const setPose = (pose: 'stand' | 'point', presence = 1, style: Readonly<Pick<PointStyle, 'paw' | 'tail' | 'nose'>> = CLASSIC_POINT) => {
     lean.fill(0); sole.fill(0);
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
@@ -783,7 +797,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
     writeLocomotionPose(gait,cycle,lead,locomotion,gait==='bound'?boundStride/BOUND_STRIDE:scale,gait==='gallop'?GENERATED_GALLOP_TOUCHDOWN[lead]:undefined);
     const strideScale=gait==='bound'?1:GENERATED_STRIDE_SCALE[gait];
-    body.position.y = (gait==='walk'?-.035:gait==='gallop'?-.076:gait==='bound'?-.09:-.06) + locomotion.bodyY*.25;
+    body.position.y = (gait==='walk'?-.035:gait==='gallop'?-.076:gait==='bound'?-.09:-.06) + locomotion.bodyY*.25 - drop;
     let clamped = 0;
     limbs.forEach((leg,i) => {
       const foot=locomotion.feet[i], footY=.023+foot.lift;
@@ -806,7 +820,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   /** Submerged paddling targets: no stance phase or planted ground plane. */
   const setSwimming = (cycle: number) => {
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
-    body.position.y = -.025;
+    body.position.y = -.025 - drop;
     let clamped = 0;
     limbs.forEach((leg,i) => {
       const phase = (cycle + [0, .5, .58, .08][i]) * Math.PI * 2;
@@ -887,7 +901,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       const vertical=Math.sqrt(Math.max(0,length*length-dx*dx-dz*dz));
       allowed=Math.min(allowed,body.position.y+wrist.y+vertical-hip.y);
     });
-    body.position.y=Math.max(-.14,allowed);root.updateMatrixWorld(true);return body.position.y;
+    body.position.y=Math.max(-.14-drop,allowed);root.updateMatrixWorld(true);return body.position.y;
   };
   setPose('stand');
   let worn: THREE.Material | null = null, coatMotion: CoatMotion | null = null, tongue: DogTongue | null = null, silk: THREE.SkinnedMesh | null = null, bell: { mesh: THREE.Mesh; swing: CollarBell } | null = null;
@@ -910,7 +924,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       for (let i = 0; i < index.array.length; i++) index.array[i] = at[index.array[i]];
       shareAlongChains(own, boneNames, chains); return own;
     };
-    const own = mine(geometry); joinLips(own, boneNames);
+    const own = mine(geometry); joinLips(own, boneNames, drop);
     // The dog may be out in the field in mid-stride by now. Whatever is hung on its bones takes the skin's own
     // bind matrix: left to find one, a mesh would call this pose the rest pose, and throw the skin off its bones.
     if (live) { own.boundingBox = skin.boundingBox!.clone(); own.boundingSphere = skin.boundingSphere!.clone(); }
@@ -918,7 +932,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const neckOnly = new THREE.BufferGeometry(), shade = own.getAttribute('coatShade'), where = own.getAttribute('position'), faces: number[] = [];
     for (let i = 0; i < skinCount; i += 3) {
       const a = own.index!.getX(i), b = own.index!.getX(i + 1), c = own.index!.getX(i + 2);
-      if (Math.max(shade.getW(a), shade.getW(b), shade.getW(c)) < .1 && where.getZ(a) > .16 && where.getY(a) > .52) faces.push(a, b, c);
+      if (Math.max(shade.getW(a), shade.getW(b), shade.getW(c)) < .1 && where.getZ(a) > .16 && where.getY(a) + drop > .52) faces.push(a, b, c);
     }
     neckOnly.setAttribute('position', where); neckOnly.setIndex(faces);
     const plain = new THREE.Mesh(neckOnly); plain.updateMatrixWorld(true);

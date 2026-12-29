@@ -3,12 +3,12 @@
  *
  * This is the renderer-free catalog used by saves, launch URLs and menus.
  * The 3D appearance modules (`three/dogs/germanShorthairedPointer.ts`,
- * `three/dogs/englishSetter.ts` and `three/dogs/griffon.ts`) own the colours;
+ * `three/dogs/englishSetter.ts`, `three/dogs/griffon.ts` and `three/dogs/englishCocker.ts`) own the colours;
  * a test keeps the ids of the lists identical.
  */
 
 /** Breeds with a dedicated 3D model. Other breeds are 2D-only for now. */
-export const MODELED_BREED_IDS = ['gsp', 'english-setter', 'griffon'] as const;
+export const MODELED_BREED_IDS = ['gsp', 'english-setter', 'griffon', 'english-cocker'] as const;
 export type ModeledBreedId = (typeof MODELED_BREED_IDS)[number];
 
 export interface CoatChoice { id: string; label: string }
@@ -29,6 +29,13 @@ const COATS: Record<ModeledBreedId, readonly CoatChoice[]> = {
   ],
   griffon: [
     { id: 'steel-gray', label: 'Steel gray and brown' },
+  ],
+  'english-cocker': [
+    { id: 'cocker-blue-roan', label: 'Blue roan' },
+    { id: 'cocker-liver-roan', label: 'Liver roan' },
+    { id: 'cocker-orange-roan', label: 'Orange roan' },
+    { id: 'cocker-golden', label: 'Golden' },
+    { id: 'cocker-black', label: 'Black' },
   ],
 };
 

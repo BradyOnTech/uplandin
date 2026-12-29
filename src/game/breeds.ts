@@ -44,6 +44,8 @@ export interface BreedConfig {
   motion: BreedMotion;
   /** XP gain multiplier — some breeds mature fast, some slow. */
   xpRate: number;
+  /** A flushing dog hunts under the gun and puts birds up; the rest point. */
+  role?: 'flusher';
 }
 
 export const LEVEL_CAP = 10;
@@ -137,7 +139,23 @@ export const BREEDS: BreedConfig[] = [
     motion: { runStride: 1.05, huntSurge: 0.18, surgeHz: 0.54, searchLooseness: 1, headFreedom: 0.9, tailAction: 1, verticalMotion: 1.08 },
     xpRate: 1.2,
   },
+  {
+    id: 'english-cocker',
+    name: 'English Cocker Spaniel',
+    blurb: 'the close-in flusher',
+    stats: { nose: 4, speed: 3, range: 1, steadiness: 4, stamina: 5 },
+    motion: { runStride: 1, huntSurge: 0.2, surgeHz: 0.72, searchLooseness: 1, headFreedom: 0.9, tailAction: 1, verticalMotion: 1.1 },
+    xpRate: 1.1,
+    role: 'flusher',
+  },
 ];
+
+/** The dogs that point. The old 2D field knows no other kind. */
+export const POINTING_BREEDS: BreedConfig[] = BREEDS.filter((breed) => breed.role !== 'flusher');
+
+export function isFlusher(breedId: string): boolean {
+  return BREEDS.some((breed) => breed.id === breedId && breed.role === 'flusher');
+}
 
 export function getBreed(id: string): BreedConfig {
   return BREEDS.find((b) => b.id === id) ?? BREEDS[0];

@@ -233,6 +233,8 @@ progress::-moz-progress-bar { background:var(--gold); }
 .breed-cards .choice { flex-direction:column; align-items:stretch; gap:8px; padding:10px 14px 12px; }
 .breed-cards .choice-head small { display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
 .breed-cards .choice-head { padding-right:26px; }
+/* Two names across the stage leave no room for the hint. */
+.dog-stage-labels[data-count="2"] ~ .dog-stage-hint { display:none; }
 .breed-list { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
 .breed-stats { display:grid; gap:3px; }
 .breed-stat { display:grid; grid-template-columns:minmax(58px,78px) minmax(0,1fr); align-items:center; gap:8px; }
@@ -903,4 +905,13 @@ progress::-moz-progress-bar { background:var(--gold); }
   .day-conditions { grid-template-columns:repeat(2,minmax(0,1fr)) !important; gap:8px; }
   .day-conditions .prep-field { gap:4px; }
   .day-conditions .segmented .choice { min-height:30px; padding:3px 6px; font-size:11.5px; }
+}
+
+/* Four breeds on a sideways phone: two short rows, no scrolling. */
+@media (max-height:560px) and (min-width:520px) {
+  .step-dog .breed-cards { gap:6px; }
+  .step-dog .breed-cards .choice { padding:6px 10px 7px; gap:2px; }
+  .step-dog .breed-cards .choice-head strong { font-size:13.5px; line-height:1.15; }
+  .step-dog .breed-cards .choice-head small { font-size:11.5px; line-height:1.2; }
+  .step-dog .breed-cards .choice[aria-checked=true]::after { top:5px; right:5px; width:16px; height:16px; font-size:10px; }
 }

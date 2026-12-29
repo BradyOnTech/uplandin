@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MODELED_BREED_IDS } from '../src/game/dogCoats';
-import { arrivedDogSculpt, loadDogSculpt, parseDogSculpt } from '../src/three/dogs/dogSculpt';
+import { BODY_DROP, arrivedDogSculpt, loadDogSculpt, parseDogSculpt } from '../src/three/dogs/dogSculpt';
 import { createGeneratedGsp, generatedCoatFor } from '../src/three/dogs/generatedGsp';
 import { DEFAULT_DOG_STYLE } from '../src/three/dogs/dogStyle';
 
@@ -88,7 +88,7 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
     // Only the rims under the collar and the roots of hanging hair may be open.
     const { geometry, skin } = sculpt.levels[detail], at = geometry.getAttribute('position'), surface = geometry.getAttribute('coatSurface'), index = geometry.index!;
     const key = (i: number) => [at.getX(i), at.getY(i), at.getZ(i)].map(v => (v + 0).toFixed(5).replace('-0.00000', '0.00000')).join(), edges = new Map<string, { count: number; ends: [number, number] }>();
-    const hidden = (i: number) => surface.getW(i) > .5 || Math.abs((at.getY(i) - .647) * .6735 + (at.getZ(i) - .282) * .7392) < .014 && at.getZ(i) > .19;
+    const hidden = (i: number) => surface.getW(i) > .5 || Math.abs((at.getY(i) + BODY_DROP[breed] - .647) * .6735 + (at.getZ(i) - .282) * .7392) < .014 && at.getZ(i) > .19;
     for (let i = 0; i < skin; i += 3) for (let k = 0; k < 3; k++) {
       const a = index.getX(i + k), b = index.getX(i + (k + 1) % 3), name = [key(a), key(b)].sort().join('|'), edge = edges.get(name);
       if (edge) edge.count++; else edges.set(name, { count: 1, ends: [a, b] });

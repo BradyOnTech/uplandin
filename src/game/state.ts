@@ -22,6 +22,12 @@ export interface DogWork {
   downedOverPoint: number;
   /** Points established, including ones that did not produce a bird. */
   points?: number;
+  /** Rises a flushing dog put up over the gun; only a flushing dog has them. */
+  flushes?: number;
+  /** Of those, the ones it was sent in on over another dog's point. */
+  sentIn?: number;
+  /** Birds downed from its rises. */
+  downedOverFlush?: number;
   /** Packmate points backed. */
   backs?: number;
   /** Flushes the dog broke on and chased. */
@@ -67,6 +73,8 @@ export interface FieldRiseObservation {
   pointed: boolean;
   /** Slot that owned the credited point; absent on older observations. */
   pointingSlot?: number | null;
+  /** Slot of the flushing dog that put them up, when one did. */
+  flushingSlot?: number | null;
   /** Where the rise began, in property coordinates. */
   pos: Vec2;
   cause?: string;

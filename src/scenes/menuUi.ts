@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { BREEDS, type BreedConfig } from '../game/breeds';
+import { POINTING_BREEDS, type BreedConfig } from '../game/breeds';
 import { REGIONS } from '../game/regions';
 
 export type MenuText = Phaser.GameObjects.Text;
@@ -10,7 +10,7 @@ const unavailableArt = new WeakMap<Phaser.Textures.TextureManager, Set<string>>(
 
 const menuArt = [
   ['menu-bg', 'art/menu/menu-backdrop.png'],
-  ...BREEDS.flatMap((breed) => [
+  ...POINTING_BREEDS.flatMap((breed) => [
     [`menu-dog-${breed.id}`, `art/menu/dogs/${breed.id}.png`],
     [`menu-dog-thumb-${breed.id}`, `art/menu/dog-thumbs/${breed.id}.png`],
   ]),

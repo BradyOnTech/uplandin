@@ -421,6 +421,8 @@ body.touch-controls-active #dog-praise { min-height:48px; padding:10px 20px; bac
 body.touch-controls-active #dog-praise { bottom:max(74px,calc(env(safe-area-inset-bottom) + 62px)); left:calc((100vw - 252px) / 2); }
 @media (orientation:portrait) { body.touch-controls-active #dog-praise { bottom:max(256px,calc(env(safe-area-inset-bottom) + 238px)); left:50%; } }
 body.touch-controls-active #dog-praise kbd { display:none; }
+/* A flusher waiting on the word: the moment the walk-in has been building to. */
+body #dog-praise.send-in, body.touch-controls-active #dog-praise.send-in { border-color:#e3c38a99; background:#3a2e17e8; color:#f6e6bd; font-size:16px; }
 /* Touch: the controls hold the lower right. Centre the line in the free
    lower left in landscape; stack it above the controls in portrait. */
 body.touch-controls-active #dog-callout { bottom:max(18px,env(safe-area-inset-bottom)); left:calc((100vw - 252px) / 2); max-width:calc(100vw - 276px); }

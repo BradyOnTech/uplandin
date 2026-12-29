@@ -165,7 +165,7 @@ export class DogBreathing {
   /** Slapping ears carry further than breath. */
   static readonly SHAKE_HEARD_M = 32;
 
-  advance(dt: number, dog: { state: DogState; gait: DogGait; scentStage?: DogScentStage }, distanceM: number, life?: DogLife): { cue: BreathCue; level: number } | null {
+  advance(dt: number, dog: { state: DogState; gait: DogGait; scentStage?: DogScentStage; flusher?: boolean }, distanceM: number, life?: DogLife): { cue: BreathCue; level: number } | null {
     if (!(dt > 0)) return null;
     const work = dog.gait === 'run' ? .1 : dog.gait === 'trot' ? .035 : dog.gait === 'track' ? .012 : -.05;
     this.exertion = Math.max(0, Math.min(1, this.exertion + work * dt));
@@ -175,7 +175,7 @@ export class DogBreathing {
       if (begun && distanceM < DogBreathing.SHAKE_HEARD_M) { this.wait = 1.6; return { cue: 'shake', level: (1 - distanceM / DogBreathing.SHAKE_HEARD_M) ** 2 }; }
     }
     // On point, or backing another dog's point: not a breath until it moves.
-    if (dog.state === 'pointing' || dog.state === 'honoring') { this.wait = Math.max(this.wait, .7); return null; }
+    if (dog.state === 'pointing' || (dog.state === 'honoring' && !dog.flusher)) { this.wait = Math.max(this.wait, .7); return null; }
     if (this.wait > 0) return null;
     if (!(distanceM < DogBreathing.HEARD_M)) { this.wait = .25; return null; }
     const near = (1 - distanceM / DogBreathing.HEARD_M) ** 2;

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
 import { playBlip, unlockAudio } from '../audio';
 import { AREAS, getArea } from '../game/areas';
-import { BREEDS, getBreed, LEVEL_CAP } from '../game/breeds';
+import { POINTING_BREEDS, getBreed, LEVEL_CAP } from '../game/breeds';
 import { getGun, GUNS } from '../game/guns';
 import { GEAR_NAMES } from '../game/progression';
 import { regionOfArea } from '../game/regions';
@@ -153,14 +153,14 @@ export class QuickScene extends Phaser.Scene {
         label: 'DOG',
         value: () => quickBreedName(this.cfg.breedId),
         hint: () => getBreed(this.cfg.breedId).blurb,
-        step: (dir) => { this.cfg.breedId = cycleId(BREEDS.map((b) => b.id), this.cfg.breedId, dir); },
+        step: (dir) => { this.cfg.breedId = cycleId(POINTING_BREEDS.map((b) => b.id), this.cfg.breedId, dir); },
       },
       {
         label: 'DOG 2',
         value: () => this.cfg.breed2Id === 'none' ? 'NONE — HUNT SOLO' : quickBreedName(this.cfg.breed2Id),
         hint: () => this.cfg.breed2Id === 'none' ? '' : 'SECOND DOG HONORS THE POINT',
         step: (dir) => {
-          this.cfg.breed2Id = cycleId(['none', ...BREEDS.map((b) => b.id)], this.cfg.breed2Id, dir);
+          this.cfg.breed2Id = cycleId(['none', ...POINTING_BREEDS.map((b) => b.id)], this.cfg.breed2Id, dir);
         },
       },
       {

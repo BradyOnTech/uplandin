@@ -9,9 +9,10 @@ import type { Vec2 } from '../game/types';
 const BUSY: Partial<Record<DogState, string>> = {
   pointing: 'is on point', honoring: 'is backing', retrieving: 'is on a retrieve', breaking: 'is chasing',
   tracking: 'is working scent', heel: 'is at heel', recalled: 'is coming in', whoa: 'is stopped', seeking: 'is hunting dead',
+  flushing: 'is going in',
 };
 
-const COMMAND_WORD: Record<HandlerCommandKind, string> = { whoa: 'Whoa', release: 'Hunt on', cast: 'This way', dead: 'Dead bird' };
+const COMMAND_WORD: Record<HandlerCommandKind, string> = { whoa: 'Whoa', release: 'Hunt on', cast: 'This way', dead: 'Dead bird', flush: 'Get ’em up' };
 
 /** Live field callout dwell, matching HuntHudSystem's display clock. */
 export const DOG_CALLOUT_MS = 2800;
@@ -45,6 +46,7 @@ function answer(kind: HandlerCommandKind, response: CommandResponse, name: strin
     case 'released': return `${name} hunting`;
     case 'relocating': return `${name} moves in to relocate`;
     case 'cast': return `${name} casts out`;
+    case 'sent-in': return `${name} goes in`;
     case 'hunting-dead': return `${name} hunting the fall`;
     case 'out-of-earshot': return `${name} can't hear you · get closer`;
     case 'busy': return kind === 'release' && (state === 'quartering' || state === 'tracking') ? `${name} is already hunting` : `${name} ${BUSY[state] ?? 'is busy'}`;

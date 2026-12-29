@@ -83,7 +83,7 @@ export function installDogReview(ctx: Ctx, source: DogReviewSource): () => void 
     },
     state() {
       source.root.updateMatrixWorld(true);
-      const { x, y, z } = source.root.position;
+      const { x, y, z } = source.root.getWorldPosition(point);
       return { ...source.state(), root: { x, y, z }, yaw: source.root.rotation.y };
     },
   };

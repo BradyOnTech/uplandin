@@ -87,6 +87,13 @@ export function postRiseSearchGuidance(areaId: string): string | null {
   return null;
 }
 
+/** A flushing dog gives no point: its tail says a bird is near, and the next thing up is the bird. */
+export function flusherGuidance(waitingForHandler = false): { headline: string; detail: string } {
+  return waitingForHandler
+    ? { headline: 'DOG WAITING ON A BIRD · MOVE UP', detail: 'The dog has a bird and is waiting for you. Move up beside it, gun ready.' }
+    : { headline: 'DOG MAKING GAME · STAY CLOSE', detail: 'That busy tail means a bird is near. Stay close, gun ready: this dog flushes, it does not point.' };
+}
+
 export function trackingApproachCue(dogDistanceM: number, areaId: string, stage: DogScentStage = 'none', waitingForHandler = false): string | null {
   return trackingApproachGuidance(dogDistanceM, areaId, stage, waitingForHandler)?.headline ?? null;
 }
@@ -141,9 +148,15 @@ const SEARCH_LABELS: Record<string, string> = {
   'valley-oaks': 'DOG CASTING OAK SKIRTS',
 };
 
-export function dogWorkLabel(dog: { state: DogState; scentStage: DogScentStage; carryingBirdId: number | null; waitingForHandler?: boolean; searchAreaChecked?: boolean }, areaId = ''): string {
+export function dogWorkLabel(dog: { state: DogState; scentStage: DogScentStage; carryingBirdId: number | null; waitingForHandler?: boolean; searchAreaChecked?: boolean; flusher?: boolean }, areaId = ''): string {
   const style = huntingDoctrine(areaId).style;
   if (dog.carryingBirdId !== null) return 'DOG RETURNING';
+  if (dog.flusher) {
+    if (dog.state === 'flushing') return 'DOG GOING IN';
+    if (dog.state === 'honoring') return 'DOG AT YOUR SIDE';
+    if (dog.state === 'tracking') return dog.waitingForHandler ? 'DOG WAITING ON A BIRD' : 'DOG MAKING GAME';
+    if (dog.state === 'quartering') return 'DOG HUNTING CLOSE';
+  }
   if (dog.state === 'pointing') return 'DOG ON POINT';
   if (dog.waitingForHandler) return style === 'pheasant' ? 'DOG HOLDING SCENT' : 'DOG HOLDING SCENT · CLOSE UP';
   if (dog.state === 'tracking') {

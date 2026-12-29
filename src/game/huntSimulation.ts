@@ -55,7 +55,11 @@ export function isSpatialEncounterArea(areaId: string): boolean {
 }
 
 /** `startle`: a second pheasant breaking a beat after the first went up. */
-export type FlushCause = 'proximity' | 'nerve' | 'bump' | 'scent' | 'spook' | 'startle';
+/** `flusher`: put up by a flushing dog, on its own nose or sent in on a point. */
+export type FlushCause = 'proximity' | 'nerve' | 'bump' | 'scent' | 'spook' | 'startle' | 'flusher';
+
+/** Cover at least this wide (yd) is heavy enough to lose a pheasant in. */
+const HEAVY_COVER_WIDTH = 18;
 
 /** Wounded birds run at a walking pace, slower than any dog. */
 export const CRIPPLE_SPEED = 1.3 / PROPERTY_PX_TO_M;
@@ -77,6 +81,8 @@ export type HuntSimulationEvent =
       birdIds: number[];
       hunterDistance: number;
       pointingSlot: number | null;
+      /** The flushing dog that put them up, if one did. */
+      flushingSlot: number | null;
       pointCredit: boolean;
       slopeApproach: SlopeApproach | null;
     };
@@ -176,6 +182,7 @@ export class HuntSimulation {
   constructor(config: HuntSimulationConfig) {
     this.hunt = config.hunt;
     this.dogs = config.dogs;
+    this.dogs.forEach((dog, slot) => { if (dog.flusher && this.hunt.dogWork[slot]) this.hunt.dogWork[slot].flushes ??= 0; });
     this.area = config.area;
     this.rng = config.rng ?? Math.random;
     this.continuousEncounter = config.continuousEncounter ?? false;
@@ -214,8 +221,10 @@ export class HuntSimulation {
     // whistle once the pack is at heel, without immediately recalling it.
     const castOff = this.continuousEncounter && !input.holdDogs && !input.guardRaptor && input.recall && whistled.every(dog => dog.state === 'heel');
     if (castOff) for (const dog of whistled) dog.castOff();
-    for (const command of input.commands ?? []) {
-      const dogs = this.dogs.map((_, slot) => slot).filter(slot => command.to === undefined || slot === command.to);
+    for (const given of input.commands ?? []) {
+      const command = this.sendIn(given);
+      const dogs = this.dogs.map((_, slot) => slot).filter(slot => (command.to === undefined || slot === command.to)
+        && (command.kind !== 'flush' || this.dogs[slot].flusher || command.to !== undefined));
       const responses = dogs.map(slot => this.dogs[slot].command(command, this.hunt.birds, input.hunterPos, input.whistleRange ?? WHISTLE_RANGE));
       events.push({ type: 'command', kind: command.kind, responses, dogs });
     }
@@ -243,7 +252,8 @@ export class HuntSimulation {
     });
     // A bird that has stood all the pressure it will goes up wild.
     for (const id of broke) {
-      const event = this.flushBird(id, 'spook', null);
+      const by = this.workedByFlusher(id);
+      const event = this.flushBird(id, by === null ? 'spook' : 'flusher', null, by);
       if (event) { events.push(event); return events; }
     }
 
@@ -286,12 +296,13 @@ export class HuntSimulation {
         honorPoint: packmate?.pos,
         honorBird: packmateBird,
         honorInView: packmateBird && packmate && dog.state !== 'honoring' ? this.openGround(dog.pos, packmate.pos) : undefined,
-        packmate: spatialEncounter && !input.practice ? this.dogs.find((_, j) => j !== i) : undefined,
+        packmate: spatialEncounter && !input.practice && !dog.flusher ? this.dogs.find((_, j) => j !== i) : undefined,
         drainMult: weather.stamina * (motion?.effortScale ?? 1),
         searchMult: weather.search,
         patches: input.workPatches ?? this.area.patches,
         trails: input.practice ? [] : this.area.trails,
         coverAffinity: (point) => this.coverAffinity(point),
+        heavyCover: dog.flusher ? bird => this.inHeavyCover(bird) : undefined,
         huntStyle,
         huntAreaId: this.area.id,
         slopeAngle: this.area.slope,
@@ -327,9 +338,11 @@ export class HuntSimulation {
       }
 
       if (dog.bumpedBirdId !== null) {
-        const bumpedId = dog.bumpedBirdId;
-        dog.bumpedBirdId = null;
-        const event = this.flushBird(bumpedId, 'bump', null);
+        const bumpedId = dog.bumpedBirdId, putUp = dog.putUp;
+        dog.bumpedBirdId = null; dog.putUp = false;
+        // Sent in on a point, the find is still the pointing dog's.
+        const over = putUp ? this.pointerOf(bumpedId) : null;
+        const event = this.flushBird(bumpedId, putUp ? 'flusher' : 'bump', over, putUp ? i : null);
         if (event) events.push(event);
         return events;
       }
@@ -345,7 +358,8 @@ export class HuntSimulation {
           dogScentRadius(dog.scentLevel) * wind.dogScent * (spatialEncounter ? FIELD_BIRD_WINDS_DOG_SCALE : 1),
         );
         if (scented.length > 0) {
-          const event = this.flushBird(scented[0].id, 'scent', null);
+          const by = this.workedByFlusher(scented[0].id);
+          const event = this.flushBird(scented[0].id, by === null ? 'scent' : 'flusher', null, by);
           if (event) events.push(event);
           return events;
         }
@@ -509,6 +523,35 @@ export class HuntSimulation {
     return events;
   }
 
+  /** The dog on point over this bird's covey, if there is one. */
+  private pointerOf(birdId: number): number | null {
+    const covey = this.bird(birdId)?.coveyId;
+    const slot = this.dogs.findIndex(dog => dog.state === 'pointing' && dog.pointedBirdId !== null
+      && (dog.pointedBirdId === birdId || this.bird(dog.pointedBirdId)?.coveyId === covey));
+    return slot < 0 ? null : slot;
+  }
+
+  /** "Hunt on" to a flushing dog sitting at a point means "get 'em up", and
+   * the dog on point stays where it is. The bird is the nearest one held. */
+  private sendIn(command: HandlerCommand): HandlerCommand {
+    if (command.kind !== 'flush' && command.kind !== 'release') return command;
+    const ready = this.dogs.findIndex((dog, slot) => dog.readyToFlush && (command.to === undefined || command.to === slot));
+    if (command.kind === 'release' && ready < 0) return command;
+    const held = this.dogs.flatMap(dog => {
+      const bird = dog.state === 'pointing' && dog.pointedBirdId !== null ? this.bird(dog.pointedBirdId) : undefined;
+      return bird?.state === 'hidden' ? [bird] : [];
+    }).sort((a, b) => dist(a.pos, this.hunt.hunterPos) - dist(b.pos, this.hunt.hunterPos))[0];
+    return { ...command, kind: 'flush', ...(held ? { birdId: held.id } : {}), ...(ready < 0 ? {} : { to: ready }) };
+  }
+
+  /** A bird that breaks from a flushing dog on its scent is that dog's flush. */
+  private workedByFlusher(birdId: number): number | null {
+    const bird = this.bird(birdId); if (!bird) return null;
+    const slot = this.dogs.findIndex(dog => dog.flusher && dog.workingBirdId !== null
+      && this.bird(dog.workingBirdId)?.coveyId === bird.coveyId);
+    return slot < 0 ? null : slot;
+  }
+
   /** One standing dog can see another over the lie of the ground. */
   private openGround(from: Vec2, to: Vec2): boolean {
     const eye = .6, span = dist(from, to);
@@ -544,6 +587,12 @@ export class HuntSimulation {
     });
   }
 
+  /** A pheasant in the cattails, a CRP block or a windbreak; a fencerow or a
+   * strip of weeds is too thin to hide one from a wider dog. */
+  private inHeavyCover(bird: Bird): boolean {
+    return bird.speciesId === 'ringneck' && this.area.patches.some(p => Math.min(p.w, p.h) >= HEAVY_COVER_WIDTH && bird.pos.x >= p.x && bird.pos.x <= p.x + p.w && bird.pos.y >= p.y && bird.pos.y <= p.y + p.h);
+  }
+
   private coverAffinity(point: Vec2): number {
     this.landscape.surfaceAtProperty(point.x, point.y, this.dogSurface);
     return huntHabitatAffinity(huntingDoctrine(this.area.id), this.dogSurface);
@@ -568,6 +617,7 @@ export class HuntSimulation {
     birdId: number,
     cause: FlushCause,
     pointingSlot: number | null,
+    flushingSlot: number | null = null,
   ): Extract<HuntSimulationEvent, { type: 'covey-flushed' }> | null {
     const bird = this.hunt.birds.find((candidate) => candidate.id === birdId);
     if (!bird || bird.state !== 'hidden') return null;
@@ -576,9 +626,14 @@ export class HuntSimulation {
     const pointed = pointingSlot !== null ? this.hunt.birds.find(candidate=>candidate.id===this.dogs[pointingSlot]?.pointedBirdId) : undefined;
     const pointCredit =
       pointingSlot !== null &&
-      (cause === 'proximity' || cause === 'nerve') &&
+      (cause === 'proximity' || cause === 'nerve' || cause === 'flusher') &&
       (pointed?.id === bird.id || (this.continuousEncounter && huntingDoctrine(this.area.id).spatialEncounter && pointed?.coveyId === bird.coveyId));
     if (pointCredit) this.hunt.dogWork[pointingSlot].pointFlushes++;
+    if (flushingSlot !== null) {
+      const work = this.hunt.dogWork[flushingSlot];
+      work.flushes = (work.flushes ?? 0) + 1;
+      if (pointCredit) work.sentIn = (work.sentIn ?? 0) + 1;
+    }
 
     const species = getSpecies(bird.speciesId);
     // In the continuous field a covey whose runners can scatter (it is not
@@ -619,6 +674,7 @@ export class HuntSimulation {
       birdIds: flushed.map((candidate) => candidate.id),
       hunterDistance,
       pointingSlot,
+      flushingSlot,
       pointCredit,
       slopeApproach: this.birdSlopeApproach(bird),
     };
@@ -628,6 +684,7 @@ export class HuntSimulation {
       birdsUp: event.birdIds.length,
       pointed: pointCredit,
       pointingSlot: pointCredit ? pointingSlot : null,
+      ...(flushingSlot === null ? {} : { flushingSlot }),
       pos: bird.pos,
       cause,
     });
@@ -848,6 +905,10 @@ export class HuntSimulation {
 
     if (rise.pointCredit && rise.pointingSlot !== null) {
       this.hunt.dogWork[rise.pointingSlot].downedOverPoint += downedIds.length;
+    }
+    if (rise.flushingSlot !== null) {
+      const work = this.hunt.dogWork[rise.flushingSlot];
+      work.downedOverFlush = (work.downedOverFlush ?? 0) + downedIds.length;
     }
     const isDouble = downedIds.length >= 2;
     if (isDouble) this.hunt.doubles++;

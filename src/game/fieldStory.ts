@@ -145,7 +145,7 @@ function scenePhrase(hunt: HuntState, pos?: { x: number; y: number }): string {
 /** Evidence that a dog actually left heel/rest and worked this hunt. */
 function workHasActivity(work: DogWork | undefined): boolean {
   if (!work) return false;
-  return (work.activeWorkMs ?? 0) > 0 || work.pointFlushes > 0 || work.retrieves > 0 || dogPoints(work) > 0
+  return (work.activeWorkMs ?? 0) > 0 || work.pointFlushes > 0 || (work.flushes ?? 0) > 0 || work.retrieves > 0 || dogPoints(work) > 0
     || (work.backs ?? 0) > 0 || (work.breaks ?? 0) > 0 || (work.bumps ?? 0) > 0 || (work.creeps ?? 0) > 0
     || (work.relocations ?? 0) > 0 || (work.unproductive ?? 0) > 0 || (work.deadFinds ?? 0) > 0
     || (work.deadMisses ?? 0) > 0;
@@ -172,8 +172,10 @@ function risePointingName(rise: FieldRiseObservation, names: readonly string[], 
 
 function riseFirstClause(rise: FieldRiseObservation, names: readonly string[], slots: readonly number[]): string {
   const riseText = birds(rise.birdsUp, rise.speciesId);
-  if (!rise.pointed) return `${riseText} went up without a point`;
+  const flusher = typeof rise.flushingSlot === 'number' ? names[rise.flushingSlot]?.trim() || '' : '';
+  if (!rise.pointed) return flusher ? `${flusher} put up ${riseText}` : `${riseText} went up without a point`;
   const dog = risePointingName(rise, names, slots);
+  if (dog && flusher) return `${dog} held ${riseText} and ${flusher} put ${rise.birdsUp === 1 ? 'it' : 'them'} up`;
   return dog ? `${dog} held ${riseText}` : `${riseText} went up off a point`;
 }
 
@@ -478,6 +480,7 @@ export function buildFieldStory(hunt: HuntState, options: FieldStoryOptions = {}
     const pointerRef = pointingDog || (slots.length <= 1 ? firstNamed : '');
     let next: string;
     if (mistake) next = mistake;
+    else if (typeof rise.flushingSlot === 'number' && !rise.pointed) next = `Walk the thick cover again with the gun ready; ${names[rise.flushingSlot]?.trim() || 'a flushing dog'} gives no point before a bird goes up.`;
     else if (shots === 0) next = `The birds are here to be worked again; on the next point, mount when the covey rises behind ${pointingDog ? `${pointingDog}'s` : 'the dog’s'} point.`;
     else if (pointerRef) next = shots !== undefined
       ? `Walk the same cover again and let ${pointerRef} set the next point before you step in.`

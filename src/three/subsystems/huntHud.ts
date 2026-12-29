@@ -17,7 +17,7 @@ import { huntAssists, onHuntAssists } from '../assistsRuntime';
 import { dogLiveCallout, type DogFeedbackEvent } from '../dogFeedback';
 import { guideContextKey } from '../fieldGuide';
 import { HANDOFF } from '../handoff';
-import { braceDogStatus, dogRelativeBearing, fieldSearchGuidance, pheasantPointGuidance, trackingApproachGuidance } from '../dogLocator';
+import { braceDogStatus, dogRelativeBearing, fieldSearchGuidance, flusherGuidance, pheasantPointGuidance, trackingApproachGuidance } from '../dogLocator';
 import { headingView, hudAlert, hudHandoff, hudPhase, hudPhaseCarriesShells, hudTally, locatorView, nearestRotation, windArrowDeg } from '../fieldHudModel';
 import { windFrontHudView } from '../../game/windFront';
 import type { Ctx, Subsystem } from '../engine';
@@ -331,7 +331,7 @@ export class HuntHudSystem implements Subsystem {
     const encounter = rise ? 'rise' : trackedDog?.state === 'pointing' && tier >= 1 ? 'point'
       : trackedDog?.state === 'retrieving' && tier >= 2 ? 'retrieve' : 'search';
     const trackingGuidance = trackedDog?.state === 'tracking' && tier >= 2
-      ? trackingApproachGuidance(dogRange, hunt.areaId, trackedDog.scentStage, trackedDog.waitingForHandler) : null;
+      ? trackedDog.flusher ? flusherGuidance(trackedDog.waitingForHandler) : trackingApproachGuidance(dogRange, hunt.areaId, trackedDog.scentStage, trackedDog.waitingForHandler) : null;
     const trackingCue = trackingGuidance?.headline ?? null;
     // Any observable interruption permanently supersedes the delivery beat.
     // Bell-only (tier 0) does not react to a hidden point; beeper (1) may react
@@ -508,6 +508,7 @@ export class HuntHudSystem implements Subsystem {
     // every frame: a stale scent line must drop the frame a point begins.
     if (this.guidance) {
       let cue = '';
+      const sendIn = this.hunt.sendInOffer?.(ctx.camera.position) ?? null;
       const markedRecently = !!latest && this.fieldTime - this.markedAt < 30;
       // Bell-only (tier 0) cannot see point or scent work, so its partner
       // line treats both as ordinary search and never drops merely because
@@ -523,6 +524,7 @@ export class HuntHudSystem implements Subsystem {
         : hawk.phase === 'returning' ? 'Let the hawk return before sending the dog hunting.'
         : 'The dog is coming to heel. Watch the flight, or recall your hawk.';
       else if (hawk && trackedDog?.state === 'pointing') cue = 'Walk toward the point. Follow the dog’s nose, then face the rise and offer a slip.';
+      else if (sendIn) cue = `Stand where you can shoot, then send ${sendIn} in.`;
       else if (trackedDog?.state === 'pointing' && tier >= 2) {
         // GPS has earned distance and heading; Bell and Beeper never see them.
         if (hunt.areaId === 'pheasant-coverts') cue = pheasantPointGuidance(dogRange, trackedDog.heading);

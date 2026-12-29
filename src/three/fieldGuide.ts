@@ -1,6 +1,6 @@
 import type { DogGait, DogScentStage, DogState } from '../game/dog';
 import type { StorageLike } from '../game/career';
-import { fieldSearchGuidance, longCastPointGuidance, pheasantPointGuidance, POINT_SLOW_M, postRiseSearchGuidance, trackingApproachGuidance } from './dogLocator';
+import { fieldSearchGuidance, flusherGuidance, longCastPointGuidance, pheasantPointGuidance, POINT_SLOW_M, postRiseSearchGuidance, trackingApproachGuidance } from './dogLocator';
 
 export const FIELD_GUIDE_KEY = 'uplandin.3d.field-guide.v1';
 /** Beyond this range (m) a pointing dog is small enough to be worth a closer look. */
@@ -69,7 +69,9 @@ export interface FieldGuideSnapshot {
   /** A watched fall is marked and still held in memory. */
   marked?: boolean;
   dog: { state: DogState; gait?: DogGait; scentStage: DogScentStage; rangeM: number; heading: number; carrying: boolean;
-    allAtHeel: boolean; searchAreaChecked: boolean; waitingForHandler: boolean };
+    allAtHeel: boolean; searchAreaChecked: boolean; waitingForHandler: boolean; flusher?: boolean };
+  /** The flushing dog sitting ready by this point, by name. */
+  sendIn?: string | null;
 }
 
 interface Candidate { key: string; text: string; retire?: boolean }
@@ -294,7 +296,8 @@ export class FieldGuide {
         // The status strip already names the property approach; this line
         // teaches the deliberate pace and the dog's cue, never repeating it.
         let walk: string;
-        if (s.running) walk = s.dog.rangeM < POINT_SLOW_M ? `Ease to a walk. Let ${ref} hold the point.`
+        if (s.sendIn && !s.running) walk = `Stand where you can shoot, then ${touch ? 'tap' : 'press E for'} “Send ${s.sendIn} in”.`;
+        else if (s.running) walk = s.dog.rangeM < POINT_SLOW_M ? `Ease to a walk. Let ${ref} hold the point.`
           : `Hurry over if you like, but be walking when you reach ${ref}.`;
         else if (s.areaId === 'pheasant-coverts') walk = pheasantPointGuidance(s.dog.rangeM, s.dog.heading);
         else {
@@ -316,6 +319,10 @@ export class FieldGuide {
           : `Let ${ref} bring the bird to hand. No pickup button is needed.`
         : `${refCap} is hunting the fallen bird. Give ${name || 'it'} time to recover it.`);
     } else if (s.dog.state === 'tracking' && tier >= 2) {
+      if (s.dog.flusher) {
+        const words = flusherGuidance(s.dog.waitingForHandler).detail;
+        add(`track/${s.areaId}`, name ? words.replace(/^The dog/, refCap) : words);
+      }
       const cue = trackingApproachGuidance(s.dog.rangeM, s.areaId, s.dog.scentStage, s.dog.waitingForHandler);
       const headline = cue?.headline.toLowerCase();
       if (cue?.closeGap) add(`close/${s.areaId}`, withDogName(cue.detail, name));

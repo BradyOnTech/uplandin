@@ -2,7 +2,7 @@ import { renderDogDevelopment } from './trainingView';
 import './training.css';
 import './preparation.css';
 import { OFFERED_AREAS, isOfferedArea, getArea } from '../game/areas';
-import { BREEDS, getBreed, type BreedConfig } from '../game/breeds';
+import { BREEDS, getBreed, isFlusher, type BreedConfig } from '../game/breeds';
 import {
   CAREER_KEY, canNameLastSeason, inLastSeason, isRetired, loadCareer, saveCareer, seasonsHunted, setLastSeason, workingDogs,
   type Career, type KennelDog,
@@ -194,7 +194,7 @@ function cardArt(container: HTMLElement, sources: string[], className: string): 
 }
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 /** Short breed names for tight summaries; full names stay on the cards. */
-const shortBreed = (breedId: string) => ({ gsp: 'GSP', 'english-setter': 'English Setter', 'english-pointer': 'Pointer', gwp: 'Wirehair', griffon: 'Griffon' } as Record<string, string>)[breedId] ?? getBreed(breedId).name;
+const shortBreed = (breedId: string) => ({ gsp: 'GSP', 'english-setter': 'English Setter', 'english-pointer': 'Pointer', gwp: 'Wirehair', griffon: 'Griffon', 'english-cocker': 'Cocker' } as Record<string, string>)[breedId] ?? getBreed(breedId).name;
 
 /* ---------------------------------------------------------- first season */
 const ONBOARDING_NAME_MESSAGE = 'Enter your dog’s name.';
@@ -612,7 +612,7 @@ function dogStagePanel(): HTMLElement {
     // Pose and style sit on the stage so the dog stays in view while they change.
     const poses = node('div', '', 'dog-stage-overlay dog-stage-poses');
     poses.append(radioGroup({ id: 'preview-pose', label: 'Preview pose', value: previewPose, className: 'segmented',
-      options: POSES.map(([id, label]) => ({ id, label })), onChange: value => { previewPose = value; } }));
+      options: POSES.map(([id, label]) => ({ id, label: id === 'point' && dogs.length === 1 && isFlusher(dogs[0].breed) ? 'Sitting' : label })), onChange: value => { previewPose = value; } }));
     dogStage.append(poses);
     if (DOG_STYLE_SELECTABLE) {
       // The art style sits on the stage with the poses, so the dog keeps the room.
@@ -633,15 +633,14 @@ function dogStagePanel(): HTMLElement {
   return wrap;
 }
 
-function breedCards(id: string, value: string, onChange: (breedId: string) => void, disabled = false): HTMLElement {
-  const breeds = breedChoices();
-  return radioGroup({ id, label: 'Breed', value, className: breeds.length > 3 ? 'breed-list' : 'breed-cards',
+function breedCards(id: string, value: string, onChange: (breedId: string) => void, disabled = false, breeds = breedChoices()): HTMLElement {
+  return radioGroup({ id, label: 'Breed', value, className: breeds.length > 4 ? 'breed-list' : 'breed-cards',
     options: breeds.map(breed => ({ id: breed.id, label: `${breed.name}, ${breed.blurb}`, disabled: disabled && breed.id !== value,
       build: el => {
         const head = node('span', '', 'choice-head');
         head.append(node('strong', breed.name), node('small', capital(breed.blurb)));
         el.append(head);
-        if (breeds.length <= 3) el.append(statBars(breed));
+        if (breeds.length <= 4) el.append(statBars(breed));
       } })),
     onChange });
 }
@@ -708,7 +707,7 @@ function kennelLinks(slot: HTMLElement, lead: KennelDog): void {
     node('strong', `Practice “${TRAINING_DRILLS.honoring.name}” with ${lead.name} →`, 'prep-dog-link-title'),
     node('span', `${TRAINING_DRILLS.honoring.description} Opens Training Grounds with the drill and ${lead.name} selected for practice.`, 'prep-dog-link-copy'),
     node('span', `Career training credits up to ${TRAINING_WEEKLY_SKILL_XP} skill XP and ${TRAINING_WEEKLY_DOG_XP} dog XP per dog each career week. ${lead.name} has ${budget.skillXp.toFixed(1)} skill XP and ${budget.dogXp} dog XP left this week. Opening spends no time and awards nothing until you finish a session; practice never advances the calendar.`, 'prep-dog-link-note'));
-  trainingItem.append(trainingLink); list.append(trainingItem);
+  trainingItem.append(trainingLink); if (!isFlusher(lead.breedId)) list.append(trainingItem);
   slot.append(list);
 }
 
@@ -753,7 +752,7 @@ function dogStep(panel: HTMLElement): HTMLElement {
     onChange: value => updateQuick({ breed2Id: value === 'none' ? 'none' : quick.breedId === 'gsp' ? 'english-setter' : 'gsp' }) }));
   if (quick.breed2Id !== 'none') {
     brace.append(radioGroup({ id: 'prep-breed2', label: 'Second dog breed', value: quick.breed2Id, className: 'segmented wide',
-      options: breedChoices().map(b => ({ id: b.id, label: b.name })), onChange: value => updateQuick({ breed2Id: value }) }));
+      options: breedChoices().map(b => ({ id: b.id, label: b.name, build: (el: HTMLButtonElement) => { el.append(node('span', shortBreed(b.id))); } })), onChange: value => updateQuick({ breed2Id: value }) }));
     if (threeD) brace.append(coatSwatches('prep-coat2', quick.breed2Id, quick.coat2Id, value => updateQuick({ coat2Id: value })));
   }
   const secondDogField = field('Second dog', brace); secondDogField.id = 'prep-second-dog-field';
@@ -789,9 +788,12 @@ function careerDogs(choices: HTMLElement, linksSlot: HTMLElement): void {
     } else if (canNameLastSeason(career, lead)) {
       const name = button(`Make this ${lead.name}’s last season`, () => { if (persistCareer(setLastSeason(loadCareer(), lead.id, true))) render('prep-last-season'); }, 'text-button');
       name.id = 'prep-last-season'; panel.append(name);
-    } else panel.append(node('p', 'Points, retrieves and birds downed over a point build your dog’s experience.', 'help'));
+    } else panel.append(node('p', isFlusher(lead.breedId) ? 'Flushes, retrieves and birds downed over a flush build your dog’s experience.' : 'Points, retrieves and birds downed over a point build your dog’s experience.', 'help'));
     panel.append(renderDogDevelopment(lead));
-    const train = node('a', `Train ${lead.name} →`, 'training-link'); train.href = `./training3d.html?mode=career&trainee=${encodeURIComponent(lead.id)}`; panel.append(train);
+    // The training drills are all built on a point.
+    if (!isFlusher(lead.breedId)) {
+      const train = node('a', `Train ${lead.name} →`, 'training-link'); train.href = `./training3d.html?mode=career&trainee=${encodeURIComponent(lead.id)}`; panel.append(train);
+    }
     choices.append(panel);
     kennelLinks(linksSlot, lead);
     choices.append(linksSlot);
@@ -910,7 +912,8 @@ function dogForm(container: HTMLElement, first: boolean): void {
     breedCards('puppy-breed', puppyDraft.breedId, value => {
       if (first) capturePuppyName();
       puppyDraft = { ...puppyDraft, breedId: value, coatId: undefined };
-    }),
+      // A first season is learned over a point; a flusher joins a pointing dog.
+    }, false, first ? breedChoices().filter(b => !isFlusher(b.id)) : breedChoices()),
     first ? `Optional — current look: ${puppyLookSummary()}.` : undefined);
   if (first) breed.dataset.pagerLabel = 'Breed';
   const coat = threeD ? field(first ? 'Coat (optional)' : 'Coat',

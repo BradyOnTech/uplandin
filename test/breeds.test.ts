@@ -41,8 +41,9 @@ describe('breed configs', () => {
     }
   });
 
-  it('covers all 11 planned breeds', () => {
-    expect(BREEDS).toHaveLength(11);
+  it('covers 11 pointing breeds and one flusher', () => {
+    expect(BREEDS).toHaveLength(12);
+    expect(BREEDS.filter(breed => breed.role === 'flusher').map(breed => breed.id)).toEqual(['english-cocker']);
   });
 
   it('keeps the English Pointer faster and more explosive than the Setter', () => {

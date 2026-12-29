@@ -154,7 +154,8 @@ engine.register(new TerrainSystem(landscape));
 // Player first: hunt3d frames the opening covey from the player's authored
 // spawn heading. It still precedes grass, which reads the hunt's cover map.
 engine.register(new PlayerSystem(landscape));
-engine.register(new Hunt3DSystem(landscape));
+const hunt3d = new Hunt3DSystem(landscape);
+engine.register(hunt3d);
 engine.register(new FieldMapSystem());
 for (const system of landscapeVisuals.systems) engine.register(system);
 engine.register(new NearTurfSystem(landscape));
@@ -206,7 +207,7 @@ engine.register(new HuntHudSystem());
 engine.register(new SunGlareSystem(launchArea.id, !params.has('capture')));
 engine.register(new FieldAudioSystem(launchArea.id, slot => dogSystems[slot]?.life ?? null));
 engine.register(new TrainingGroundSystem());
-engine.register(new DogPraiseSystem(dogSystems));
+engine.register(new DogPraiseSystem(dogSystems, hunt3d));
 
 // Lightweight review control for the standalone 3D build. Changing coats
 // reloads the page because geometry colors are authored once at init; capture
@@ -227,6 +228,7 @@ if (coatPicker && coatPanel) {
       { id: 'english-setter', label: 'English Setter' },
       { id: 'gsp', label: 'German Shorthaired Pointer' },
       { id: 'griffon', label: 'Wirehaired Pointing Griffon' },
+      { id: 'english-cocker', label: 'English Cocker Spaniel' },
     ];
     for (const breed of visualBreeds) {
       const option = document.createElement('option');
@@ -242,7 +244,7 @@ if (coatPicker && coatPanel) {
       location.assign(next);
     });
   }
-  if (coatLabel) coatLabel.textContent = ({ gsp: 'GSP coat', 'english-setter': 'English Setter coat', griffon: 'Griffon coat' } as const)[visualBreed];
+  if (coatLabel) coatLabel.textContent = ({ gsp: 'GSP coat', 'english-setter': 'English Setter coat', griffon: 'Griffon coat', 'english-cocker': 'Cocker coat' } as const)[visualBreed];
   const coats = coatsForBreed(visualBreed);
   for (const coat of coats) {
     const option = document.createElement('option');

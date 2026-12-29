@@ -69,6 +69,18 @@ def silk(dog, cards, grade):
     hang(dog, cards, grade, skin, [(0, .586, tz - .400), (0, .586, tz - .430)], (0, -.22, -1), [.052, .060], .0062, (0, .003), .0050, 161, (1, 0, 0), .60, spray=.16, lift=.05, droop=.10, curl=.20, gather=.45)
 
 
+def feather(dog, cards, grade):
+    """A cocker's feathering, to its scale: a skirt below the ribs, heavy legs, a brush on a short tail."""
+    R = dog.rear; tz = R(-.366); skin = lambda P: dog.bare_field(P); soft = dict(lift=.12, droop=.16, curl=.30, gather=.12, clump=1.6)
+    hang(dog, cards, grade, skin, [(0, .500, .300), (0, .440, .280), (0, .385, .245), (0, .338, .17), (0, .340, .09), (0, .356, .02), (0, .390, -.06), (0, .425, R(-.14)), (0, .452, R(-.20))], (0, -.94, -.34), [.050, .076, .096, .104, .104, .102, .092, .070, .036], .0092, (0, .006, .012, .019, .027, .036, .046), .0098, 111, (1, 0, .15), .80, spray=.13, **soft)
+    hang(dog, cards, grade, skin, [(.016, .600, .315), (.018, .545, .308), (.018, .480, .294)], (.04, -.96, -.16), [.040, .064, .076], .0088, (-.012, 0, .012, .024, .036), .0110, 121, (.45, 0, 1), .60, spray=.12, **soft)
+    hang(dog, cards, grade, skin, [(.074, .43, .108), (.071, .335, .122), (.069, .25, .152), (.067, .16, .176), (.067, .080, .196), (.067, .050, .204)], (0, -.76, -.65), [.054, .088, .100, .092, .066, .034], .0088, (-.014, -.008, -.002, .004, .010), .0070, 131, (1, 0, 0), .70, spray=.13, **soft)
+    hang(dog, cards, grade, skin, [(.058, .535, R(-.380)), (.066, .46, R(-.366)), (.069, .39, R(-.342)), (.069, .33, R(-.312)), (.069, .250, R(-.305)), (.068, .160, R(-.318))], (0, -.90, -.42), [.050, .092, .106, .094, .066, .034], .0092, (-.024, -.016, -.008, 0, .008, .016, .023), .0100, 141, (.8, 0, -.6), .85, spray=.12, **soft)
+    hang(dog, cards, grade, skin, [(0, .566, tz - .010), (0, .568, tz - .06), (0, .574, tz - .12), (0, .578, tz - .168)], (0, -.70, -.72), [.056, .086, .092, .070], .0086, (0, .003, .006, .009), .0060, 151, (1, 0, 0), .55, spray=.12, lift=.10, droop=.14, curl=.30, gather=.12, clump=1.6)
+    hang(dog, cards, grade, skin, [(.006, .582, tz - .020), (.006, .586, tz - .08), (.005, .592, tz - .15)], (.50, -.42, -1), [.034, .046, .042], .0070, (0,), .0085, 171, (.8, .5, 0), .35, spray=.14, lift=.06, droop=.10, curl=.22, gather=.10)
+    hang(dog, cards, grade, skin, [(0, .576, tz - .150), (0, .577, tz - .172)], (0, -.18, -1), [.046, .054], .0062, (0, .003, .006), .0045, 161, (1, 0, 0), .60, spray=.18, lift=.05, droop=.10, curl=.26, gather=.45)
+
+
 def wisps(dog, cards, grade, locks, share, reach, thick, seed, ear=False, most=None):
     """A thin outer layer over sculpted locks, following every so many of them and running on past their ends."""
     n = len(locks.path)
@@ -82,9 +94,12 @@ def wisps(dog, cards, grade, locks, share, reach, thick, seed, ear=False, most=N
 
 def lay(dog, quality):
     """All the ribbons of one dog, on half of it."""
-    grade = GRADES[quality]; cards = Cards(grade['bends'])
-    if dog.setter:
-        silk(dog, cards, grade); top = dog.ear_leaf()[0]
+    grade = GRADES[quality]
+    # A cocker is feathered nearly all over: fewer, broader ribbons keep it within what one dog may cost.
+    if dog.cocker: thin = {'high': 1.18, 'lite': 1.62}[quality]; grade = dict(grade, gap=grade['gap'] * thin, wide=grade['wide'] * thin ** .7)
+    cards = Cards(grade['bends'])
+    if dog.silky:
+        (feather if dog.cocker else silk)(dog, cards, grade); top = dog.ear_leaf()[0]
         wisps(dog, cards, grade, dog.locks['head'], .62, 1.22, 1.75, 201, ear=True, most=lambda p: top - D.to_head(p[:, 0])[:, 1] > .040)
     if dog.griffon:
         wisps(dog, cards, grade, dog.locks['jaw'], .20, 1.24, 1.9, 211); wisps(dog, cards, grade, dog.locks['head'], .16, 1.24, 1.9, 212, most=lambda p: (D.to_head(p[:, 0])[:, 2] > .048) & (D.to_head(p[:, 0])[:, 1] < .012))
@@ -110,12 +125,12 @@ def ribbons(dog, quality):
         at = P[:, 0]; W = dog.weights(at, dog.body_field(at, True)[1]); ears = ear > .5; lr = [D.B['ear-left'], D.B['ear-right']]; W[~ears][:, lr] = 0; W[:, lr] = np.where(ears[:, None], W[:, lr], 0); W = W / np.maximum(W.sum(1, keepdims=True), 1e-6); W[jaw] = D.rigid(int(jaw.sum()), 'jaw'); each = lambda v: np.repeat(v, J * 2, 0)
         ao = each(open_) * np.repeat(np.tile(np.interp(t, [0, .35, 1], [.62, .90, 1]), n), 2); T = np.concatenate([np.repeat(side.reshape(-1, 3), 2, 0), np.ones((len(V), 1), F)], 1)
         parts.append(D.Part(V.astype(F), N.astype(F), I, each(W), lie, uv=uv.astype(F), tangent=T.astype(F), length=1., ear=each(ear), ao=ao, lock=each(tone)))
-    return D.join(parts)
+    return D.let_down(dog, D.join(parts))
 
 
 def main():
     """New ribbons over dogs that are already built."""
-    for breed in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['english-setter', 'griffon']):
+    for breed in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['english-setter', 'griffon', 'english-cocker']):
         path = os.path.join(D.OUT, f'dog-{breed}.bin')
         with open(path, 'rb') as f: data = f.read()
         size = struct.unpack('<I', data[4:8])[0]; header = json.loads(data[8:8 + size]); body = data[8 + size:]; body = body[:header.get('cardsAt', len(body))]; dog = sculpt.plan(D.Dog(breed))

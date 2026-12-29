@@ -167,6 +167,6 @@ def furnish(dog, into):
 def setter_ears(dog, into):
     """Long silky hair over the leather and past its end."""
     from build_dogs import to_head
-    G = 1.15; V, _ = polygonise(dog.body_field, A(.020, .56, .24), A(.135, .80, .42), .0026); N = gradient(dog.body_field, V, .002); found = dog.body_field(V, True)[1]; p = to_head(V); top = dog.ear_leaf()[0]; a = top - p[:, 1]
+    G = 1.15; V, _ = polygonise(dog.body_field, A(.020, .50 if dog.cocker else .56, .24), A(.135, .80, .42), .0026); N = gradient(dog.body_field, V, .002); found = dog.body_field(V, True)[1]; p = to_head(V); top = dog.ear_leaf()[0]; a = top - p[:, 1]
     on = (found['ears'] < .002) & (found['skull'] > .004) & (N[:, 0] > -.2) & (a > .010); i = np.nonzero(on)[0]; i = i[scatter(V[i], .0092, 61)]; t = np.clip(a / .150, 0, 1)
-    way = np.stack([.10 * np.ones(len(V)), -np.ones(len(V)), .10 - .50 * step(.55, .0, t)], 1); into.grow(V[i], N[i], way[i], (.030 + .016 * t[i]) * G, .0046 * G, lift=.10, droop=.18, curl=.22, gather=.5, clump=2.6, seed=62)
+    way = np.stack([.10 * np.ones(len(V)), -np.ones(len(V)), .10 - .50 * step(.55, .0, t)], 1); into.grow(V[i], N[i], way[i], (.030 + (.022 if dog.cocker else .016) * t[i]) * G, .0046 * G, lift=.10, droop=.18, curl=.34 if dog.cocker else .22, gather=.5, clump=2.6, seed=62)

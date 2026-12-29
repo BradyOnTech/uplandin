@@ -50,6 +50,7 @@ function breedShort(summary: SignatureHuntSummary): string {
   if (summary.breedId === 'gsp') return 'GSP';
   if (summary.breedId === 'english-setter') return 'English Setter';
   if (summary.breedId === 'griffon') return 'Griffon';
+  if (summary.breedId === 'english-cocker') return 'Cocker';
   return summary.breedName;
 }
 

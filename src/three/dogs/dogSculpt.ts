@@ -4,6 +4,7 @@ import { hairRegionOf } from './generatedFollowThrough';
 import gspUrl from '../assets/dog-gsp.bin?url';
 import setterUrl from '../assets/dog-english-setter.bin?url';
 import griffonUrl from '../assets/dog-griffon.bin?url';
+import cockerUrl from '../assets/dog-english-cocker.bin?url';
 
 /**
  * The sculpted dogs (tools3d/assets/dogs/build_dogs.py): one skin per breed
@@ -67,6 +68,9 @@ export function parseDogSculpt(data: ArrayBuffer): DogSculpt {
   return { breed: header.breed, bones: header.bones, levels };
 }
 
+/** How far each breed's body is let down between shorter legs than the rig's own (m): `DROP` in tools3d/assets/dogs/build_dogs.py. */
+export const BODY_DROP: Record<ModeledBreedId, number> = { gsp: 0, 'english-setter': 0, griffon: 0, 'english-cocker': .065 };
+
 /** Hair this far from any skin (m) swings freely. */
 const LOOSE_M = .045;
 /**
@@ -79,6 +83,7 @@ export function loosenHair(sculpt: DogSculpt, detail: SculptDetail): void {
   const { geometry, cards } = sculpt.levels[detail];
   if (geometry.userData.loosened) return;
   geometry.userData.loosened = true;
+  const drop = BODY_DROP[sculpt.breed as ModeledBreedId] ?? 0;
   const CELL = .015, REACH = 3, key = (x: number, y: number, z: number) => ((x + 128) * 256 + y + 64) * 256 + z + 128;
   // One point of bare skin a cell is plenty to measure from.
   const skin = new Map<number, number>(), bare = geometry.getAttribute('position').array, haired = geometry.getAttribute('coatSurface').array;
@@ -98,7 +103,7 @@ export function loosenHair(sculpt: DogSculpt, detail: SculptDetail): void {
       }
       loose = Math.sqrt(near) / LOOSE_M;
       // On the head only the beard hangs; the brows and the skull's rough coat stand.
-      if (y > .5 && z > .3) loose *= Math.min(1, Math.max(0, (.672 - y) / .045));
+      if (y + drop > .5 && z > .3) loose *= Math.min(1, Math.max(0, (.672 - y - drop) / .045));
       done.set(own, loose);
     }
     let held = 0; for (let k = 1; k < 4; k++) if (weight[i * 4 + k] > weight[i * 4 + held]) held = k;
@@ -119,7 +124,7 @@ function develop(level: DogSculptLevel): Promise<boolean> {
   return Promise.all([decode(level.relief), decode(level.hair)]).then(() => true, () => false);
 }
 
-const URLS: Record<ModeledBreedId, string> = { gsp: gspUrl, 'english-setter': setterUrl, griffon: griffonUrl };
+const URLS: Record<ModeledBreedId, string> = { gsp: gspUrl, 'english-setter': setterUrl, griffon: griffonUrl, 'english-cocker': cockerUrl };
 const pending = new Map<ModeledBreedId, Promise<DogSculpt | null>>(), ready = new Map<ModeledBreedId, DogSculpt>();
 
 const developed = (level: DogSculptLevel) => level.relief.userData.webp === undefined && level.hair.userData.webp === undefined;

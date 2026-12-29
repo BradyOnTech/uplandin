@@ -643,14 +643,16 @@ export class FieldInterface {
     const text = this.guide.update({
       active: true, input, areaId: state.areaId,
       x: ctx.camera.position.x, z: ctx.camera.position.z, yaw: ctx.camera.rotation.y, pitch: ctx.camera.rotation.x,
-      rise, mounted,
+      // With the flusher going in there is nothing to read but the cover.
+      rise, mounted: mounted || dogs.some(d => d.state === 'flushing'),
       looking: ((player?.lookCloser ?? 0) > .5),
       running: typeof player?.isRunning === 'function' ? player.isRunning() : false,
       dogName, trackingTier: tier, trailM, marked: !!latest,
       gunId: state.gunId, shells, reloading, retrieved,
       dog: { state: dog.state, gait: dog.gait, scentStage: dog.scentStage, heading: dog.heading, rangeM: Math.hypot(world.x - ctx.camera.position.x, world.z - ctx.camera.position.z),
         carrying, allAtHeel: dogs.every(d => d.state === 'heel'),
-        searchAreaChecked: dog.searchAreaChecked, waitingForHandler: dog.waitingForHandler },
+        searchAreaChecked: dog.searchAreaChecked, waitingForHandler: dog.waitingForHandler, flusher: dog.flusher },
+      sendIn: hunt.sendInOffer?.(ctx.camera.position) ?? null,
     }, elapsed);
     if (text && line.textContent !== text) line.textContent = text;
     line.hidden = !text;

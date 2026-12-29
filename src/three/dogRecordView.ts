@@ -100,12 +100,12 @@ function totalsBlock(record: DogFieldRecord): HTMLElement {
   if (record.lifetime) {
     const totals = node('dl', '', 'dog-record-totals');
     totals.setAttribute('aria-label', `${record.name}'s own hunt record`);
-    for (const [label, value] of [['Hunts', record.lifetime.hunts], ['Points', record.lifetime.points], ['Retrieves', record.lifetime.retrieves]] as const) {
+    for (const [label, value] of [['Hunts', record.lifetime.hunts], [record.flusher ? 'Flushes' : 'Points', record.lifetime.points], ['Retrieves', record.lifetime.retrieves]] as const) {
       const cell = node('div');
       cell.append(node('dt', label), node('dd', String(value)));
       totals.append(cell);
     }
-    wrap.append(totals, node('p', `Only ${record.name}'s own hunts, points and retrieves are counted; training and hunter totals stay separate.`, 'dog-record-totals-note'));
+    wrap.append(totals, node('p', `Only ${record.name}'s own hunts, ${record.flusher ? 'flushes' : 'points'} and retrieves are counted; training and hunter totals stay separate.`, 'dog-record-totals-note'));
   } else if (record.scope.lifetimeNote === 'empty') {
     wrap.append(node('p', `No hunts counted for ${record.name} yet — the totals begin with the first recorded hunt.`, 'dog-record-totals-empty'));
   } else {
@@ -149,7 +149,7 @@ function summarySection(record: DogFieldRecord): HTMLElement {
     ));
   } else if (record.firstPointState === 'ahead') {
     timeline.append(timelineEvent('Ahead', 'First point', 'Still ahead. The first documented point will be kept here.', 'is-ahead'));
-  } else {
+  } else if (record.firstPointState !== 'none') {
     timeline.append(timelineEvent('Earlier', 'First point', 'Came before this kennel record began.', 'is-earlier'));
   }
   if (record.status === 'retired' && record.retiredSeason !== null) {
@@ -328,6 +328,7 @@ function entryDetail(record: DogFieldRecord): string {
       + (record.days.length ? ` · ${plural(record.days.length, 'recent day')} in the field journal` : '');
   }
   if (record.firstPointState === 'ahead') return 'First point still ahead. The next walk starts the record.';
+  if (record.firstPointState === 'none') return 'Flushes, retrieves and days afield are kept here.';
   return 'Earlier hunts came before this record; new days afield will be kept here.';
 }
 

@@ -1,4 +1,4 @@
-"""Sculpt the three bird dogs as distance fields and write src/three/assets/dog-<breed>.bin.
+"""Sculpt the bird dogs as distance fields and write src/three/assets/dog-<breed>.bin.
 
     blender -b --factory-startup --python tools3d/assets/dogs/build_dogs.py [-- gsp ...]
 
@@ -38,7 +38,7 @@ A = lambda *v: np.array(v, dtype=F)
 BONES = ['body', 'pelvis', 'neck', 'head', 'jaw', 'ear-left', 'ear-right', 'tail'] + [
     f'{end}-{side}{part}' for end in ('front', 'hind') for side in ('left', 'right') for part in ('', '-lower', '-distal', '-paw')]
 B = {name: i for i, name in enumerate(BONES)}
-BREEDS = ('gsp', 'english-setter', 'griffon')
+BREEDS = ('gsp', 'english-setter', 'griffon', 'english-cocker')
 
 
 # --- distance field kit
@@ -189,21 +189,24 @@ def mirror(P):
 
 class Dog:
     def __init__(self, breed):
-        self.breed = breed; self.setter = breed == 'english-setter'; self.griffon = breed == 'griffon'; self.gsp = breed == 'gsp'
-        self.back = self.pick(.915, .96, .945)
-        long = self.pick(1, 1.16, 1.06)
-        # Along the muzzle, which is longer in the setter.
+        self.breed = breed; self.setter = breed == 'english-setter'; self.griffon = breed == 'griffon'; self.gsp = breed == 'gsp'; self.cocker = breed == 'english-cocker'
+        # Both wear silk rather than wire.
+        self.silky = self.setter or self.cocker
+        self.back = self.pick(.915, .96, .945, .935)
+        long = self.pick(1, 1.16, 1.06, .93)
+        # Along the muzzle, which is longer in the setter and square in the cocker.
         self.z = lambda v: .07 + (v - .07) * long if v > .07 else v
         self.sections = self.trunk_sections()
 
-    def pick(self, gsp, setter, griffon):
-        return {'gsp': gsp, 'english-setter': setter, 'griffon': griffon}[self.breed]
+    def pick(self, gsp, setter, griffon, cocker=None):
+        """This breed's own value. A cocker is a small setter except where it is given one."""
+        return {'gsp': gsp, 'english-setter': setter, 'griffon': griffon, 'english-cocker': setter if cocker is None else cocker}[self.breed]
 
     def rear(self, z):
         return -.05 + (z + .05) * self.back if z < -.05 else z
 
     def trunk_sections(self):
-        tuck = self.pick(.079, .089, .086); out = []
+        tuck = self.pick(.079, .089, .086, .118); out = []
         for z, y, w, h, u in [
                 (-.39, .522, .036, .060, .060), (-.355, .528, .064, .084, .086), (-.30, .534, .084, .094, .102), (-.23, .546, .083, .088, .098),
                 (-.16, .552, .078, .088, tuck), (-.08, .537, .090, .107, .108), (0, .52, .108, .131, .140), (.08, .512, .117, .145, .164),
@@ -212,6 +215,9 @@ class Dog:
                 w *= .955; h *= .99; u *= 1.05 if z > -.05 else .958 if z > -.22 else 1.015
             if self.griffon:
                 w *= 1.055; h *= 1.02; u *= 1.045; y -= .003
+            if self.cocker:
+                # Deep and well sprung, close to the ground, with little tuck behind the ribs.
+                w *= 1.08; u *= 1.08 if z > -.05 else 1.16 if z > -.25 else 1.05
             out.append((self.rear(z), y, w, h, u))
         return np.array(out).T
 
@@ -229,7 +235,7 @@ class Dog:
 
     def torso(self, P):
         """Everything that hangs from the spine rather than from a leg."""
-        S = mirror(P); R = self.rear; bulk = self.pick(1, .96, 1.06)
+        S = mirror(P); R = self.rear; bulk = self.pick(1, .96, 1.06, 1.04)
         d = self.trunk(P)
         # Long back muscles either side of the spine, and the croup over the hips.
         d = smin(d, rope(S, [(.026, .628, .10), (.030, .612, -.02), (.031, .606, R(-.16)), (.026, .600, R(-.28))], [.026, .028, .030, .026]), .026)
@@ -242,14 +248,14 @@ class Dog:
         return smin(d, lump(P, (0, .495, .272), (.030, .054, .024), (0, 1, -.35)), .042)
 
     def neck(self, P):
-        S = mirror(P); g = self.pick((1.12, 1.15, 1.18, 1.2), (1.05, 1.08, 1.12, 1.12), (1.12, 1.16, 1.2, 1.2))
+        S = mirror(P); g = self.pick((1.12, 1.15, 1.18, 1.2), (1.05, 1.08, 1.12, 1.12), (1.12, 1.16, 1.2, 1.2), (1.10, 1.13, 1.16, 1.15))
         d = rope(P, [(0, .562, .205), (0, .616, .258), (0, .660, .300), (0, .702, .338)], [.080 * g[0], .067 * g[1], .056 * g[2], .050 * g[3]], squash=.86, fine=12)
         # The crest runs down into the withers; the throat stays clean.
         d = smin(d, rope(P, [(0, .728, .285), (0, .692, .232), (0, .652, .165)], [.026, .028, .028]), .032)
         return smin(d, rope(S, [(.036, .700, .318), (.045, .632, .285), (.056, .552, .246)], [.018, .021, .026]), .018)
 
     def foreleg(self, S):
-        b = self.pick(1, .97, 1.08)
+        b = self.pick(1, .97, 1.08, 1.16)
         d = rope(S, [(.074, .508, .226), (.079, .425, .196), (.071, .322, .152)], [.040 * b, .040 * b, .030])
         d = smin(d, lump(S, (.084, .432, .140), (.029 * b, .098, .041 * b), (-.08, -1, -.16)), .011)
         # Elbow, forearm, and the lean run of tendon behind it.
@@ -263,7 +269,7 @@ class Dog:
         return smin(d, rope(S, [(.0525, .056, .208), (.0515, .044, .214)], [.0050, .0044]), .003)
 
     def hindleg(self, S):
-        b = self.pick(1, .97, 1.07); hip = self.rear(-.292); knee = hip + .090; hock = knee - .110; foot = hock + .016
+        b = self.pick(1, .97, 1.07, 1.12); hip = self.rear(-.292); knee = hip + .090; hock = knee - .110; foot = hock + .016
         # Thigh: the deep front muscle, and the hamstrings down to the gaskin.
         d = rope(S, [(.067, .535, hip + .036), (.079, .440, hip + .062), (.077, .345, knee + .004)], [.050 * b, .054 * b, .033])
         d = smin(d, rope(S, [(.062, .540, hip - .040), (.074, .455, hip - .030), (.072, .370, hip - .004), (.069, .290, knee - .052)], [.044 * b, .048 * b, .040 * b, .020]), .013)
@@ -298,7 +304,7 @@ class Dog:
 
     def paws(self):
         hip = self.rear(-.292)
-        return ((True, .224, self.pick(1.08, 1.08, 1.13)), (False, hip - .004, self.pick(1.0, 1.0, 1.05)))
+        return ((True, .224, self.pick(1.08, 1.08, 1.13, 1.20)), (False, hip - .004, self.pick(1.0, 1.0, 1.05, 1.12)))
 
     def legs(self, P):
         S = mirror(P); out = []; hip = self.rear(-.292)
@@ -313,7 +319,9 @@ class Dog:
         return self.pick(
             (a((.004, .05), (.004, 0), (.014, -.085), (.019, -.165), (.018, -.244)), [.030, .0215, .0158, .0118, .0068]),
             (a((.004, .05), (.002, 0), (.005, -.12), (.015, -.255), (.018, -.36), (.012, -.422)), [.027, .0185, .0125, .0082, .0050, .0026]),
-            (a((.004, .05), (.004, 0), (.015, -.09), (.022, -.18), (.018, -.262)), [.031, .0225, .0170, .0140, .0092]))
+            (a((.004, .05), (.004, 0), (.015, -.09), (.022, -.18), (.018, -.262)), [.031, .0225, .0170, .0140, .0092]),
+            # Docked by half, and set on a little low.
+            (a((.002, .05), (-.002, 0), (.004, -.055), (.010, -.115), (.012, -.165)), [.030, .0215, .0165, .0125, .0078]))
 
     # Head: the skull and upper face, the jaw, and the ears, in head space.
     # Measured from assets/source/gsp/form-target/gsp-head-study-v2.png: about
@@ -331,8 +339,8 @@ class Dog:
     def face(self, p):
         """Skull, muzzle and hanging lips in one."""
         keys = (-.060, -.038, -.012, .013, .036, .054, .071, .093, .122, .146, .158); pick = self.pick; K = lambda *v: np.array(v)
-        dome = K(0, .002, .004, .004, .004, .003, 0, 0, 0, 0, 0) * pick(0, 1, .4); stop = K(0, 0, 0, 0, 0, 0, .0010, .0025, .001, 0, 0) * pick(0, 1.2, .5)
-        deep = K(0, 0, 0, 0, 0, .001, .002, .003, .003, .003, .002) * pick(0, 1, .3); slim = pick(1, .93, 1)
+        dome = K(0, .002, .004, .004, .004, .003, 0, 0, 0, 0, 0) * pick(0, 1, .4, -.5); stop = K(0, 0, 0, 0, 0, 0, .0010, .0025, .001, 0, 0) * pick(0, 1.2, .5, 1.3)
+        deep = K(0, 0, 0, 0, 0, .001, .002, .003, .003, .003, .002) * pick(0, 1, .3, .6); slim = pick(1, .93, 1, 1.02)
         top = K(.044, .0580, .0672, .0700, .0668, .0578, .0412, .0275, .0112, -.0008, -.0075) + dome - stop
         low = K(-.028, -.040, -.046, -.0470, -.0500, -.0580, -.0700, -.0770, -.0775, -.0705, -.0590) - deep
         return self.loft(p, keys, top, low, (
@@ -379,16 +387,19 @@ class Dog:
         # The upper lip is soft: it turns in at its edge, and folds up at the corner of the mouth.
         d = smax(d, -rope(s, [(.0400, -.0540, .046), (.0370, -.0620, zz(.056)), (.0350, -.0700, zz(.068))], [.0010, .0022, .0014]), .0040)
         # Almond lids drawn close over the eye, heavier above.
-        side = unit(np.cross(A(0, 1, 0), out)); up = np.cross(out, side); d = smin(d, ball(s, c, r + .0013), .0075)
-        d = smin(d, rope(s, [tuple(c + out * .0092 + side * u + up * v) for u, v in ((-.0122, .0030), (-.0045, .0086), (.0050, .0080), (.0128, .0012))], [.0014, .0027, .0027, .0014]), .0035)
+        # A cocker's upper lid hangs lower: a soft look, not a startled one.
+        low = pick(0, 0, 0, .0019); side = unit(np.cross(A(0, 1, 0), out)); up = np.cross(out, side); d = smin(d, ball(s, c, r + .0013), .0075)
+        d = smin(d, rope(s, [tuple(c + out * .0092 + side * u + up * v) for u, v in ((-.0122, .0030 - low), (-.0045, .0086 - low), (.0050, .0080 - low), (.0128, .0012 - low))], [.0014, .0027 + low * .2, .0027 + low * .2, .0014]), .0035)
         q = s - c - out * .0118; q = np.stack([q @ side, q @ up, q @ out], 1); q[:, 1] -= .05 * q[:, 0] - 14 * np.minimum(q[:, 0] + .003, 0) ** 2
-        opening = smax(lump(q, (0, 0, 0), (.0110, .0068, .0140)), q[:, 1] - .0062, .0030); return smax(d, -opening, .0010), nose, opening
+        opening = smax(lump(q, (0, 0, 0), (.0110, .0068, .0140)), q[:, 1] - .0062 + low * 1.15, .0030); return smax(d, -opening, .0010), nose, opening
 
     def ear_leaf(self):
         """Outline of the ear seen from the side: top, then depth below it, front edge and back edge along z."""
         a = np.array([0, .012, .034, .062, .094, .122, .140, .150]); front = np.array([.004, .014, .0185, .0190, .0235, .0245, .0200, .0060]); back = np.array([-.006, -.034, -.056, -.0650, -.0500, -.0270, -.0110, .0010])
         if self.setter: return .0440, a * 1.06, front * .9 - .004, back * .92 - .006
         if self.griffon: return .0590, a * .88, front * .95, back * .92
+        # Set level with the eye, long enough to reach the nose, broad and round at the end.
+        if self.cocker: return .0350, a * 1.16, front * np.array([.9, .95, 1, 1.05, 1.15, 1.3, 1.5, 1]) - .004, back * np.array([1, 1, 1, .98, 1.12, 1.45, 1.9, 1]) - .004
         return .0590, a * .93, front, back
 
     def ear_shape(self):
@@ -402,13 +413,13 @@ class Dog:
     def ear(self, s, under):
         """A broad thin leaf that lies along the cheek and neck; `under` is the distance to what it lies on."""
         top, keys, front, back = self.ear_leaf(); a = top - s[:, 1]; long = keys[-1]
-        if self.setter:
+        if self.silky:
             # Silky hair over the leather: it waves, and its edge ends in locks.
             ridge = .5 + .5 * np.cos((s[:, 2] / .0165 + .5 * np.sin(a * 50)) * 2 * np.pi); wave = .0016 * ridge * step(.02, .07, a)
-        t = np.clip(a / long, 0, 1); f, b = spline(a, keys, front), spline(a, keys, back); z = s[:, 2]; half = .0029 - .0006 * step(0, .3, t); v = np.clip((z - b) / np.maximum(f - b, .016), 0, 1)
+        t = np.clip(a / long, 0, 1); f, b = spline(a, keys, front), spline(a, keys, back); z = s[:, 2]; half = self.pick(.0029, .0029, .0029, .0043) - .0006 * step(0, .3, t); v = np.clip((z - b) / np.maximum(f - b, .016), 0, 1)
         # It leaves the skull in a fold, its front edge keeps to the cheek, and it opens out over the neck behind.
         away = np.array([0, .08, .23, .43, .65, .83, .94, 1]) * long; front_x = spline(a, away, self.EAR_FRONT); back_x = spline(a, away, self.EAR_BACK)
-        lay = (wave if self.setter else 0) + front_x + (back_x - front_x) * np.sin((1 - v) * np.pi / 2) ** .9 - .0035 * step(.86, 1, v) * step(.03, .2, t)
+        lay = (wave if self.silky else 0) + front_x + (back_x - front_x) * np.sin((1 - v) * np.pi / 2) ** .9 - .0035 * step(.86, 1, v) * step(.03, .2, t)
         off = smin((s[:, 0] - lay) * .88, under - .0045, .006)
         rim = np.maximum(outline(np.stack([z, s[:, 1]], 1), self.ear_shape()) + half, 0)
         d = np.sqrt(rim ** 2 + np.maximum(np.abs(off) - .0003, 0) ** 2) - half
@@ -429,7 +440,7 @@ class Dog:
     def feathering(self, P):
         """What hangs from the trunk and legs, and from the tail."""
         R = self.rear; S = mirror(P); tz = R(-.366); body = np.full(len(P), 1e3, F); tail = body.copy()
-        # A setter's silk is not sculpted at all: it is laid on in ribbons (cards.py).
+        # Silk is not sculpted at all: it is laid on in ribbons (cards.py).
         if self.griffon:
             low = P[:, 1] < .52
             body = np.minimum.reduce([
@@ -477,7 +488,7 @@ class Dog:
         near = P[:, 2] > .20; skull, nose, opening, ears = [np.full(len(P), 1e3, F) for _ in range(4)]
         if near.any():
             p = to_head(P[near]); a, nose[near], opening[near] = self.skull(p); skull[near] = a * GROW
-            e = smin(d[near], skull[near], .024); m = mirror(p); by = (m[:, 1] > -.13) & (m[:, 1] < .085) & (m[:, 2] < .05) & (m[:, 2] > -.10); got = np.full(len(p), 1e3, F); got[by] = self.ear(m[by], e[by] / GROW) * GROW; ears[near] = got
+            e = smin(d[near], skull[near], .024); m = mirror(p); by = (m[:, 1] > (-.165 if self.cocker else -.13)) & (m[:, 1] < .085) & (m[:, 2] < .05) & (m[:, 2] > -.10); got = np.full(len(p), 1e3, F); got[by] = self.ear(m[by], e[by] / GROW) * GROW; ears[near] = got
             # The neck's fullness never fills the mouth.
             if self.griffon: e = self.whiskers(mirror(p), e / GROW) * GROW
             e = np.where(p[:, 2] > .022, smax(e, -self.mouth(p) * GROW, .0034), e)
@@ -503,7 +514,7 @@ class Dog:
         return [(.515, .205), (.320, .150), (.070, .212), (.022, .224)] if fore else [(.515, hip), (.310, hip + .090), (.140, hip - .020), (.023, hip - .004)]
 
     def on_ear(self, P, parts):
-        return np.maximum(self.on_leather(P, parts), step(.0070, .0010, self.locks['head'].field(mirror(P)))) if self.setter and hasattr(self, 'locks') else self.on_leather(P, parts)
+        return np.maximum(self.on_leather(P, parts), step(.0070, .0010, self.locks['head'].field(mirror(P)))) if self.silky and hasattr(self, 'locks') else self.on_leather(P, parts)
 
     def on_leather(self, P, parts):
         return step(.008, -.004, parts['ears'] - parts['skull']) * step(.014, .004, parts['ears']) * step(.006, .034, self.ear_leaf()[0] - to_head(P)[:, 1])
@@ -570,6 +581,21 @@ class Dog:
         long = np.maximum(step(.004, .012, skin) * step(.006, .001, hang), step(.005, .001, flag))
         if self.griffon: long = np.maximum(long, step(.0015, .005, self.face(p) * GROW) * (p[:, 2] > -.01) * (parts['ears'] > .006))
         return bare, np.maximum(inside, nail), long * (1 - np.maximum(bare, inside)), self.on_ear(P, parts)
+
+
+# --- a low dog
+
+# How far a cocker's body is let down between its legs (m): COCKER_DROP in generatedGsp.ts.
+DROP = .065
+
+
+def let_down(dog, p):
+    """A cocker is sculpted on the tall bones and then let down: the body as it is, the legs drawn shorter above the wrist and the hock."""
+    if not dog.cocker or p is None: return p
+    y = p.V[:, 1]; fall = np.full(len(y), DROP, F); legs = {'front': np.clip((y - .07) / .35, 0, 1) * DROP, 'hind': np.clip((y - .10) / .34, 0, 1) * DROP}
+    share = p.W / np.maximum(p.W.sum(1, keepdims=True), 1e-6); down = np.zeros(len(y), F)
+    for name, i in B.items(): down += share[:, i] * legs.get(name.split('-')[0], fall)
+    p.V = p.V.copy(); p.V[:, 1] -= down; return p
 
 
 # --- meshing
@@ -763,10 +789,12 @@ def main():
     bake.light(highs)
     levels = {}
     for quality, (faces, size) in LEVELS.items():
+        # A cocker's long ears take more of the head's faces, or their two sides cross.
+        if dog.cocker: faces = {**faces, 'head': round(faces['head'] * 1.25)}
         parts, pictures = bake.build(dog, highs, faces, size)
         # The mouth is only seen open, so it is not lit as if it were shut.
         for part in parts: part.ao = np.maximum(shade(dog.scene, part.V, part.N), .80 * part.mouth)
-        whole = join(parts + eyes(dog, quality)); whole.skin = sum(p.I.size for p in parts); levels[quality] = whole, pictures
+        whole = join(parts + eyes(dog, quality)); whole = let_down(dog, whole); whole.skin = sum(p.I.size for p in parts); levels[quality] = whole, pictures
         print('dog', names[0], quality, len(whole.V), 'vertices', len(whole.I), 'triangles', f'{time.time() - start:.0f}s', flush=True)
     print('dog', names[0], write(names[0], levels, {quality: cards.ribbons(dog, quality) for quality in LEVELS}), 'bytes', f'{time.time() - start:.0f}s', flush=True)
 

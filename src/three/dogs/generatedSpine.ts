@@ -45,13 +45,13 @@ export function earChain(side: 'left' | 'right', rootY: number): Chain {
  * the edges of both pieces share the jaw's swing equally and stay together,
  * and part gradually ahead of it, as a dog's cheek does.
  */
-export function joinLips(geometry: THREE.BufferGeometry, bones: readonly string[]): void {
+export function joinLips(geometry: THREE.BufferGeometry, bones: readonly string[], drop = 0): void {
   const position = geometry.getAttribute('position'), index = geometry.getAttribute('skinIndex').array, weight = geometry.getAttribute('skinWeight').array, head = bones.indexOf('head'), jaw = bones.indexOf('jaw');
   for (let i = 0; i < position.count; i++) {
     let whole = -1; for (let k = 0; k < 4; k++) if ((index[i * 4 + k] === head || index[i * 4 + k] === jaw) && weight[i * 4 + k] > 200) whole = k;
     if (whole < 0) continue;
     // Head space, as the sculpt was made in (tools3d/assets/dogs/build_dogs.py), and the height over the line of the lips.
-    const x = Math.abs(position.getX(i)) / 1.15, y = (position.getY(i) - .70975) / 1.15, z = (position.getZ(i) - .33125) / 1.15;
+    const x = Math.abs(position.getX(i)) / 1.15, y = (position.getY(i) + drop - .70975) / 1.15, z = (position.getZ(i) - .33125) / 1.15;
     const over = y - (-.0470 - .045 * (z - .03) - .78 * Math.max(x - .002, 0)), own = index[i * 4 + whole] === jaw;
     const back = (1 - THREE.MathUtils.smoothstep(z, .066, .112)) * THREE.MathUtils.smoothstep(z, -.012, .020);
     const share = .5 * back * (own ? 1 - THREE.MathUtils.smoothstep(-over, .002, .020) : 1 - THREE.MathUtils.smoothstep(over, .006, .046));

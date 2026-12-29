@@ -19,8 +19,8 @@ describe('coat catalog for the modelled breeds', () => {
     expect(coatsForBreed('english-setter').map(c => c.id).sort()).toEqual([...ENGLISH_SETTER_COAT_IDS].sort());
     expect(coatsForBreed('griffon').map(c => c.id).sort()).toEqual([...GRIFFON_COAT_IDS].sort());
   });
-  it('models the GSP, English Setter and Griffon; other breeds borrow the setter body', () => {
-    expect(MODELED_BREED_IDS).toEqual(['gsp', 'english-setter', 'griffon']);
+  it('models the GSP, English Setter, Griffon and English Cocker; other breeds borrow the setter body', () => {
+    expect(MODELED_BREED_IDS).toEqual(['gsp', 'english-setter', 'griffon', 'english-cocker']);
     expect(modelForBreed('griffon')).toBe('griffon');
     expect(isModeledBreed('vizsla')).toBe(false);
     expect(modelForBreed('vizsla')).toBe('english-setter');

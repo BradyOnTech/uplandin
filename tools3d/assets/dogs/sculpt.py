@@ -35,7 +35,7 @@ def stroke_sizes(dog, P, found, name):
     p = to_head(P); n = len(P); full = lambda v: np.full(n, v, F); face = step(-.01, .05, p[:, 2]) * (P[:, 2] > .33); legs = step(.36, .22, P[:, 1]); mix = lambda a, b, w: a + (b - a) * w
     throat = step(.02, -.02, found['neck'] - found['torso']) if name != 'jaw' else full(0); ear = dog.on_ear(P, found) if name == 'head' else full(0)
     if dog.griffon: rows = ((.034, .0072, .0024), (.040, .0084, .0030), (.024, .0062, .0019), (.018, .0046, .0014), (.018, .0044, .0013))
-    elif dog.setter: rows = ((.040, .0060, .00050), (.046, .0074, .0013), (.020, .0046, .0005), (.011, .0030, .00022), (.034, .0056, .0010))
+    elif dog.silky: rows = ((.040, .0060, .00050), (.046, .0074, .0013), (.020, .0046, .0005), (.011, .0030, .00022), (.034, .0056, .0010))
     else: rows = ((.018, .0042, .00030), (.020, .0046, .00036), (.013, .0034, .00024), (.009, .0026, .00016), (.010, .0030, .00016))
     out = []
     for k in range(3):
@@ -47,7 +47,8 @@ def stroke_sizes(dog, P, found, name):
 def half(dog, name, field, voxel, near=None):
     """One piece's surface for x >= 0, cut under the collar and closed exactly on the middle."""
     low, high = BOX['body' if name == 'hair' else name]; low = low.copy()
-    if name in ('body', 'hair'): low[2] = dog.tail_path()[0][-1][2] - (.07 if dog.setter else .03)
+    if name == 'head' and dog.cocker: low[1] = .49
+    if name in ('body', 'hair'): low[2] = dog.tail_path()[0][-1][2] - (.07 if dog.silky else .03)
     V, I = polygonise(field, low, high, voxel, near)
     if name != 'jaw':
         s = (V - D.COLLAR[0]) @ D.COLLAR[1]; ahead = V[:, 2] > .16
@@ -90,5 +91,5 @@ def plan(dog):
     dog.smooth = True; dog.locks = {'body': groom.Locks(), 'head': groom.Locks(), 'jaw': groom.Locks()}
     if dog.griffon: dog.locks['head'], dog.locks['jaw'] = groom.griffon_face(dog)
     if dog.griffon: groom.furnish(dog, dog.locks['body'])
-    if dog.setter: groom.setter_ears(dog, dog.locks['head'])
+    if dog.silky: groom.setter_ears(dog, dog.locks['head'])
     return dog

@@ -1,3 +1,4 @@
+import { isFlusher } from '../game/breeds';
 import { skillGainText } from '../game/dogDevelopment';
 import type { HuntState } from '../game/state';
 import type { CareerHuntResult } from '../game/huntResults';
@@ -28,6 +29,8 @@ export function fieldNotes(
 ) {
   const retrieved = hunt.birds.filter(bird => bird.state === 'retrieved').length;
   const points = hunt.dogWork.slice(0, dogCount).reduce((sum, work) => sum + work.pointFlushes, 0);
+  // What the flusher found by itself; the rest were already counted over a point.
+  const flushes = hunt.dogWork.slice(0, dogCount).reduce((sum, work) => sum + (work.flushes ?? 0) - (work.sentIn ?? 0), 0);
   const minutes = Math.max(0, Math.floor(seconds / 60));
   const duration = minutes < 1 ? '<1 min' : `${minutes} min`;
   const over = hunt.overLimit ?? 0, bag = bagRow(hunt);
@@ -38,6 +41,7 @@ export function fieldNotes(
     rows: [
       ...(bag ? [bag] : []),
       { label: 'Point flushes', value: String(points) },
+      ...(flushes > 0 ? [{ label: 'Put up by the flusher', value: String(flushes) }] : []),
       { label: 'Birds escaped', value: String(hunt.escaped) },
       ...(hunt.doubles > 0 ? [{ label: 'Doubles', value: String(hunt.doubles) }] : []),
       { label: 'Time afield', value: duration },
@@ -57,7 +61,8 @@ export function fieldNotes(
 /** An old dog's last hunt: the seasons it gave, and its record where kept. */
 function farewell(name: string, dog: KennelDog | undefined): string {
   const seasons = dog ? seasonsHunted(dog) : 0, life = dog?.lifetime;
-  const record = life ? `, ${life.points} point${life.points === 1 ? '' : 's'} and ${life.retrieves} retrieve${life.retrieves === 1 ? '' : 's'} on record` : '';
+  const find = dog && isFlusher(dog.breedId) ? 'flush' : 'point', finds = life?.points === 1 ? find : find === 'flush' ? 'flushes' : 'points';
+  const record = life ? `, ${life.points} ${finds} and ${life.retrieves} retrieve${life.retrieves === 1 ? '' : 's'} on record` : '';
   return seasons ? `${name}'s last hunt. ${name} retires to the porch after ${seasons} seasons${record}.` : `${name}'s last hunt.`;
 }
 
