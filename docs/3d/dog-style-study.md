@@ -4,6 +4,19 @@
 
 Uplandin has two dog presentations. The GSP uses the smooth, skinned single-mesh generator (`generatedGsp.ts`). The English Setter uses the faceted, articulated low-poly sculpt (`subsystems/dog.ts`). Because each breed existed in only one style, the two styles could not be compared fairly. This pass builds each breed in both styles, adds a style switch, and applies the same search and locomotion changes to all four dogs.
 
+> **December 28, 2026: superseded in the field.** All three breeds now wear sculpted, baked bodies (below), so the smooth and faceted looks described here are only what a dog falls back to if its file cannot be loaded. The simulation, gaits and skeleton in this study are unchanged.
+
+## Sculpted dogs (December 28, 2026)
+
+Made by `tools3d/assets/dogs/build_dogs.py` in the order a character artist would work:
+
+1. **Sculpt.** Form, then hair, as one closed surface of three to four million triangles a dog. The Griffon's face, beard and ears carry some 3,700 separate locks; the setter's ears, chest, belly, legs and tail are feathered the same way.
+2. **Retopologise.** An even quad mesh whose loops run round the limbs. The head hardly bends, so it spends triangles where the face turns instead; hanging hair is a mesh of its own. High draws 34,000 to 39,000 triangles a dog and Lite 7,000 to 8,000.
+3. **Bake.** The sculpt's relief, crevices and lock tones go onto one atlas (2048 High, 1024 Lite).
+4. **Bind.** Weights are softened over the unbroken skin, on the skeleton in `generatedGsp.ts`.
+
+`src/three/dogs/dogSculpt.ts` loads the files and `dogCoat.ts` paints every coat. `test/dogSculpt.test.ts` fails if a skin has a hole, a leg is missing, or a seam's two sides follow different bones: the quad flow can do all three, and only a bent joint shows it.
+
 ## How to compare
 
 - **Pose bench:** `tools3d/dog-comparison.html` shows a 2×2 grid: GSP and English Setter, each in the smooth and faceted styles, on the same ground, light and camera. `layout=smooth|faceted|gsp|english-setter` narrows the grid, and `zoom=1.5` moves the camera closer. Each panel has a Play link into Quail Fields.
@@ -92,3 +105,25 @@ Hunt preparation is rebuilt as four steps — **Ground, Dog, Gear, Day** — wit
 - **Faceted:** after pass 2 it is a coherent low-poly style with a strong graphic identity. The facet-block markings and flecks read clearly in grass, and its whole sculpt is data-driven section tables, which also makes new breeds cheap.
 
 Choose after playing both in the field.
+
+## How the dogs move
+
+The skeleton has 31 bones. The back bends at three joints (spine, loin,
+pelvis), the tail at four, and each ear has a tip. The sculpted `.bin` files
+do not carry these joints: `generatedSpine.ts` shares the old body, tail and
+ear weights along them when a body is put on, so the plain and the sculpted
+dogs move alike and the files need no rebake.
+
+- `generatedGaitBody.ts` holds the body curves for each gait: pitch, heave,
+  loin, hip roll, sway, yaw, nod and tail.
+- `generatedFieldMotion.ts` bends the back into turns, steadies the head, and
+  carries an airborne paw through a stop or a change of gait.
+- `generatedFollowThrough.ts` is what trails behind: a sprung tail that
+  stiffens on point, and the swing of feathering, ears and beard. The hair
+  moves in the coat's vertex shader (`dogCoat.ts`), not on bones.
+- `generatedPickupReach.ts` lowers the chest about the hips to reach a bird.
+  The neck and head keep their lengths, so the collar stays put.
+- `generatedVitality.ts` breathes at the flanks.
+
+Known limit: at full reach on a steep downhill (about 17 degrees) the dog
+meets the bird, but its chest drops very low.

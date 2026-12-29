@@ -15,7 +15,11 @@ import { dogRendererId } from '../dogs/rendererId';
 import type { HuntArrivalFrame } from '../huntArrival';
 import { installDogReview } from '../dogs/dogReview';
 import { clearDogShade, ownShade, writeDogShade } from '../dogShade';
+import { arrivedDogSculpt, loadDogSculpt } from '../dogs/dogSculpt';
 import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
+
+/** How long a dog may keep a hunt waiting for its sculpted body. */
+const DRESSING_LIMIT_MS=8000;
 
 type AuditScope = { __generatedDogAudit?: unknown; __generatedDogAudits?: Record<string, unknown> };
 
@@ -74,6 +78,8 @@ export class GeneratedDogSystem implements Subsystem {
       field:{...this.field,performance:this.motion.scentMotion.performance},jawAngle:this.motion.mouthMotion.angle,
       swimming:this.motion.swimming,clamped:this.motion.clamped,stats:this.motion.asset.stats,root:this.motion.asset.root.position.toArray(),mouth:mouth.toArray(),feet:this.motion.contactSnapshot()};
   };
+  /** Settles once the dog wears its sculpted body, or will go without. */
+  dressed:Promise<void>=Promise.resolve();
   /** Read-only review snapshot of this renderer, independent of window registration. */
   snapshot(){return this.audit();}
   init(ctx:Ctx){
@@ -87,6 +93,17 @@ export class GeneratedDogSystem implements Subsystem {
       if(!(object instanceof THREE.Mesh))return;
       object.castShadow=false;(Array.isArray(object.material)?object.material:[object.material]).forEach(ownShade);
     });
+    // The sculpted body, from the first frame if its breed has already arrived.
+    const breed=generatedBreedForCoat(this.coatId),{asset}=this.motion,arrived=arrivedDogSculpt(breed,ctx.quality);
+    // Until then it stays out of sight, so nobody sees one dog turn into another;
+    // where the file never comes, the plain body steps in after a few seconds.
+    if(arrived)asset.wearSculpt(arrived);
+    else if(typeof fetch==='function'){
+      asset.root.visible=false;
+      const show=()=>{asset.root.visible=true;},late=new Promise<void>(done=>setTimeout(done,DRESSING_LIMIT_MS));
+      const load=loadDogSculpt(breed,ctx.quality).then(sculpt=>{if(sculpt&&this.motion?.asset===asset)asset.wearSculpt(sculpt);});
+      this.dressed=Promise.race([load,late]).then(show,show);
+    }
     this.stopComfort?.();
     this.stopComfort=onCameraComfortChange(()=>this.motion?.setReducedMotion(reducedMotionActive()));
     const scope=window as unknown as AuditScope;
@@ -104,7 +121,7 @@ export class GeneratedDogSystem implements Subsystem {
   private uninstallReview?:()=>void;
   update(ctx:Ctx,frameDt:number){
     if(!this.motion)return;
-    if(this.arrival){this.updateArrival();this.shade();return;}
+    if(this.arrival){this.updateArrival(frameDt);this.shade();return;}
     // A frozen capture renders with dt 0; advance the pose by the hunt
     // ticks stepped since the last render instead, so it settles honestly.
     let dt=frameDt;
@@ -189,7 +206,7 @@ export class GeneratedDogSystem implements Subsystem {
     const {root,joints}=this.motion!.asset;
     if(root.visible){root.updateMatrixWorld(true);writeDogShade(this.slot,joints,root);}else clearDogShade(this.slot);
   }
-  private updateArrival(): void {
+  private updateArrival(frameDt: number): void {
     const motion = this.motion!, { pose, elapsed } = this.arrival!, asset = motion.asset;
     const walking = pose.locomotion === 'walk', airborne = pose.locomotion === 'hop';
     const contacts = walking ? asset.setLocomotion('trot', Math.max(0, elapsed - 1.02) * 3.1 % 1) : undefined;
@@ -225,6 +242,7 @@ export class GeneratedDogSystem implements Subsystem {
       });
       asset.solveWorldFeet(this.arrivalFeet, this.arrivalNormals);
     }
+    motion.followThrough(frameDt);
     asset.root.updateMatrixWorld(true); asset.skeleton.update();
     this.position.x = pose.x; this.position.z = pose.z; this.heading = pose.heading;
     this.previous.x = pose.x; this.previous.z = pose.z; this.speed = 0;

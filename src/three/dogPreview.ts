@@ -540,6 +540,8 @@ interface PanelLights {
 interface Panel {
   spec: PreviewDog; scene: THREE.Scene; camera: THREE.PerspectiveCamera; ctx: Ctx;
   system: Subsystem & { update(ctx: Ctx, dt: number): void }; dog: Dog;
+  /** The dog wears its finished body. */
+  dressed: boolean;
   lights: PanelLights;
   vignette: { group: THREE.Group; dispose(): void } | null;
   legacyShadow: { mesh: THREE.Mesh; geometry: THREE.CircleGeometry; material: THREE.ShadowMaterial } | null;
@@ -675,9 +677,13 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     } as unknown as Ctx;
     // Both looks draw on the field's skinned rig, exactly as they hunt.
     const system = new GeneratedDogSystem(generatedCoatFor(spec.breed, spec.coat), 0,
-      spec.style) as unknown as Panel['system'];
+      spec.style);
     system.init(ctx);
-    return { spec, scene, camera: panelCamera, ctx, system, dog, lights, vignette, legacyShadow };
+    // Out in the field the dog's shade is drawn by the ground (dogShade.ts); this stage has no such ground, so here it casts its own.
+    scene.traverse(object => { if (object instanceof THREE.SkinnedMesh) object.castShadow = true; });
+    const panel: Panel = { spec, scene, camera: panelCamera, ctx, system: system as unknown as Panel['system'], dog, dressed: false, lights, vignette, legacyShadow };
+    void system.dressed.then(() => { panel.dressed = true; });
+    return panel;
   }
   function placeLights(p: Panel): void {
     const { key, fill, rim } = p.lights;
@@ -779,7 +785,7 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     if (refreshLayout()) frameCamera();
     controls.update();
     render();
-    if (!ready && panels.length) { ready = true; options.onReady?.(); }
+    if (!ready && panels.length && panels.every(p => p.dressed)) { ready = true; options.onReady?.(); }
     raf = requestAnimationFrame(frame);
   }
   function start(): void { if (!raf && active) { previous = performance.now(); raf = requestAnimationFrame(frame); } }

@@ -5,6 +5,8 @@ import * as THREE from 'three';
  * toward gravity, but it is a damped spring rather than a rigid follower:
  * it lags the head's own acceleration, so ears lift and swing with each
  * stride, flop through a hard stop or turn and settle when the dog stands.
+ * The lower half of each ear trails the upper, and both lift outward when the
+ * head drops away beneath them.
  */
 export class GeneratedEarGravity {
   private rotation = new THREE.Quaternion();
@@ -22,6 +24,14 @@ export class GeneratedEarGravity {
   private acceleration = new THREE.Vector3();
   private force = new THREE.Vector3();
   private tracking = false;
+  /** The lower halves: each hangs on its own softer spring, so the two ears never match. */
+  private tips = [{ hang: new THREE.Vector3(0, -1, 0), rate: new THREE.Vector3(), stiffness: 118, damping: 7.5 }, { hang: new THREE.Vector3(0, -1, 0), rate: new THREE.Vector3(), stiffness: 136, damping: 8.5 }];
+  private pull = new THREE.Vector3();
+  private lift = 0;
+  private liftRate = 0;
+  private upper = new THREE.Quaternion();
+  private spread = new THREE.Quaternion();
+  private away = new THREE.Vector3(0, 0, 1);
 
   /** Ear-leather stiffness (1/s²), damping (1/s) and inertia response. */
   static readonly STIFFNESS = 260;
@@ -49,14 +59,22 @@ export class GeneratedEarGravity {
     this.force.set(0, -9.8, 0).addScaledVector(this.acceleration, -GeneratedEarGravity.INERTIA);
     this.down.copy(this.force).applyQuaternion(this.inverseHead).normalize();
     if (reset) {
-      this.hang.copy(this.down); this.hangVelocity.set(0, 0, 0);
+      this.hang.copy(this.down); this.hangVelocity.set(0, 0, 0); this.lift = this.liftRate = 0;
+      for (const tip of this.tips) { tip.hang.copy(this.down); tip.rate.set(0, 0, 0); }
     } else {
       // Two sub-steps keep the spring stable at a 30 Hz presentation rate.
       const step = seconds / 2;
       for (let k = 0; k < 2; k++) {
-        this.hangVelocity.addScaledVector(this.down.clone().sub(this.hang), GeneratedEarGravity.STIFFNESS * step)
+        this.hangVelocity.addScaledVector(this.pull.copy(this.down).sub(this.hang), GeneratedEarGravity.STIFFNESS * step)
           .multiplyScalar(Math.exp(-GeneratedEarGravity.DAMPING * step));
         this.hang.addScaledVector(this.hangVelocity, step).normalize();
+        for (const tip of this.tips) {
+          tip.rate.addScaledVector(this.pull.copy(this.down).sub(tip.hang), tip.stiffness * step).multiplyScalar(Math.exp(-tip.damping * step));
+          tip.hang.addScaledVector(tip.rate, step).normalize();
+        }
+        // Half weightless as the head drops, the leather opens away from the cheek.
+        const weightless = THREE.MathUtils.clamp((-this.acceleration.y - 3) * .035, 0, .5);
+        this.liftRate = (this.liftRate + (weightless - this.lift) * 210 * step) * Math.exp(-15 * step); this.lift += this.liftRate * step;
       }
     }
     this.desired.setFromUnitVectors(this.restDown, this.hang);
@@ -65,7 +83,14 @@ export class GeneratedEarGravity {
     const angle = this.identity.angleTo(this.desired);
     if (angle > 1.52) this.desired.slerp(this.identity, 1 - 1.52 / angle);
     this.rotation.copy(this.desired);
-    joints['ear-left'].quaternion.copy(this.rotation);
-    joints['ear-right'].quaternion.copy(this.rotation);
+    for (const [i, side] of (['left', 'right'] as const).entries()) {
+      const ear = joints[`ear-${side}`], tip = this.tips[i], out = Math.max(0, this.lift) * (side === 'left' ? -1 : 1);
+      ear.quaternion.copy(this.rotation).premultiply(this.spread.setFromAxisAngle(this.away, out));
+      // The tip's own hang, seen from the half above it, bent no further than leather folds.
+      this.desired.setFromUnitVectors(this.restDown, this.pull.copy(tip.hang).applyQuaternion(this.upper.copy(this.rotation).invert()));
+      const bent = this.identity.angleTo(this.desired);
+      if (bent > .85) this.desired.slerp(this.identity, 1 - .85 / bent);
+      joints[`ear-${side}-tip`].quaternion.copy(this.desired).multiply(this.spread.setFromAxisAngle(this.away, out * .6));
+    }
   }
 }

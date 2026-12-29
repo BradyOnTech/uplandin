@@ -9,6 +9,7 @@ import { GeneratedPickupReach } from './generatedPickupReach';
 import { GeneratedPivotSteps } from './generatedPivotSteps';
 import { GeneratedGaitBody } from './generatedGaitBody';
 import { GeneratedVitality } from './generatedVitality';
+import { GeneratedHairSwing, GeneratedTailFollow } from './generatedFollowThrough';
 import { breedStrideScale } from './huntMotion';
 import { getBreed, type BreedMotion } from '../../game/breeds';
 
@@ -41,8 +42,11 @@ const GIVE_NECK = .10, GIVE_HEAD = .08;
 const CREEP_STRIDE = 1.3, CREEP_CROUCH = .03;
 /** A stop shorter than this (s) keeps the stance it stopped on. */
 const BRACED_STOP_S = .8;
-/** How far the hips trail inside the chest round a curve: the chest-to-hip span (m). */
-const BEND_SPAN = .45;
+/** How far the hips trail inside the chest round a curve (m of back for each 1/m of curve). A little more than the true
+ * chest-to-hip span: a running dog throws its quarters round. */
+const BEND_SPAN = .74;
+/** The most the whole back curves round a turn (rad). */
+const BEND_MOST = .5;
 
 const GAIT_RANK: Record<LocomotionGait, number> = { walk: 0, trot: 1, canter: 2, gallop: 3, bound: 3 };
 // Retain the generated dog's established pace centers, but require a real
@@ -111,12 +115,13 @@ export class GeneratedFieldMotion {
   readonly scentMotion=new GeneratedScentMotion();
   private bodySupport=new GeneratedBodySupport();
   private earGravity=new GeneratedEarGravity();
+  private tailFollow=new GeneratedTailFollow();
+  private hairSwing=new GeneratedHairSwing();
   readonly mouthMotion=new GeneratedMouthMotion();
   private pickupReach=new GeneratedPickupReach();
   private pickupPresence=0;
   private tailStride=0;
-  private pickupLean=0;
-  private pickupHeadPitch=.30;
+  private fall=new THREE.Vector3();
   private carryPresence=0;
   private deliverPresence=0;
   private presentClock=0;
@@ -130,6 +135,9 @@ export class GeneratedFieldMotion {
   private wasMoving=false;
   /** Seconds since the dog last stopped travelling. */
   private stillFor=0;
+  /** How far a standing dog has settled into its own ease (0..1), and for how long (s). */
+  private atEase=0;
+  private easeClock=0;
   private lastYaw=0;
   /** Pastern lean and sole pitch last frame, and where the current blend set out from. */
   private lastLegs=new Float64Array(8);
@@ -137,6 +145,8 @@ export class GeneratedFieldMotion {
   private transitionTime=.24;
   private transitionRaised=false;
   private transitionFree=[false,false,false,false];
+  /** How far each paw caught in the air was from where the new motion wants it, given back over the change. */
+  private release=Array.from({length:4},()=>new THREE.Vector3());
   private pose: {node:THREE.Bone;previousPosition:THREE.Vector3;previousRotation:THREE.Quaternion;fromPosition:THREE.Vector3;fromRotation:THREE.Quaternion}[];
   private groundNormal(x:number,z:number,out:THREE.Vector3) {const e=.04;return out.set(this.contact(x-e,z)-this.contact(x+e,z),2*e,this.contact(x,z-e)-this.contact(x,z+e)).normalize();}
   /** Where paws meet the ground: the drawn surface when the renderer knows
@@ -179,6 +189,7 @@ export class GeneratedFieldMotion {
       this.vitality.reset();
       this.mouthMotion.update(this.asset.joints.jaw,retrieve?.stage==='carry'?retrieve:undefined,dt);
       this.earGravity.update(this.asset.joints,dt,!this.placed||!wasSwimming||distance>3);
+      this.followThrough(dt,!this.placed||distance>3);
       root.updateMatrixWorld(true);
       this.last.set(x,ground,z);this.lastYaw=yaw;this.placed=true;
       this.pose.forEach(p=>{p.previousPosition.copy(p.node.position);p.previousRotation.copy(p.node.quaternion);});
@@ -222,18 +233,11 @@ export class GeneratedFieldMotion {
     const speed=!reset&&dt>0?distance/dt:0;
     this.vitality.update(dt,speed,moving,reset,this.reducedMotion,this.pointPresence);
     const actionBlend = 1 - Math.exp(-Math.max(0, dt) * 12);
-    this.pickupPresence = THREE.MathUtils.lerp(this.pickupPresence, action === 'pickup' ? THREE.MathUtils.smoothstep(retrieve!.holdMs, 0, 180) : 0, actionBlend);
+    // Down to the bird briskly; up again with its weight a little slower.
+    this.pickupPresence = THREE.MathUtils.lerp(this.pickupPresence, action === 'pickup' ? THREE.MathUtils.smoothstep(retrieve!.holdMs, 0, 180) : 0, action === 'pickup' ? 1 - Math.exp(-Math.max(0, dt) * 14) : 1 - Math.exp(-Math.max(0, dt) * 8));
+    if (this.pickupPresence < .0005) this.pickupPresence = 0;
     this.carryPresence = THREE.MathUtils.lerp(this.carryPresence, action === 'carry' ? 1 : 0, actionBlend);
     this.deliverPresence = THREE.MathUtils.lerp(this.deliverPresence, action === 'deliver' ? 1 : 0, actionBlend);
-    if(action==='pickup'&&retrieve?.target){
-      const forward=(retrieve.target.x-x)*Math.sin(yaw)+(retrieve.target.z-z)*Math.cos(yaw);
-      this.pickupLean=THREE.MathUtils.clamp((forward-.36)*.55,.04,.16);
-      // A real fall is gripped from above at a shallow enough angle that
-      // the nose clears the ground beyond the bird on an uphill slope.
-      this.groundNormal(retrieve.target.x,retrieve.target.z,this.nominal);
-      const fallSlope=Math.atan2(-this.nominal.x*Math.sin(yaw)-this.nominal.z*Math.cos(yaw),this.nominal.y);
-      this.pickupHeadPitch=THREE.MathUtils.clamp(-.10-fallSlope*.85,-.40,.18);
-    } else if(this.pickupPresence<.001){this.pickupLean=0;this.pickupHeadPitch=.30;}
     const previousGait=this.gait,previousLead=this.lead;
     let contacts: ReturnType<GeneratedFieldMotion['asset']['setLocomotion']>|undefined;
     // Running in standing cover taller than its back, a searching dog leaps
@@ -289,9 +293,10 @@ export class GeneratedFieldMotion {
       this.asset.setPose(t>0?'point':'stand',t*t*(3-2*t));
       if(this.pawLift<t)this.asset.liftPointingPaw(this.pawLift*this.pawLift*(3-2*this.pawLift));
     }
+    let began=false;
     if(reset)this.transitionTime=.24;
     else if(moving!==this.wasMoving||(moving&&(this.gait!==previousGait||this.lead!==previousLead))) {
-      this.transitionTime=0;this.transitionRaised=wasRaised;
+      began=true;this.transitionTime=0;this.transitionRaised=wasRaised;
       this.transitionFree=this.feet.map(f=>!f.locked);
       this.pose.forEach(p=>{p.fromPosition.copy(p.previousPosition);p.fromRotation.copy(p.previousRotation);});
       this.fromLegs.set(this.lastLegs);
@@ -384,6 +389,14 @@ export class GeneratedFieldMotion {
       this.nominal.y=blending?Math.max(floor,this.nominal.y):Math.max(floor,floor+lift-.023+ride);
       if(!foot.initialized){foot.target.copy(this.nominal);foot.initialized=true;}
       if(!support) {
+        // A paw in the air when the gait changes, or when the dog pulls up,
+        // carries on from where it is instead of jumping to the new path.
+        if(blending&&this.transitionFree[i]){
+          const release=this.release[i],t=this.transitionTime/.24;
+          if(began)release.set(foot.target.x+x-this.last.x,foot.target.y+ground-this.last.y,foot.target.z+z-this.last.z).sub(this.nominal);
+          this.nominal.addScaledVector(release,1-t*t*(3-2*t));
+          this.nominal.y=Math.max(this.contact(this.nominal.x,this.nominal.z)+.023,this.nominal.y);
+        }
         foot.locked=false;foot.step=0;
         foot.target.copy(this.nominal);
       } else {
@@ -418,33 +431,50 @@ export class GeneratedFieldMotion {
       if(foot.step>0){const fold=Math.sin(Math.PI*foot.step);this.asset.lean[i]+=(.6-this.asset.lean[i])*fold;this.asset.sole[i]=.5*fold;}
       else if(foot.locked)this.asset.sole[i]=0;
     });
+    // The neck and head are remembered before the stride's nod is laid on
+    // them: a change of gait blends from here, and must not count it twice.
+    this.pose.forEach(p=>{if(this.nodding(p.node))p.previousRotation.copy(p.node.quaternion);});
     // The stride's trunk: rock, rise and bend over the chosen contacts, and
     // curve through the loin round a turn, the hips trailing inside the chest.
     const curving=moving&&this.gait!=='bound'?this.turn/Math.max(1,speed):0;
     this.curve=reset?curving:THREE.MathUtils.lerp(this.curve,curving,1-Math.exp(-Math.max(0,dt)/.12));
-    const bend=THREE.MathUtils.clamp(this.curve*BEND_SPAN,-.3,.3);
+    const bend=THREE.MathUtils.clamp(this.curve*BEND_SPAN,-BEND_MOST,BEND_MOST);
     const gaitLift=this.gaitBody.apply(this.asset,-bend);
-    this.asset.joints.pelvis.rotation.x+=.08*driving-.16*pulling;
+    // Standing about, it eases its weight; set on birds or a command, hardly at all.
+    const performance=fieldPerformance(field),easy=!moving&&!point&&!retrieve&&slam===null&&this.stillFor>.5&&!this.reducedMotion?performance==='neutral'||performance==='search'?1:.3:0;
+    this.atEase=reset?0:THREE.MathUtils.lerp(this.atEase,easy,1-Math.exp(-Math.max(0,dt)*(easy?1.6:7)));
+    this.easeClock+=Math.max(0,dt);
+    this.gaitBody.ease(this.asset,this.atEase*(1-this.pointPresence),this.easeClock);
+    // Driving off opens the back over the haunches; pulling up rounds it.
+    const brace=.10*driving-.24*pulling;
+    this.asset.joints.spine.rotation.x+=brace*.25;this.asset.joints.loin.rotation.x+=brace*.40;this.asset.joints.pelvis.rotation.x+=brace*.35;
     // The head holds the line of travel against the trunk's rocking, leads a
     // turn by a few degrees before the trunk curves, and steadies the gait's
     // pitch; the neck takes half, the head the rest.
     const turnLead=moving&&this.gait!=='bound'?THREE.MathUtils.clamp(this.turn/5,-.2,.2)*(.72+.28*this.breedMotion.headFreedom):0;
     // Pulling up, the head comes up over the forehand; driving, it reaches on.
-    this.asset.joints.neck.rotation.x+=gaitBody.pitch*.5-.2*pulling+.09*driving;
-    this.asset.joints.head.rotation.x+=.1*pulling-.04*driving;
-    this.asset.joints.neck.rotation.y+=bend*.8+turnLead*.35;
-    this.asset.joints.head.rotation.y+=bend*.4+turnLead*.65;
-    // Shift the supported chest toward the fall before solving the legs.
-    // The already chosen ground contacts stay put, letting elbows flex
-    // instead of stretching the entire neck into a long rigid stalk.
-    this.asset.joints.body.position.z+=this.pickupLean*this.pickupPresence;
-    this.asset.joints.body.rotation.x+=.10*(this.pickupLean/.16)*this.pickupPresence;
+    // Each footfall nods the neck, and the head gives most of it back: it
+    // rides up and down on a level gaze. A carried bird quiets the nod.
+    const nod=gaitBody.nod*(1-.5*this.carryPresence)*(1-.7*this.creep),necked=gaitBody.pitch*.35+nod;
+    this.asset.joints.neck.rotation.x+=necked-.2*pulling+.09*driving;
+    this.asset.joints.head.rotation.x+=.7*(gaitBody.pitch-necked)+.1*pulling-.04*driving;
+    this.asset.joints.neck.rotation.y+=bend*.55+turnLead*.35-gaitBody.yaw*.7;
+    this.asset.joints.head.rotation.y+=bend*.3+turnLead*.65-gaitBody.yaw*.3;
+    this.asset.joints.neck.rotation.z-=gaitBody.roll*.6;
+    // Bow to the fall before solving the legs: the chosen ground contacts
+    // stay put, so the elbows fold as the chest goes down.
+    if(action==='pickup'){
+      if(retrieve!.target)this.fall.set(retrieve!.target.x,retrieve!.target.y,retrieve!.target.z);
+      else {this.fall.set(x+Math.sin(yaw)*.60,0,z+Math.cos(yaw)*.60);this.fall.y=this.contact(this.fall.x,this.fall.z)+.06;}
+      root.updateMatrixWorld(true);this.pickupReach.plan(this.asset.joints.body,root.worldToLocal(this.nominal.copy(this.fall)));
+    }
+    const bowLift=this.pickupReach.apply(this.asset.joints.body,this.pickupPresence);
     // Chest breathing lifts the ribcage on the ground; the foot solver keeps
     // planted paws fixed, and the stored carriage excludes the breath offset.
     const breathHeave=this.vitality.heave;
     this.asset.joints.body.position.y+=breathHeave;
     // Store the smoothed carriage only: the leap and crouch are re-applied.
-    this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift+crouch-breathHeave;
+    this.bodyHeight=this.asset.fitBodyToFeet(this.targets,this.normals,posedFoot)-supportOffset-leap-gaitLift-bowLift+crouch-breathHeave;
     // A planted paw the leg can no longer reach (a gait change out of tall
     // cover, a break off point) is picked up and put down again, not dragged.
     if(moving&&!skidding)this.feet.forEach((foot,i)=>{
@@ -455,7 +485,7 @@ export class GeneratedFieldMotion {
     });
     this.clamped=this.asset.solveWorldFeet(this.targets,this.normals,posedFoot);
     if(posedFoot>=0)this.asset.paws[posedFoot].getWorldPosition(this.feet[posedFoot].target);
-    this.pose.forEach(p=>{p.previousPosition.copy(p.node.position);p.previousRotation.copy(p.node.quaternion);});
+    this.pose.forEach(p=>{p.previousPosition.copy(p.node.position);if(!this.nodding(p.node))p.previousRotation.copy(p.node.quaternion);});
     this.bodySupport.stabilizeHead(this.asset,point||!!retrieve);
     this.scentMotion.update(this.asset,retrieve?undefined:field,moving,this.pointPresence,dt,reset);
     // Keep the head steadier than the ribcage while the chest breathes.
@@ -471,6 +501,8 @@ export class GeneratedFieldMotion {
       const phase=this.cycle*Math.PI*2;
       this.asset.joints.tail.rotation.y+=Math.sin(phase)*sway*this.tailStride;
       this.asset.joints.tail.rotation.x+=Math.cos(phase*2)*sway*.35*this.tailStride;
+      // It pumps with the stride, and only half follows the croup's tuck.
+      this.asset.joints.tail.rotation.x+=(gaitBody.tail+gaitBody.loin*.5)*this.tailStride;
     }
     // The tail balances a hard stop.
     if(!retrieve)this.asset.joints.tail.rotation.x+=.2*pulling*(1-this.pointPresence);
@@ -484,13 +516,12 @@ export class GeneratedFieldMotion {
     // Retrieval is an upper-body layer. Foot targets and locomotion remain
     // authoritative below; entering a pickup never slides the planted paws.
     const { neck, head, tail } = this.asset.joints;
-    neck.position.y -= .17 * this.pickupPresence;
     const giving = action === 'deliver' && retrieve
       ? THREE.MathUtils.smoothstep(retrieve.holdMs, 520, 860) : 0;
     // Presenting lifts the head to the handler's hand; at the give it lowers a
     // little, following the bird as the jaw softens and the hand takes it.
-    neck.rotation.x += 1.25 * this.pickupPresence + .10 * this.carryPresence - .26 * this.deliverPresence + GIVE_NECK * giving;
-    head.rotation.x += this.pickupHeadPitch * this.pickupPresence - .10 * this.carryPresence - .22 * this.deliverPresence + GIVE_HEAD * giving;
+    neck.rotation.x += .10 * this.carryPresence - .26 * this.deliverPresence + GIVE_NECK * giving;
+    head.rotation.x += -.10 * this.carryPresence - .22 * this.deliverPresence + GIVE_HEAD * giving;
     // Coming back with a bird the tail rides up and swings, proud of it.
     if (this.carryPresence > .001 && moving) {
       this.carryWag += Math.max(0, dt) * 8.5;
@@ -521,15 +552,26 @@ export class GeneratedFieldMotion {
     // A point reached after hard work keeps a quiet open-mouth breath that
     // closes as exertion settles. Carry/deliver never alters the fitted grip.
     if(!retrieve&&this.vitality.pant>0)this.asset.joints.jaw.rotation.x+=this.vitality.pant;
-    this.pickupReach.update(neck,head,this.mouthMotion.grip,
-      action==='pickup'?retrieve?.target:undefined,retrieve?.holdMs??0,dt,reset);
+    this.pickupReach.update(this.asset,this.mouthMotion.grip,action==='pickup'?this.fall:undefined,
+      this.pickupPresence,retrieve?.holdMs??0,dt,reset);
     this.earGravity.update(this.asset.joints,dt,reset);
+    this.followThrough(dt,reset);
     root.updateMatrixWorld(true);
     this.wasMoving=moving;
     if(moving)this.lastPace=presentationSpeed??speed;
     this.stillFor=moving||reset?0:this.stillFor+Math.max(0,dt);
     this.lastYaw=yaw;
     this.last.set(x,ground,z);this.placed=true;
+  }
+  private nodding(node:THREE.Bone){return node===this.asset.joints.neck||node===this.asset.joints.head;}
+  /** What trails after the finished pose: the tail, the hanging hair and the breath in the flanks. */
+  followThrough(dt:number,reset=false){
+    const {asset}=this,coat=asset.coatMotion;
+    asset.root.updateMatrixWorld(true);
+    this.tailFollow.update(asset.joints,dt,Math.max(this.pointPresence,this.creep),reset,!this.reducedMotion);
+    if(!coat)return;
+    this.hairSwing.update(asset.joints,asset.root,coat,dt,reset);
+    coat.breath.value=this.vitality.flank;
   }
   /** The breed's own reach (a shorter-coupled griffon takes quicker strides) and this stride's variation. */
   private strideScale(){return this.gait==='bound'?1:breedStrideScale(this.breedMotion,this.gait)*this.strideVariation*this.paceStride*(1+(CREEP_STRIDE-1)*this.creep);}

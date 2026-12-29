@@ -161,9 +161,11 @@ engine.register(new LandmarksSystem());
 // faceted setter and Griffon); `dogstyle` applies only while the style
 // switch is open.
 const dogStyle = resolveDogStyle(params.get('dogstyle')) ?? preferredDogStyle();
+const dogSystems: GeneratedDogSystem[] = [];
 const dogSystemFor = (breed: ModeledBreedId, coat: string, slot = 0) => {
   const style = effectiveDogStyle(breed, dogStyle);
-  return new GeneratedDogSystem(generatedCoatFor(breed, coat), slot, style);
+  const system = new GeneratedDogSystem(generatedCoatFor(breed, coat), slot, style);
+  dogSystems.push(system); return system;
 };
 engine.register(dogSystemFor(visualBreed, coatId));
 if (launchProfile.brace) {
@@ -401,8 +403,9 @@ engine.start(fieldInterface.loading).then((started) => {
       };
     },
   };
-  // Two settle frames so shadows/fog are warm before any capture.
-  requestAnimationFrame(() => requestAnimationFrame(() => {
+  // The dog is dressed before the field opens; then two settle frames, so
+  // shadows and fog are warm before any capture.
+  void Promise.all(dogSystems.map(system => system.dressed)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     engine.renderOnce();
     fieldInterface.ready();
     enableOfflineHunts({ canReload: () => fieldInterface.canApplyOfflineUpdate(),
@@ -446,7 +449,7 @@ engine.start(fieldInterface.loading).then((started) => {
       renderTarget: screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null,
       signal: warmupLifetime.signal,
     });
-  }));
+  })));
  }).catch((error) => fieldInterface.failed(error));
 
 function readTelemetry() {

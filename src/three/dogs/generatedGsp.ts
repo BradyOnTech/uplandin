@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { createGeneratedGriffonHead, createGeneratedGspHead, createGeneratedSetterHead } from './generatedGspHead';
 import { pasternLean, swingSolePitch, BOUND_STRIDE, createLocomotionPose, writeLocomotionPose, type GallopLead, type LocomotionGait, type FootTuple } from './locomotion';
 import { createTwoBoneSolution, solveTwoBone } from './legIk';
+import { SPINE_JOINTS, TAIL_JOINTS, EAR_TIP_DROP, earChain, joinLips, shareAlongChains, spineChain, tailChain, type Chain } from './generatedSpine';
+import type { CoatMotion } from './generatedFollowThrough';
 import { createCollarGeometry, createCollarMaterial, measureNeck } from './generatedCollar';
+import { createSculptedCoat } from './dogCoat';
+import { loosenHair, type DogSculpt } from './dogSculpt';
 import { germanShorthairedPointerAppearance, isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
 import { englishSetterAppearance, isEnglishSetterCoatId, type EnglishSetterCoatId } from './englishSetter';
 import { griffonAppearance, griffonHash, griffonMarkerTone, isGriffonCoatId, type GriffonCoatId } from './griffon';
@@ -269,9 +273,6 @@ float coatRim = pow(1.0 - clamp(dot(normalize(normal), normalize(vViewPosition))
 totalEmissiveRadiance += diffuseColor.rgb * coatRim * (0.16 + 0.1 * clamp(normal.y, 0.0, 1.0)) * vCoatOcclusion;`);
 }
 
-/** The loin's bend, in the body frame before the breed's back length is applied. */
-const LOIN_PIVOT: Point = [0, .58, -.13];
-
 /** Loin skin weight: the ribcage holds to its last rib, the croup and the
  * hips follow the pelvis, and the flank between them shares the bend. */
 function loinSkinBlend(p: THREE.Vector3): number {
@@ -383,13 +384,16 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // GSP is barely longer than tall, a setter a little longer, and a Griffon
   // slightly longer than tall, with a moderate tuck-up.
   const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * (setter ? .96 : griffon ? .945 : .915) : z;
-  // The loin: the hindquarters hang from a pelvis that bends against the
-  // ribcage here, high in the loin where the lumbar spine runs. It carries
-  // the gallop's gather and stretch, the walk's hip sway and the turn's
-  // curve. At rest it is the identity, so the bind pose is unchanged.
-  const pelvis = joint('pelvis', body, LOIN_PIVOT.map((v, i) => i === 2 ? rear(v) : v) as unknown as Point);
+  // The back: the hindquarters hang from the ribcage by a chain that runs
+  // where the backbone does, so a bend rounds the whole loin instead of
+  // folding at one hinge. It carries the gallop's gather and stretch, the
+  // walk's hip sway and the turn's curve. At rest every link is the identity,
+  // so the bind pose is unchanged.
+  const after = (name: 'spine' | 'loin' | 'pelvis', from?: 'spine' | 'loin'): Point => SPINE_JOINTS[name].map((v, i) => v - (from ? SPINE_JOINTS[from][i] : 0)) as unknown as Point;
+  const spine = joint('spine', body, after('spine')), loin = joint('loin', spine, after('loin', 'spine'));
+  const pelvis = joint('pelvis', loin, after('pelvis', 'loin'));
   /** A point authored in body space, expressed under the pelvis. */
-  const underPelvis = (point: Point): Point => [point[0] - pelvis.position.x, point[1] - pelvis.position.y, point[2] - pelvis.position.z];
+  const underPelvis = (point: Point): Point => [point[0] - SPINE_JOINTS.pelvis[0], point[1] - SPINE_JOINTS.pelvis[1], point[2] - SPINE_JOINTS.pelvis[2]];
   const tuck = setter ? .089 : griffon ? .086 : .079;
   // The neck grows gently up toward the head so the throat stays full at
   // the collar and meets the skull without a pinched stalk. The Griffon's
@@ -447,6 +451,8 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const jaw = joint('jaw', head, growHeadPoint([0,-.027,.026]));
   const leftEar = joint('ear-left', head, growHeadPoint([-.052,.019,-.012]));
   const rightEar = joint('ear-right', head, growHeadPoint([.052,.019,-.012]));
+  // The lower half of each ear flops after the upper.
+  joint('ear-left-tip', leftEar, [0, -EAR_TIP_DROP, 0]); joint('ear-right-tip', rightEar, [0, -EAR_TIP_DROP, 0]);
   // The faceted head uses the coarser authored surface: broader planes that
   // match the body's.
   const headDetail = faceted ? 'lite' : detail;
@@ -478,6 +484,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   headMesh.userData.headSkinJoints = [head, jaw, leftEar, rightEar];
   head.add(headMesh);
   const tail = joint('tail', pelvis, underPelvis([0,.576,rear(-.366)]));
+  // Three more links let the tail whip and follow through (generatedFollowThrough.ts).
+  const tailLength = setter ? .42 : griffon ? .265 : .25;
+  TAIL_JOINTS.slice(1).forEach((name, i) => joint(name, joints[TAIL_JOINTS[i]], [0, [.006, .006, .002][i], -tailLength / 4]));
   if (setter) {
     // A long, tapering setter tail carried near the topline. Its underside
     // carries a layered flag of feathering that is longest through the middle
@@ -604,7 +613,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // mid-neck, behind the ears, square to the neck's rise.
   const collarCenter = new THREE.Vector3(0, .647, .282), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
   const collarRadii = measureNeck(torsoMesh, collarCenter, collarAxis);
-  const bones = Object.values(joints), positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = [], weights: number[] = [], occlusion: number[] = [];
+  const chains: readonly Chain[] = [spineChain(), tailChain(tail.getWorldPosition(new THREE.Vector3()).z, tailLength),
+    earChain('left', leftEar.getWorldPosition(new THREE.Vector3()).y), earChain('right', rightEar.getWorldPosition(new THREE.Vector3()).y)];
+  const bones = Object.values(joints), boneNames = Object.keys(joints), positions: number[] = [], normals: number[] = [], colors: number[] = [], indices: number[] = [], weights: number[] = [], occlusion: number[] = [];
   const meshes: THREE.Mesh[] = []; root.traverse(node => { if (node instanceof THREE.Mesh) meshes.push(node); });
   for (const mesh of meshes) {
     const geometry = mesh.geometry, pos = geometry.getAttribute('position'), normal = geometry.getAttribute('normal'), color = geometry.getAttribute('color');
@@ -678,13 +689,14 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   skinGeometry.setAttribute('occlusion',new THREE.Float32BufferAttribute(occlusion,1));
   skinGeometry.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(indices,4));
   skinGeometry.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+  shareAlongChains(skinGeometry, boneNames, chains);
   geometries.push(skinGeometry);
   const skin = new THREE.SkinnedMesh(skinGeometry,material); skin.name = 'gsp-surface'; skin.castShadow = true; skin.receiveShadow = true;
   const skeleton = new THREE.Skeleton(bones); root.add(skin); skin.bind(skeleton);
   // The collar is its own small skinned band on the same skeleton, weighted
   // exactly like the neck under it, so it rides the neck through every pose.
-  const collarGeometry = createCollarGeometry(collarCenter, collarAxis, collarRadii);
-  {
+  const fitCollar = (radii: readonly number[]) => {
+    const collarGeometry = createCollarGeometry(collarCenter, collarAxis, radii);
     const position = collarGeometry.getAttribute('position'), v = new THREE.Vector3(), skinIndex: number[] = [], skinWeight: number[] = [];
     const bodyIndex = bones.indexOf(body), neckIndex = bones.indexOf(neck);
     for (let i = 0; i < position.count; i++) {
@@ -693,7 +705,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     }
     collarGeometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndex, 4));
     collarGeometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
-  }
+    return collarGeometry;
+  };
+  let collarGeometry = fitCollar(collarRadii);
   const collarMaterial = createCollarMaterial(faceted);
   const collar = new THREE.SkinnedMesh(collarGeometry, collarMaterial); collar.name = 'field-collar'; collar.receiveShadow = true;
   root.add(collar); collar.bind(skeleton);
@@ -744,12 +758,12 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   /** Lean of each pastern from the ground's normal, and each sole's pitch from
    * the ground (rad; `pasternLean`). The gait sets them, a pose stands square. */
   const lean = [0, 0, 0, 0], sole = [0, 0, 0, 0];
-  const chains = paws.map(paw => {
+  const limbs = paws.map(paw => {
     const distal = paw.parent as THREE.Bone, lower = distal.parent as THREE.Bone, upper = lower.parent as THREE.Bone;
     return { paw,distal,lower,upper,
       upperLength:lower.position.length(),lowerLength:distal.position.length(),distalLength:paw.position.length(),
-      // Shoulder or hip height in the body frame, at rest (a hip hangs from the pelvis).
-      baseY:upper.position.y+(upper.parent===body?0:(upper.parent as THREE.Bone).position.y),
+      // Shoulder or hip height in the body frame, at rest (a hip hangs from the end of the back).
+      baseY:upper.position.y+(upper.parent===body?0:SPINE_JOINTS.pelvis[1]),
       upperAngle:Math.atan2(lower.position.z,-lower.position.y),lowerAngle:Math.atan2(distal.position.z,-distal.position.y),distalAngle:Math.atan2(paw.position.z,-paw.position.y),
       footZ:lower.position.z+distal.position.z+paw.position.z,
     };
@@ -762,9 +776,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
     writeLocomotionPose(gait,cycle,lead,locomotion,gait==='bound'?boundStride/BOUND_STRIDE:scale,gait==='gallop'?GENERATED_GALLOP_TOUCHDOWN[lead]:undefined);
     const strideScale=gait==='bound'?1:GENERATED_STRIDE_SCALE[gait];
-    body.position.y = (gait==='walk'?-.035:gait==='gallop'||gait==='bound'?-.09:-.06) + locomotion.bodyY*.25;
+    body.position.y = (gait==='walk'?-.035:gait==='gallop'?-.076:gait==='bound'?-.09:-.06) + locomotion.bodyY*.25;
     let clamped = 0;
-    chains.forEach((leg,i) => {
+    limbs.forEach((leg,i) => {
       const foot=locomotion.feet[i], footY=.023+foot.lift;
       lean[i]=pasternLean(gait,i,foot);sole[i]=swingSolePitch(lean[i],foot);
       const shoulderTravel=i<2?locomotion.scapulaZ[i]*strideScale:0;
@@ -787,7 +801,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
     body.position.y = -.025;
     let clamped = 0;
-    chains.forEach((leg,i) => {
+    limbs.forEach((leg,i) => {
       const phase = (cycle + [0, .5, .58, .08][i]) * Math.PI * 2;
       const reach = Math.sin(phase) * (i < 2 ? .105 : .075);
       const footY = .14 + (1 + Math.cos(phase)) * .055;
@@ -818,7 +832,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const solveWorldFeet=(targets: readonly THREE.Vector3[], normals: readonly THREE.Vector3[], posedFoot = -1)=>{
     root.updateMatrixWorld(true);root.getWorldQuaternion(rootWorld);
     let clamped=0;
-    chains.forEach((leg,i)=>{
+    limbs.forEach((leg,i)=>{
       if (i === posedFoot) return;
       const parent=leg.upper.parent as THREE.Bone;parent.getWorldQuaternion(parentWorld);
       hip.copy(leg.upper.position);
@@ -848,14 +862,14 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   /** Reach a leg has left (m) to a world-space paw target and its ground
    * normal; negative when the paw cannot get there from where the body is. */
   const reachSlack=(i:number,target:THREE.Vector3,normal:THREE.Vector3)=>{
-    const leg=chains[i];root.updateMatrixWorld(true);
+    const leg=limbs[i];root.updateMatrixWorld(true);
     wrist.copy(target).addScaledVector(pasternOf(i,normal),leg.distalLength);leg.upper.getWorldPosition(hip);
     return leg.upperLength+leg.lowerLength-wrist.distanceTo(hip);
   };
   /** Lower the supported body only as far as required by finite limb reach. */
   const fitBodyToFeet=(targets:readonly THREE.Vector3[],normals:readonly THREE.Vector3[],posedFoot = -1)=>{
     root.updateMatrixWorld(true);let allowed=body.position.y;
-    chains.forEach((leg,i)=>{
+    limbs.forEach((leg,i)=>{
       if (i === posedFoot) return;
       wrist.copy(targets[i]).addScaledVector(pasternOf(i,normals[i]),leg.distalLength);root.worldToLocal(wrist);
       // A supported torso may pitch or bank. Measure the actual hip in the
@@ -869,9 +883,48 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     body.position.y=Math.max(-.14,allowed);root.updateMatrixWorld(true);return body.position.y;
   };
   setPose('stand');
+  let worn: THREE.Material | null = null, coatMotion: CoatMotion | null = null;
+  const stats = { triangles: geometries.reduce((n,g) => n + g.getAttribute('position').count / 3,0), meshes: geometries.length, materials: 1, geometryBytes: geometries.reduce((n,g) => n + Object.values(g.attributes).reduce((s,a) => s + a.array.byteLength,0),0) };
+  const collarStats = { triangles: (collarGeometry.index?.count ?? 0) / 3, materials: 1 };
+  /**
+   * Put on the sculpted body (dogSculpt.ts): the same bones and the same bind
+   * pose under a finer skin, so every pose, contact and carried bird stands
+   * as it did.
+   */
+  const wearSculpt = (sculpt: DogSculpt): boolean => {
+    if (worn || sculpt.breed !== breed) return false;
+    const { geometry, skin: skinCount } = sculpt.levels[detail]; loosenHair(sculpt, detail);
+    const at = sculpt.bones.map(name => bones.findIndex(bone => bone.name === name));
+    if (at.includes(-1)) return false;
+    // The file is shared by every dog of the breed; this skeleton's own numbering is not.
+    const own = geometry.clone(), index = own.getAttribute('skinIndex') as THREE.BufferAttribute;
+    for (let i = 0; i < index.array.length; i++) index.array[i] = at[index.array[i]];
+    shareAlongChains(own, boneNames, chains); joinLips(own, boneNames);
+    if (live) { own.boundingBox = skin.boundingBox!.clone(); own.boundingSphere = skin.boundingSphere!.clone(); }
+    // The collar is fitted to the neck alone, under the ears and any hanging hair.
+    const neckOnly = new THREE.BufferGeometry(), shade = own.getAttribute('coatShade'), where = own.getAttribute('position'), faces: number[] = [];
+    for (let i = 0; i < skinCount; i += 3) {
+      const a = own.index!.getX(i), b = own.index!.getX(i + 1), c = own.index!.getX(i + 2);
+      if (Math.max(shade.getW(a), shade.getW(b), shade.getW(c)) < .1 && where.getZ(a) > .16 && where.getY(a) > .52) faces.push(a, b, c);
+    }
+    neckOnly.setAttribute('position', where); neckOnly.setIndex(faces);
+    const plain = new THREE.Mesh(neckOnly); plain.updateMatrixWorld(true);
+    const radii = measureNeck(plain, collarCenter, collarAxis, 36);
+    const coatMaterial = createSculptedCoat(coatId, detail, sculpt.levels[detail]);
+    skin.geometry.dispose(); skin.geometry = own; geometries[0] = own; skin.material = coatMaterial;
+    collarGeometry.dispose(); collarGeometry = fitCollar(radii); collar.geometry = collarGeometry;
+    collarMaterial.flatShading = false; collarMaterial.needsUpdate = true;
+    worn = coatMaterial; coatMotion = coatMaterial.userData.motion as CoatMotion;
+    stats.triangles = own.index!.count / 3; stats.geometryBytes = Object.values(own.attributes).reduce((s, a) => s + a.array.byteLength, 0) + own.index!.array.byteLength;
+    collarStats.triangles = (collarGeometry.index?.count ?? 0) / 3;
+    root.userData.sculpted = true;
+    if (!live) { skin.computeBoundingBox(); skin.computeBoundingSphere(); }
+    return true;
+  };
   return { root, joints, paws, lean, sole, setPose, liftPointingPaw, setLocomotion, setSwimming, solveWorldFeet, fitBodyToFeet, reachSlack, pointTail, material, skin, skeleton, collar,
-    stats: { triangles: geometries.reduce((n,g) => n + g.getAttribute('position').count / 3,0), meshes: geometries.length, materials: 1, geometryBytes: geometries.reduce((n,g) => n + Object.values(g.attributes).reduce((s,a) => s + a.array.byteLength,0),0) },
-    collarStats: { triangles: (collarGeometry.index?.count ?? 0) / 3, materials: 1 },
-    dispose() { geometries.forEach(g => g.dispose()); material.dispose(); collarGeometry.dispose(); collarMaterial.dispose(); skeleton.dispose(); root.removeFromParent(); },
+    stats, collarStats, wearSculpt,
+    /** What the sculpted coat takes each frame: the breath and the swing of its hanging hair. */
+    get coatMotion() { return coatMotion; },
+    dispose() { geometries.forEach(g => g.dispose()); material.dispose(); worn?.dispose(); collarGeometry.dispose(); collarMaterial.dispose(); skeleton.dispose(); root.removeFromParent(); },
   };
 }

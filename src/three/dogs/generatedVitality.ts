@@ -13,6 +13,9 @@ export const VITALITY = {
   /** Torso rise/fall at rest and at full exertion (m). */
   restHeaveM: .0017,
   maxHeaveM: .0052,
+  /** How far the flanks fill at rest and at full exertion (m). */
+  restFlankM: .0024,
+  maxFlankM: .0085,
   /** Fraction of the heave kept while the dog is travelling. */
   movingHeave: .16,
   /** Fraction kept under prefers-reduced-motion. */
@@ -31,6 +34,8 @@ export class GeneratedVitality {
   exertion = 0;
   /** Signed torso heave (m). Apply before the foot solve so planted paws stay put. */
   heave = 0;
+  /** How far the flanks stand out with the breath (m); the coat's shader reads it. */
+  flank = 0;
   /** Small jaw opening (rad) for a dog still catching its breath on a point. */
   pant = 0;
   /** Breath phase in radians (wrapped). */
@@ -38,7 +43,7 @@ export class GeneratedVitality {
   private pantPhase = 0;
 
   reset(): void {
-    this.exertion = 0; this.heave = 0; this.pant = 0; this.phase = 0; this.pantPhase = 0;
+    this.exertion = 0; this.heave = 0; this.flank = 0; this.pant = 0; this.phase = 0; this.pantPhase = 0;
   }
 
   /**
@@ -67,6 +72,8 @@ export class GeneratedVitality {
     const amplitude = (VITALITY.restHeaveM + (VITALITY.maxHeaveM - VITALITY.restHeaveM) * effort)
       * (moving ? VITALITY.movingHeave : 1) * (reducedMotion ? VITALITY.reducedHeave : 1);
     this.heave = Math.sin(this.phase) * amplitude;
+    // The flanks go on working through a run, where the stride hides them, and are plainest as it pulls up.
+    this.flank = Math.sin(this.phase + .4) * (VITALITY.restFlankM + (VITALITY.maxFlankM - VITALITY.restFlankM) * effort) * (moving ? .6 : 1) * (reducedMotion ? VITALITY.reducedHeave : 1);
     // Panting belongs to a stationary, steady point after real exertion. It
     // stays quieter than the breath and closes as effort decays.
     const steady = reducedMotion ? 0 : Math.min(1, Math.max(0, point));
