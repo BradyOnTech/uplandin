@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-29",
+      "through": "c3bd6f6",
+      "notes": [
+        "Three new pointing dogs: the English Pointer in five coats, the Brittany in four and the Vizsla in three",
+        "Each hunts its own way: the pointer runs fast and wide, the Brittany works the middle distance, and the Vizsla stays nearer to you",
+        "The Wirehaired Pointing Griffon now hunts a little closer to you",
+        "The dog menu fits all seven breeds, on computers and phones"
+      ]
+    },
+    {
+      "date": "2026-12-29",
       "through": "d56a221",
       "notes": [
         "Popups open at full size on iPhone, and Update game is the first thing you see when an update is ready"
