@@ -194,7 +194,7 @@ function cardArt(container: HTMLElement, sources: string[], className: string): 
 }
 const capital = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
 /** Short breed names for tight summaries; full names stay on the cards. */
-const shortBreed = (breedId: string) => ({ gsp: 'GSP', 'english-setter': 'English Setter', 'english-pointer': 'Pointer', gwp: 'Wirehair', griffon: 'Griffon', 'english-cocker': 'Cocker' } as Record<string, string>)[breedId] ?? getBreed(breedId).name;
+const shortBreed = (breedId: string) => ({ gsp: 'GSP', 'english-setter': 'English Setter', 'english-pointer': 'Pointer', gwp: 'Wirehair', griffon: 'Griffon', 'english-cocker': 'Cocker', 'american-brittany': 'Brittany' } as Record<string, string>)[breedId] ?? getBreed(breedId).name;
 
 /* ---------------------------------------------------------- first season */
 const ONBOARDING_NAME_MESSAGE = 'Enter your dog’s name.';
@@ -634,15 +634,20 @@ function dogStagePanel(): HTMLElement {
 }
 
 function breedCards(id: string, value: string, onChange: (breedId: string) => void, disabled = false, breeds = breedChoices()): HTMLElement {
-  return radioGroup({ id, label: 'Breed', value, className: breeds.length > 4 ? 'breed-list' : 'breed-cards',
+  // Seven dogs are too many to each carry their own bars: the chosen one's stand beneath them all.
+  const cards = radioGroup({ id, label: 'Breed', value, className: threeD ? 'breed-cards' : 'breed-list',
     options: breeds.map(breed => ({ id: breed.id, label: `${breed.name}, ${breed.blurb}`, disabled: disabled && breed.id !== value,
       build: el => {
         const head = node('span', '', 'choice-head');
-        head.append(node('strong', breed.name), node('small', capital(breed.blurb)));
+        // A small phone shows the short name.
+        const name = node('strong', ''); name.append(node('span', breed.name, 'breed-full'), node('span', shortBreed(breed.id), 'breed-short'));
+        head.append(name, node('small', capital(breed.blurb)));
         el.append(head);
-        if (breeds.length <= 4) el.append(statBars(breed));
       } })),
     onChange });
+  if (!threeD) return cards;
+  const picker = node('div', '', 'breed-picker'); picker.append(cards, node('p', `${capital(getBreed(value).blurb)}.`, 'breed-note'), statBars(getBreed(value)));
+  return picker;
 }
 function coatSwatches(id: string, breedId: string, value: string | undefined, onChange: (coatId: string) => void): HTMLElement {
   const current = resolveCoatFor(breedId, value);
@@ -751,8 +756,8 @@ function dogStep(panel: HTMLElement): HTMLElement {
     options: [{ id: 'none', label: 'Hunt one dog' }, { id: 'brace', label: 'Add a second dog' }],
     onChange: value => updateQuick({ breed2Id: value === 'none' ? 'none' : quick.breedId === 'gsp' ? 'english-setter' : 'gsp' }) }));
   if (quick.breed2Id !== 'none') {
-    brace.append(radioGroup({ id: 'prep-breed2', label: 'Second dog breed', value: quick.breed2Id, className: 'segmented wide',
-      options: breedChoices().map(b => ({ id: b.id, label: b.name, build: (el: HTMLButtonElement) => { el.append(node('span', shortBreed(b.id))); } })), onChange: value => updateQuick({ breed2Id: value }) }));
+    brace.append(radioGroup({ id: 'prep-breed2', label: 'Second dog breed', value: quick.breed2Id, className: breedChoices().length > 5 && threeD ? 'segmented wide breed-segments' : 'segmented wide',
+      options: breedChoices().map(b => ({ id: b.id, label: b.name, build: (el: HTMLButtonElement) => { el.append(node('span', threeD ? shortBreed(b.id).replace('English ', '') : shortBreed(b.id))); } })), onChange: value => updateQuick({ breed2Id: value }) }));
     if (threeD) brace.append(coatSwatches('prep-coat2', quick.breed2Id, quick.coat2Id, value => updateQuick({ coat2Id: value })));
   }
   const secondDogField = field('Second dog', brace); secondDogField.id = 'prep-second-dog-field';

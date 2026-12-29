@@ -28,7 +28,7 @@ describe.each(MODELED_BREED_IDS)('the jointed %s', breed => {
       moved = Math.max(moved, dog.skin.applyBoneTransform(i, p.fromBufferAttribute(at, i)).distanceTo(q.fromBufferAttribute(at, i)));
     }
     expect(moved).toBeLessThan(1e-6);
-    for (const name of ['spine', 'loin', 'pelvis', ...TAIL_JOINTS, 'ear-left-tip', 'ear-right-tip']) expect(held.get(name) ?? 0, name).toBeGreaterThan(255 * 10);
+    for (const name of ['spine', 'loin', 'pelvis', ...TAIL_JOINTS, 'ear-left-tip', 'ear-right-tip']) expect(held.get(name) ?? 0, name).toBeGreaterThan(255 * (name.startsWith('tail') && breed === 'american-brittany' ? 7 : 10)); // A Brittany's tail is short.
     // Bent hard everywhere at once, points that share a place in the bind pose stay together.
     for (const name of ['spine', 'loin', 'pelvis']) dog.joints[name].rotation.set(-.18, .15, .05);
     for (const name of FOLLOWERS) dog.joints[name].rotation.set(.3, .3, 0);
@@ -70,7 +70,7 @@ describe.each(MODELED_BREED_IDS)('the jointed %s', breed => {
         if (shade[i * 4 + 1] > 100) { loose++; regions.add(shade[i * 4 + 2]); }
       }
     }
-    if (breed === 'gsp') expect(loose).toBe(0);
+    if (['gsp', 'english-pointer', 'vizsla'].includes(breed)) expect(loose).toBe(0);
     else { expect(loose).toBeGreaterThan(60); expect(regions.has(breed === 'griffon' ? 1 : 6)).toBe(true); }
   });
 });

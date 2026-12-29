@@ -141,7 +141,7 @@ describe('signature hunt definition and public selection', () => {
       ['hidden ground', { ...card, areaId: 'grouse-woods' }],
       ['missing drop', { ...card, dropPointId: 'missing' }],
       ['unoffered species', { ...card, areaId: 'quail-fields' }],
-      ['unmodeled breed', { ...card, breedId: 'vizsla' }],
+      ['unmodeled breed', { ...card, breedId: 'irish-setter' }],
       ['bad level', { ...card, level: 11 }],
       ['missing gun', { ...card, gunId: 'blunderbuss' }],
       ['loaded challenge', { ...card, challenge: 'loaded' }],

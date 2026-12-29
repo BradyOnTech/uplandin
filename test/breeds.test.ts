@@ -3,6 +3,7 @@ import {
   BREEDS,
   breakChance,
   creepChance,
+  rangeHabit,
   dogScentRadius,
   getBreed,
   growthMult,
@@ -117,5 +118,16 @@ describe('xp', () => {
     expect(levelForXp(19)).toBe(1);
     expect(levelForXp(20)).toBe(2);
     expect(levelForXp(Number.MAX_SAFE_INTEGER)).toBe(LEVEL_CAP);
+  });
+});
+
+describe('how far out a breed hunts of its own accord', () => {
+  it('sends a pointer widest, keeps a Vizsla and a griffon near, and leaves the shorthair where its handler asks', () => {
+    const habit = (id: string) => rangeHabit(getBreed(id));
+    expect(habit('gsp')).toBe(1); expect(habit('american-brittany')).toBe(1);
+    expect(habit('english-pointer')).toBeGreaterThan(1.1);
+    expect(habit('vizsla')).toBeLessThan(.9); expect(habit('griffon')).toBeLessThan(.9);
+    // Wide range without the pace for it would only string a setter out ahead.
+    expect(habit('english-setter')).toBe(1);
   });
 });

@@ -35,6 +35,7 @@ def stroke_sizes(dog, P, found, name):
     p = to_head(P); n = len(P); full = lambda v: np.full(n, v, F); face = step(-.01, .05, p[:, 2]) * (P[:, 2] > .33); legs = step(.36, .22, P[:, 1]); mix = lambda a, b, w: a + (b - a) * w
     throat = step(.02, -.02, found['neck'] - found['torso']) if name != 'jaw' else full(0); ear = dog.on_ear(P, found) if name == 'head' else full(0)
     if dog.griffon: rows = ((.034, .0072, .0024), (.040, .0084, .0030), (.024, .0062, .0019), (.018, .0046, .0014), (.018, .0044, .0013))
+    elif dog.brittany: rows = ((.028, .0052, .00042), (.034, .0062, .0009), (.016, .0040, .00040), (.010, .0028, .00020), (.024, .0046, .0007))
     elif dog.silky: rows = ((.040, .0060, .00050), (.046, .0074, .0013), (.020, .0046, .0005), (.011, .0030, .00022), (.034, .0056, .0010))
     else: rows = ((.018, .0042, .00030), (.020, .0046, .00036), (.013, .0034, .00024), (.009, .0026, .00016), (.010, .0030, .00016))
     out = []

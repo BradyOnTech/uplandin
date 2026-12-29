@@ -233,6 +233,12 @@ progress::-moz-progress-bar { background:var(--gold); }
 .breed-cards .choice { flex-direction:column; align-items:stretch; gap:8px; padding:10px 14px 12px; }
 .breed-cards .choice-head small { display:-webkit-box; -webkit-line-clamp:1; -webkit-box-orient:vertical; overflow:hidden; }
 .breed-cards .choice-head { padding-right:26px; }
+/* Seven breeds: three across where there is room, and one set of bars for the chosen dog. */
+.breed-picker { display:grid; gap:10px; min-width:0; }
+.breed-picker .breed-cards { grid-template-columns:repeat(auto-fill,minmax(168px,1fr)); }
+.breed-short,.breed-note { display:none; }
+.breed-picker > .breed-stats { grid-template-columns:repeat(auto-fit,minmax(168px,1fr)); gap:4px 18px; padding:0 4px; }
+.breed-picker > .breed-stats .breed-stat dd::after { background:var(--gold); }
 /* Two names across the stage leave no room for the hint. */
 .dog-stage-labels[data-count="2"] ~ .dog-stage-hint { display:none; }
 .breed-list { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
@@ -255,6 +261,8 @@ progress::-moz-progress-bar { background:var(--gold); }
 .level-slider input { width:100%; min-height:32px; accent-color:var(--gold); }
 .level-ends { display:flex; justify-content:space-between; font-size:12px; color:var(--muted); }
 .brace-block { display:grid; gap:12px; }
+.choice-group.breed-segments { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.breed-segments .choice { padding-inline:4px; }
 .kennel-list .choice { padding:10px 14px; }
 .kennel-list .choice-head strong { font-size:18px; }
 .kennel-list .choice .choice-head { flex:1; }
@@ -908,8 +916,24 @@ progress::-moz-progress-bar { background:var(--gold); }
   .day-conditions .segmented .choice { min-height:30px; padding:3px 6px; font-size:11.5px; }
 }
 
-/* Four breeds on a sideways phone: two short rows, no scrolling. */
+/* Seven breeds on a sideways phone: three across by name, and the chosen dog's character beneath. No scrolling. */
 @media (max-height:560px) and (min-width:520px) {
+  .step-dog .breed-picker { gap:6px; }
+  .step-dog .breed-picker .breed-cards { grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+  .step-dog .breed-picker .breed-cards .choice { padding:2px 9px; justify-content:center; }
+  .step-dog .breed-picker .breed-cards .choice-head { padding-right:0; }
+  .step-dog .breed-picker .breed-cards .choice-head small { display:none; }
+  .step-dog .breed-picker .breed-cards .choice[aria-checked=true]::after { top:2px; right:3px; width:13px; height:13px; font-size:8px; }
+  .step-dog .brace-block { gap:4px; }
+  .step-dog .brace-block .breed-segments .choice { min-height:32px; padding-block:2px; font-size:12.5px; }
+  .step-dog .brace-block .segmented .choice { min-height:34px; }
+  .step-dog .brace-block .coat-choices .choice { width:auto; min-width:44px; min-height:34px; padding:2px 8px; }
+  .step-dog .brace-block .coat-choices .coat-name { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+  .step-dog .brace-block .coat-swatch { width:24px; height:24px; }
+  .step-dog .brace-block .coat-choices .choice[aria-checked=true]::after { top:-3px; right:-3px; width:14px; height:14px; font-size:8px; }
+  .breed-note { display:block; margin:0; font-size:12px; line-height:1.2; color:#d9dfcf; }
+  .breed-picker .breed-full { display:none; }
+  .breed-picker .breed-short { display:inline; }
   .step-dog .breed-cards { gap:6px; }
   .step-dog .breed-cards .choice { padding:6px 10px 7px; gap:2px; }
   .step-dog .breed-cards .choice-head strong { font-size:13.5px; line-height:1.15; }

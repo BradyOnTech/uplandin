@@ -13,7 +13,9 @@ afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
  * A handler doing what the Quail guidance asks: follow the dog, stopping
  * about 20 m off it to watch. The trail-walking handler of the other search
  * tests keeps moving, which hid a dog circling a beat it could never enter.
- * Birdless, so a trot while quartering is always a cast to cover.
+ * Birdless, so a trot while quartering is always a cast to cover. A long cast
+ * that goes straight there is a wide-running dog at work; only one that covers
+ * ground without getting anywhere counts.
  */
 function longestCast(areaId: string, breedId: string, level: number, wind: string, seconds = 240) {
   const quick = { ...defaultQuickConfig(), areaId, breedId, level, weather: 'mild', wind };
@@ -30,7 +32,8 @@ function longestCast(areaId: string, breedId: string, level: number, wind: strin
   hunt.huntState().birds = [];
   // Walk in off the drop until the dog is out hunting, then follow it.
   const heading = hunt.dropPoint().heading;
-  let walkingIn = true, run = 0, longest = 0;
+  let walkingIn = true, run = 0, longest = 0, path = 0;
+  const from = { x: 0, z: 0 }, last = { x: 0, z: 0 };
   for (let frame = 0; frame < seconds * 30; frame++) {
     const dog = hunt.dog(), p = hunt.dogWorld({ x: 0, z: 0 });
     const dx = p.x - camera.position.x, dz = p.z - camera.position.z, d = Math.hypot(dx, dz);
@@ -42,7 +45,10 @@ function longestCast(areaId: string, breedId: string, level: number, wind: strin
     else if (d > .5) camera.rotation.y = Math.atan2(-dx, -dz);
     hunt.fixedUpdate(ctx, DT);
     run = dog.state === 'quartering' && dog.gait === 'trot' ? run + 1 : 0;
-    longest = Math.max(longest, run / 30);
+    const at = hunt.dogWorld({ x: 0, z: 0 });
+    if (run <= 1) { from.x = at.x; from.z = at.z; path = 0; } else path += Math.hypot(at.x - last.x, at.z - last.z);
+    last.x = at.x; last.z = at.z;
+    if (Math.hypot(at.x - from.x, at.z - from.z) < path * .9) longest = Math.max(longest, run / 30);
   }
   return longest;
 }
@@ -52,7 +58,7 @@ describe('local cover beats a following handler can watch', () => {
   // bend once carried the end of a cast up to 9 yd outside a small beat,
   // where the dog circled it until the handler walked well past.
   for (const areaId of ['quail-fields', 'chukar-ridge']) {
-    for (const [breedId, level] of [['irish-setter', 1], ['gsp', 8]] as const) {
+    for (const [breedId, level] of [['irish-setter', 1], ['gsp', 8], ['english-pointer', 1], ['american-brittany', 1], ['vizsla', 1]] as const) {
       it(`a level-${level} ${breedId} on ${areaId} reaches each beat or moves on`, () => {
         for (const wind of ['calm', 'strong']) {
           expect(longestCast(areaId, breedId, level, wind)).toBeLessThan(12);

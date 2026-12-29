@@ -9,23 +9,35 @@ import { createTongue, type DogTongue } from './generatedTongue';
 import { bellAnchor, CollarBell, createBellGeometry, createCollarGeometry, createCollarHardware, createCollarMaterial, createHardwareMaterial, createWebbingGeometry, fitWebbing, measureNeck, webbingWeave } from './generatedCollar';
 import { createSculptedCoat } from './dogCoat';
 import { BODY_DROP, loosenHair, type DogSculpt } from './dogSculpt';
-import { germanShorthairedPointerAppearance, isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
-import { englishSetterAppearance, isEnglishSetterCoatId, type EnglishSetterCoatId } from './englishSetter';
+import { isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
+import { isEnglishSetterCoatId, type EnglishSetterCoatId } from './englishSetter';
 import { griffonAppearance, griffonHash, griffonMarkerTone, isGriffonCoatId, type GriffonCoatId } from './griffon';
-import { englishCockerAppearance, isEnglishCockerCoatId, type EnglishCockerCoatId } from './englishCocker';
+import { isEnglishCockerCoatId, type EnglishCockerCoatId } from './englishCocker';
+import { isEnglishPointerCoatId, type EnglishPointerCoatId } from './englishPointer';
+import { isVizslaCoatId, type VizslaCoatId } from './vizsla';
+import { isBrittanyCoatId, type BrittanyCoatId } from './brittany';
+import { featheredAppearance, smoothAppearance, type FeatheredCoatId, type SmoothCoatId } from './coatFamilies';
 import { resolveCoatFor, type ModeledBreedId } from '../../game/dogCoats';
 
 /** Coat ids are disjoint between breeds, so a coat also names its breed. */
-export type GeneratedCoatId = GspCoatId | EnglishSetterCoatId | GriffonCoatId | EnglishCockerCoatId;
+export type GeneratedCoatId = GspCoatId | EnglishSetterCoatId | GriffonCoatId | EnglishCockerCoatId | EnglishPointerCoatId | VizslaCoatId | BrittanyCoatId;
 export type GeneratedBreed = ModeledBreedId;
 export function generatedBreedForCoat(coatId: GeneratedCoatId): GeneratedBreed {
-  return isEnglishSetterCoatId(coatId) ? 'english-setter' : isGriffonCoatId(coatId) ? 'griffon' : isEnglishCockerCoatId(coatId) ? 'english-cocker' : 'gsp';
+  return isEnglishSetterCoatId(coatId) ? 'english-setter' : isGriffonCoatId(coatId) ? 'griffon' : isEnglishCockerCoatId(coatId) ? 'english-cocker'
+    : isEnglishPointerCoatId(coatId) ? 'english-pointer' : isVizslaCoatId(coatId) ? 'vizsla' : isBrittanyCoatId(coatId) ? 'american-brittany' : 'gsp';
 }
 /** How big each breed stands beside the rig it is posed on, a GSP's; a cocker is the same dog's bones made small, under a larger head. */
-export const GENERATED_SIZE: Record<GeneratedBreed, number> = { gsp: 1, 'english-setter': 1, griffon: 1, 'english-cocker': .74 };
+export const GENERATED_SIZE: Record<GeneratedBreed, number> = { gsp: 1, 'english-setter': 1, griffon: 1, 'english-cocker': .74, 'english-pointer': 1.03, vizsla: .95, 'american-brittany': .82 };
+/** The length of the body behind the ribs beside the rig's own: `back` in tools3d/assets/dogs/build_dogs.py. A Brittany is the shortest coupled, a setter the longest. */
+const COUPLING: Record<GeneratedBreed, number> = { gsp: .915, 'english-setter': .96, griffon: .945, 'english-cocker': .935, 'english-pointer': .93, vizsla: .91, 'american-brittany': .885 };
+/** From the root of the tail to its tip (m): `tail_path` in the same file. Only the setter and the pointer keep theirs whole. */
+const TAIL_LENGTH: Record<GeneratedBreed, number> = { gsp: .25, 'english-setter': .42, griffon: .265, 'english-cocker': .165, 'english-pointer': .412, vizsla: .292, 'american-brittany': .112 };
+/** How high the tail stands on point (rad): a flag near twelve o'clock on the setter and the pointer, a firm docked tail nearer the topline on the rest. */
+const POINT_TAIL: Record<GeneratedBreed, number> = { gsp: .20, 'english-setter': 1.2, griffon: .08, 'english-cocker': .3, 'english-pointer': 1.30, vizsla: .34, 'american-brittany': .42 };
 const COCKER_HEAD = 1.13;
 export function isGeneratedCoatId(value: string | null | undefined): value is GeneratedCoatId {
-  return isGspCoatId(value) || isEnglishSetterCoatId(value) || isGriffonCoatId(value) || isEnglishCockerCoatId(value);
+  return isGspCoatId(value) || isEnglishSetterCoatId(value) || isGriffonCoatId(value) || isEnglishCockerCoatId(value)
+    || isEnglishPointerCoatId(value) || isVizslaCoatId(value) || isBrittanyCoatId(value);
 }
 /** A coat of this breed's model: the requested one if it belongs, else the default. */
 export function generatedCoatFor(breed: GeneratedBreed, coatId: string | null | undefined): GeneratedCoatId {
@@ -46,8 +58,8 @@ const WHITE = 0xd1cdc1, LIVER = 0x51382e;
 export const GENERATED_MOUTH_GRIP: Point = [0, -.065, .125];
 
 /** Coat coordinates stay in the bind pose so pigment follows the skin. */
-function applyGspCoat(material: THREE.MeshLambertMaterial, coatId: GspCoatId): void {
-  const appearance = germanShorthairedPointerAppearance(coatId);
+function applyGspCoat(material: THREE.MeshLambertMaterial, coatId: SmoothCoatId): void {
+  const appearance = smoothAppearance(coatId);
   material.onBeforeCompile = shader => {
     withCoatLighting(shader);
     shader.uniforms.gspWhite = { value: new THREE.Color(coatId === 'liver-white' ? WHITE : appearance.ground) };
@@ -102,8 +114,8 @@ if (vGspWhiteSurface > 0.5) {
  * dense flecking that resolves to an even tint at field distance rather than
  * shimmering, plus a few soft patches and optional tricolour tan points.
  */
-function applySetterCoat(material: THREE.MeshLambertMaterial, coatId: EnglishSetterCoatId | EnglishCockerCoatId, faceted = false): void {
-  const a = isEnglishCockerCoatId(coatId) ? englishCockerAppearance(coatId) : englishSetterAppearance(coatId);
+function applySetterCoat(material: THREE.MeshLambertMaterial, coatId: FeatheredCoatId, faceted = false): void {
+  const a = featheredAppearance(coatId);
   material.onBeforeCompile = shader => {
     withCoatLighting(shader);
     shader.uniforms.setterGround = { value: new THREE.Color(a.ground).lerp(new THREE.Color(0xe2dccf), .20) };
@@ -364,11 +376,11 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const faceted = look === 'faceted';
   const sides = detail === 'high' ? (faceted ? 8 : 10) : 6;
   const breed = generatedBreedForCoat(coatId), cocker = breed === 'english-cocker', griffon = breed === 'griffon';
-  // Until its own sculpt arrives a cocker borrows the setter's plain body.
-  const setter = breed === 'english-setter' || cocker;
+  // Until its own sculpt arrives a cocker or a Brittany borrows the setter's plain body, and a pointer or a Vizsla the shorthair's.
+  const stub = cocker || breed === 'american-brittany', setter = breed === 'english-setter' || stub;
   const root = new THREE.Group(); root.name = `generated-${breed}`;
-  const label = cocker ? englishCockerAppearance(coatId as EnglishCockerCoatId).label : setter ? englishSetterAppearance(coatId as EnglishSetterCoatId).label
-    : griffon ? griffonAppearance(coatId as GriffonCoatId).label : germanShorthairedPointerAppearance(coatId as GspCoatId).label;
+  const label = setter ? featheredAppearance(coatId as FeatheredCoatId).label
+    : griffon ? griffonAppearance(coatId as GriffonCoatId).label : smoothAppearance(coatId as SmoothCoatId).label;
   root.userData.coatId = coatId; root.userData.coatLabel = label; root.userData.breedId = breed; root.userData.look = look;
   const material = new THREE.MeshLambertMaterial({ vertexColors: true });
   if (faceted) material.flatShading = true;
@@ -378,9 +390,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // A few hairs of grizzled brown, darker than the coat marker so they keep
   // their own colour: the Griffon's eyebrows.
   const brow = (p: THREE.Vector3) => [0x958979, 0x837767, 0x726656][Math.floor(griffonHash(p.z, p.y, p.x) * 3)];
-  if (setter) applySetterCoat(material, coatId as EnglishSetterCoatId | EnglishCockerCoatId, faceted);
+  if (setter) applySetterCoat(material, coatId as FeatheredCoatId, faceted);
   else if (griffon) applyGriffonCoat(material, coatId as GriffonCoatId, faceted);
-  else applyGspCoat(material, coatId as GspCoatId);
+  else applyGspCoat(material, coatId as SmoothCoatId);
   const geometries: THREE.BufferGeometry[] = [];
   const joints: Record<string, THREE.Bone> = {};
   const joint = (name: string, parent: THREE.Object3D, position: Point) => {
@@ -396,7 +408,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // Behind the ribcage the trunk is compressed toward a square outline: a
   // GSP is barely longer than tall, a setter a little longer, and a Griffon
   // slightly longer than tall, with a moderate tuck-up.
-  const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * (cocker ? .935 : setter ? .96 : griffon ? .945 : .915) : z;
+  const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * COUPLING[breed] : z;
   // The back: the hindquarters hang from the ribcage by a chain that runs
   // where the backbone does, so a bend rounds the whole loin instead of
   // folding at one hinge. It carries the gallop's gather and stretch, the
@@ -470,9 +482,9 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // The faceted head uses the coarser authored surface: broader planes that
   // match the body's.
   const headDetail = faceted ? 'lite' : detail;
-  const headGeometry = setter ? createGeneratedSetterHead(headDetail, coatId as EnglishSetterCoatId | EnglishCockerCoatId, faceted)
+  const headGeometry = setter ? createGeneratedSetterHead(headDetail, coatId as FeatheredCoatId, faceted)
     : griffon ? createGeneratedGriffonHead(headDetail, coatId as GriffonCoatId, faceted)
-    : createGeneratedGspHead(headDetail, coatId as GspCoatId, faceted);
+    : createGeneratedGspHead(headDetail, coatId as SmoothCoatId, faceted);
   // The hanging ear leather turns out from its attachment a little so the
   // collar band sits cleanly under the ears instead of clipping through the
   // leather in three-quarter and close views. Rigid turn, no extra geometry.
@@ -499,10 +511,11 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   head.add(headMesh);
   const tail = joint('tail', pelvis, underPelvis([0,.576,rear(-.366)]));
   // Three more links let the tail whip and follow through (generatedFollowThrough.ts).
-  const tailLength = cocker ? .165 : setter ? .42 : griffon ? .265 : .25;
+  const tailLength = TAIL_LENGTH[breed];
   TAIL_JOINTS.slice(1).forEach((name, i) => joint(name, joints[TAIL_JOINTS[i]], [0, [.006, .006, .002][i], -tailLength / 4]));
-  if (cocker) {
-    surface(tail, s => s.loft([[0,.012,-.17,.008,.009],[0,.010,-.12,.014,.015,.030],[0,.004,-.06,.018,.019,.028],[0,0,0,.022,.024]], coat), .8);
+  if (stub) {
+    const k = tailLength / .165;
+    surface(tail, s => s.loft([[0,.012,-.17*k,.008,.009],[0,.010,-.12*k,.014,.015,.030],[0,.004,-.06*k,.018,.019,.028],[0,0,0,.022,.024]], coat), .8);
   } else if (setter) {
     // A long, tapering setter tail carried near the topline. Its underside
     // carries a layered flag of feathering that is longest through the middle
@@ -513,7 +526,10 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   } else if (griffon) {
     // Docked by about a third, and as rough as the coat: thicker and blunt.
     surface(tail, s => s.loft([[0,.018,-.27,.008,.009],[0,.022,-.226,.013,.014],[0,.016,-.14,.017,.018],[0,.007,-.06,.021,.022],[0,0,0,.024,.026]], coat), .8);
-  } else surface(tail, s => s.loft([[0,.017,-.25,.005,.006],[0,.02,-.205,.009,.01],[0,.014,-.125,.014,.015],[0,.006,-.055,.019,.02],[0,0,0,.022,.024]], WHITE), .8);
+  } else {
+    const k = tailLength / .25;
+    surface(tail, s => s.loft([[0,.017,-.25*k,.005,.006],[0,.02,-.205*k,.009,.01],[0,.014,-.125*k,.014,.015],[0,.006,-.055*k,.019,.02],[0,0,0,.022,.024]], WHITE), .8);
+  }
   // Hanging hair: thin vertical blades with a scalloped lower edge read as
   // hair, not bulk. Each path point is [x, y, z, hang] in the parent's frame.
   const fringe = (parent: THREE.Object3D, path: readonly (readonly [number, number, number, number])[], x: number, thickness: number, top = .012) => {
@@ -530,7 +546,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   // Layered tail feathering: a long central plume and two shorter side
   // streamers make the setter flag and the Griffon's rough scut read as hair
   // rather than a single machined cone. All belong to the same one skin.
-  if (setter && !cocker) {
+  if (setter && !stub) {
     const plume = (x: number, drop: number, thickness: number) => fringe(tail, [
       [0, -.012, -.372, .010], [0, -.008, -.312, .052 + drop * .35],
       [0, -.004, -.245, .084 + drop], [0, -.002, -.175, .091 + drop],
@@ -747,10 +763,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     liftPaw(THREE.MathUtils.clamp(t, 0, 1), paw);
     root.updateMatrixWorld(true); skeleton.update();
   };
-  // A setter holds a high, still flag on point, near twelve o'clock; the
-  // docked GSP tail stays firm just above the topline, and the Griffon's
-  // nearly level with it.
-  const pointTail = cocker ? .3 : setter ? 1.2 : griffon ? .08 : .20;
+  const pointTail = POINT_TAIL[breed];
   const setPose = (pose: 'stand' | 'point', presence = 1, style: Readonly<Pick<PointStyle, 'paw' | 'tail' | 'nose'>> = CLASSIC_POINT) => {
     lean.fill(0); sole.fill(0);
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
@@ -761,8 +774,8 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       // A setter stands up to its bird: the neck carried higher, the head
       // up and the muzzle level down the scent line.
       // A Griffon stands firm between the two, head a little high.
-      neck.rotation.x = (setter ? .02 : griffon ? .1 : .16) * t;
-      head.rotation.x = ((setter ? -.06 : griffon ? -.12 : -.16) - style.nose) * t;
+      neck.rotation.x = (setter && !stub || breed === 'english-pointer' ? .02 : griffon ? .1 : .16) * t;
+      head.rotation.x = ((setter && !stub || breed === 'english-pointer' ? -.06 : griffon ? -.12 : -.16) - style.nose) * t;
       neck.position.z += .045 * t;
       // With every foot down it stands on a staggered base, one foreleg ahead.
       if (style.paw >= 0) liftPaw(t, style.paw);

@@ -78,7 +78,7 @@ function measure(areaId: string, breedId: string, level = 7, seconds = 180, spee
 describe('field quartering and search movement', () => {
   // A handler walking a public trail at an ordinary pace, with no birds, so
   // the result measures search pattern and locomotion rather than encounters.
-  it.each(['quail-fields', 'sharptail-prairie', 'chukar-ridge'].flatMap(area => ['gsp', 'english-setter'].map(breed => [area, breed] as const)))(
+  it.each(['quail-fields', 'sharptail-prairie', 'chukar-ridge'].flatMap(area => ['gsp', 'english-setter', 'english-pointer', 'american-brittany', 'vizsla'].map(breed => [area, breed] as const)))(
     'works ahead of the handler and turns like a running dog in %s (%s)', (area, breed) => {
       const m = measure(area, breed, 7, 120);
       expect(m.aheadPct).toBeGreaterThanOrEqual(85);

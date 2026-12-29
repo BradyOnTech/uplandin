@@ -51,6 +51,7 @@ function breedShort(summary: SignatureHuntSummary): string {
   if (summary.breedId === 'english-setter') return 'English Setter';
   if (summary.breedId === 'griffon') return 'Griffon';
   if (summary.breedId === 'english-cocker') return 'Cocker';
+  if (summary.breedId === 'american-brittany') return 'Brittany';
   return summary.breedName;
 }
 

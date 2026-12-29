@@ -81,6 +81,16 @@ def feather(dog, cards, grade):
     hang(dog, cards, grade, skin, [(0, .576, tz - .150), (0, .577, tz - .172)], (0, -.18, -1), [.046, .054], .0062, (0, .003, .006), .0045, 161, (1, 0, 0), .60, spray=.18, lift=.05, droop=.10, curl=.26, gather=.45)
 
 
+def trim(dog, cards, grade):
+    """A Brittany's: enough to mark the back of the legs and the line of the belly, never a skirt."""
+    R = dog.rear; tz = R(-.366); skin = lambda P: dog.bare_field(P); soft = dict(lift=.09, droop=.14, curl=.22, gather=.14, clump=1.6)
+    hang(dog, cards, grade, skin, [(0, .500, .300), (0, .440, .280), (0, .392, .245), (0, .358, .17), (0, .360, .09), (0, .376, .02), (0, .408, -.06), (0, .438, R(-.14))], (0, -.92, -.40), [.030, .044, .054, .056, .054, .052, .044, .026], .0082, (0, .007, .014, .022), .0120, 111, (1, 0, .15), .80, spray=.12, **soft)
+    hang(dog, cards, grade, skin, [(.074, .43, .108), (.071, .335, .122), (.069, .25, .152), (.067, .16, .176), (.067, .110, .188)], (0, -.76, -.65), [.034, .056, .058, .040, .018], .0072, (-.007, -.002, .003, .008), .0100, 131, (1, 0, 0), .60, spray=.12, **soft)
+    hang(dog, cards, grade, skin, [(.058, .535, R(-.380)), (.066, .46, R(-.366)), (.069, .39, R(-.342)), (.069, .33, R(-.312)), (.069, .270, R(-.300))], (0, -.90, -.42), [.034, .064, .072, .054, .022], .0084, (-.022, -.013, -.004, .005, .014, .021), .0130, 141, (.8, 0, -.6), .85, spray=.12, **soft)
+    # A tuft closes the stub of a tail.
+    hang(dog, cards, grade, skin, [(0, .578, tz - .010), (0, .584, tz - .055), (0, .590, tz - .110)], (0, -.55, -.86), [.030, .042, .040], .0080, (0, .005, .010), .0065, 151, (1, 0, 0), .60, spray=.16, **soft)
+
+
 def wisps(dog, cards, grade, locks, share, reach, thick, seed, ear=False, most=None):
     """A thin outer layer over sculpted locks, following every so many of them and running on past their ends."""
     n = len(locks.path)
@@ -99,7 +109,7 @@ def lay(dog, quality):
     if dog.cocker: thin = {'high': 1.18, 'lite': 1.62}[quality]; grade = dict(grade, gap=grade['gap'] * thin, wide=grade['wide'] * thin ** .7)
     cards = Cards(grade['bends'])
     if dog.silky:
-        (feather if dog.cocker else silk)(dog, cards, grade); top = dog.ear_leaf()[0]
+        (feather if dog.cocker else trim if dog.brittany else silk)(dog, cards, grade); top = dog.ear_leaf()[0]
         wisps(dog, cards, grade, dog.locks['head'], .62, 1.22, 1.75, 201, ear=True, most=lambda p: top - D.to_head(p[:, 0])[:, 1] > .040)
     if dog.griffon:
         wisps(dog, cards, grade, dog.locks['jaw'], .20, 1.24, 1.9, 211); wisps(dog, cards, grade, dog.locks['head'], .16, 1.24, 1.9, 212, most=lambda p: (D.to_head(p[:, 0])[:, 2] > .048) & (D.to_head(p[:, 0])[:, 1] < .012))
@@ -130,7 +140,7 @@ def ribbons(dog, quality):
 
 def main():
     """New ribbons over dogs that are already built."""
-    for breed in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['english-setter', 'griffon', 'english-cocker']):
+    for breed in (sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else ['english-setter', 'griffon', 'english-cocker', 'american-brittany']):
         path = os.path.join(D.OUT, f'dog-{breed}.bin')
         with open(path, 'rb') as f: data = f.read()
         size = struct.unpack('<I', data[4:8])[0]; header = json.loads(data[8:8 + size]); body = data[8 + size:]; body = body[:header.get('cardsAt', len(body))]; dog = sculpt.plan(D.Dog(breed))

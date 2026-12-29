@@ -3,12 +3,13 @@
  *
  * This is the renderer-free catalog used by saves, launch URLs and menus.
  * The 3D appearance modules (`three/dogs/germanShorthairedPointer.ts`,
- * `three/dogs/englishSetter.ts`, `three/dogs/griffon.ts` and `three/dogs/englishCocker.ts`) own the colours;
+ * `three/dogs/englishSetter.ts`, `three/dogs/griffon.ts`, `three/dogs/englishCocker.ts`, `three/dogs/englishPointer.ts`,
+ * `three/dogs/vizsla.ts` and `three/dogs/brittany.ts`) own the colours;
  * a test keeps the ids of the lists identical.
  */
 
 /** Breeds with a dedicated 3D model. Other breeds are 2D-only for now. */
-export const MODELED_BREED_IDS = ['gsp', 'english-setter', 'griffon', 'english-cocker'] as const;
+export const MODELED_BREED_IDS = ['gsp', 'english-setter', 'griffon', 'english-pointer', 'american-brittany', 'vizsla', 'english-cocker'] as const;
 export type ModeledBreedId = (typeof MODELED_BREED_IDS)[number];
 
 export interface CoatChoice { id: string; label: string }
@@ -29,6 +30,24 @@ const COATS: Record<ModeledBreedId, readonly CoatChoice[]> = {
   ],
   griffon: [
     { id: 'steel-gray', label: 'Steel gray and brown' },
+  ],
+  'english-pointer': [
+    { id: 'pointer-orange-white', label: 'Orange and white' },
+    { id: 'pointer-white', label: 'White, freckled ears' },
+    { id: 'pointer-liver-white', label: 'Liver and white' },
+    { id: 'pointer-lemon-white', label: 'Lemon and white' },
+    { id: 'pointer-black-white', label: 'Black and white' },
+  ],
+  'american-brittany': [
+    { id: 'brittany-orange-white', label: 'Orange and white' },
+    { id: 'brittany-liver-white', label: 'Liver and white' },
+    { id: 'brittany-orange-roan', label: 'Orange roan' },
+    { id: 'brittany-liver-roan', label: 'Liver roan' },
+  ],
+  vizsla: [
+    { id: 'vizsla-golden-rust', label: 'Golden rust' },
+    { id: 'vizsla-dark-rust', label: 'Dark rust' },
+    { id: 'vizsla-sandy', label: 'Sandy gold' },
   ],
   'english-cocker': [
     { id: 'cocker-blue-roan', label: 'Blue roan' },

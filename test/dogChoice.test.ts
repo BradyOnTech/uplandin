@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { addDogToKennel, emptyCareer, setHomeRegion } from '../src/game/career';
+import { BRITTANY_COAT_IDS } from '../src/three/dogs/brittany';
+import { ENGLISH_POINTER_COAT_IDS } from '../src/three/dogs/englishPointer';
+import { generatedBreedForCoat, type GeneratedCoatId } from '../src/three/dogs/generatedGsp';
+import { VIZSLA_COAT_IDS } from '../src/three/dogs/vizsla';
 import { coatLabel, coatsForBreed, defaultCoatFor, isModeledBreed, modelForBreed, MODELED_BREED_IDS, resolveCoatFor } from '../src/game/dogCoats';
 import { commitCareerSetup, commitDogCoat, commitPreparationDog } from '../src/game/huntPreparation';
 import { normalizeQuickConfig } from '../src/game/quick';
@@ -18,12 +22,20 @@ describe('coat catalog for the modelled breeds', () => {
     expect(coatsForBreed('gsp').map(c => c.id).sort()).toEqual([...GSP_COAT_IDS].sort());
     expect(coatsForBreed('english-setter').map(c => c.id).sort()).toEqual([...ENGLISH_SETTER_COAT_IDS].sort());
     expect(coatsForBreed('griffon').map(c => c.id).sort()).toEqual([...GRIFFON_COAT_IDS].sort());
+    expect(coatsForBreed('english-pointer').map(c => c.id).sort()).toEqual([...ENGLISH_POINTER_COAT_IDS].sort());
+    expect(coatsForBreed('vizsla').map(c => c.id).sort()).toEqual([...VIZSLA_COAT_IDS].sort());
+    expect(coatsForBreed('american-brittany').map(c => c.id).sort()).toEqual([...BRITTANY_COAT_IDS].sort());
   });
-  it('models the GSP, English Setter, Griffon and English Cocker; other breeds borrow the setter body', () => {
-    expect(MODELED_BREED_IDS).toEqual(['gsp', 'english-setter', 'griffon', 'english-cocker']);
+  it('names each coat once, since a coat also names its breed', () => {
+    const all = MODELED_BREED_IDS.flatMap(breed => coatsForBreed(breed).map(coat => coat.id));
+    expect(new Set(all).size).toBe(all.length);
+    for (const breed of MODELED_BREED_IDS) for (const coat of coatsForBreed(breed)) expect(generatedBreedForCoat(coat.id as GeneratedCoatId)).toBe(breed);
+  });
+  it('models seven breeds; other breeds borrow the setter body', () => {
+    expect(MODELED_BREED_IDS).toEqual(['gsp', 'english-setter', 'griffon', 'english-pointer', 'american-brittany', 'vizsla', 'english-cocker']);
     expect(modelForBreed('griffon')).toBe('griffon');
-    expect(isModeledBreed('vizsla')).toBe(false);
-    expect(modelForBreed('vizsla')).toBe('english-setter');
+    expect(isModeledBreed('irish-setter')).toBe(false);
+    expect(modelForBreed('irish-setter')).toBe('english-setter');
     expect(modelForBreed('gsp')).toBe('gsp');
   });
   it('keeps a coat that belongs to the breed and replaces one that does not', () => {

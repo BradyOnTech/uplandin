@@ -43,6 +43,12 @@ const BREED: Record<ModeledBreedId, { ground: number; low: number; pawUp: number
   griffon: { ground: 1, low: .040, pawUp: .64, twist: .65 },
   // The cocker never points; its nose is hardly ever off the ground.
   'english-cocker': { ground: 1, low: .040, pawUp: 0, twist: .65 },
+  // The pointer hunts the wind, not the ground, and stands as tall as it can.
+  'english-pointer': { ground: .30, low: .030, pawUp: .80, twist: 1 },
+  // The Vizsla drops its head and creeps in low.
+  vizsla: { ground: .75, low: .085, pawUp: .82, twist: .90 },
+  // The Brittany stops where it is, whichever way it happens to be facing.
+  'american-brittany': { ground: .80, low: .050, pawUp: .58, twist: 1.1 },
 };
 
 /** Lifted forepaw (0 left, 1 right, -1 neither) and what makes this point its own. */

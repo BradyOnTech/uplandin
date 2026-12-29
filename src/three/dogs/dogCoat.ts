@@ -3,6 +3,9 @@ import { englishSetterAppearance, isEnglishSetterCoatId } from './englishSetter'
 import { germanShorthairedPointerAppearance, type GspCoatId } from './germanShorthairedPointer';
 import { griffonAppearance, isGriffonCoatId } from './griffon';
 import { englishCockerAppearance, isEnglishCockerCoatId } from './englishCocker';
+import { englishPointerAppearance, isEnglishPointerCoatId } from './englishPointer';
+import { isVizslaCoatId, vizslaAppearance } from './vizsla';
+import { brittanyAppearance, isBrittanyCoatId } from './brittany';
 import type { DogSculptLevel, SculptDetail } from './dogSculpt';
 import { hairCardStrands } from './dogHairCards';
 import { createCoatMotion, HAIR_REGIONS, type CoatMotion } from './generatedFollowThrough';
@@ -33,7 +36,9 @@ function coatNoise(): THREE.Data3DTexture {
   return noise;
 }
 
-type Pattern = 'GSP' | 'SETTER' | 'GRIFFON' | 'COCKER';
+type Pattern = 'GSP' | 'SETTER' | 'GRIFFON' | 'COCKER' | 'POINTER' | 'VIZSLA' | 'BRITTANY';
+/** Dogs with no hair long enough to swing. */
+const SMOOTH: readonly Pattern[] = ['GSP', 'POINTER', 'VIZSLA'];
 interface Paint { pattern: Pattern; ground: number; primary: number; deep: number; accent: number; nose: number; eye: number; roan: number; solid: number; blaze: number; tan: number; gloss: number }
 
 function paintFor(coatId: CoatId): Paint {
@@ -48,6 +53,18 @@ function paintFor(coatId: CoatId): Paint {
   if (isGriffonCoatId(coatId)) {
     const a = griffonAppearance(coatId);
     return { pattern: 'GRIFFON', ground: a.ground, primary: a.primary, deep: a.primaryDeep, accent: a.grizzle, nose: a.nose, eye: a.eye, roan: 0, solid: 0, blaze: 0, tan: 0, gloss: .07 };
+  }
+  if (isEnglishPointerCoatId(coatId)) {
+    const a = englishPointerAppearance(coatId);
+    return { pattern: 'POINTER', ground: a.ground, primary: a.primary, deep: a.primaryDeep, accent: a.groundDim, nose: a.nose, eye: a.eye, roan: 0, solid: 0, blaze: a.whiteHead ? 0 : 1, tan: 0, gloss: .24 };
+  }
+  if (isVizslaCoatId(coatId)) {
+    const a = vizslaAppearance(coatId);
+    return { pattern: 'VIZSLA', ground: a.ground, primary: a.primary, deep: a.primaryDeep, accent: a.ground, nose: a.nose, eye: a.eye, roan: 0, solid: 1, blaze: 0, tan: 0, gloss: .34 };
+  }
+  if (isBrittanyCoatId(coatId)) {
+    const a = brittanyAppearance(coatId);
+    return { pattern: 'BRITTANY', ground: a.ground, primary: a.primary, deep: a.primaryDeep, accent: a.legShade, nose: a.nose, eye: a.eye, roan: a.pattern === 'roan' ? 1 : 0, solid: 0, blaze: 1, tan: 0, gloss: .18 };
   }
   const a = germanShorthairedPointerAppearance(coatId as GspCoatId);
   return { pattern: 'GSP', ground: a.ground, primary: a.primary, deep: a.primaryDeep, accent: a.groundDim, nose: a.nose, eye: a.eye,
@@ -67,7 +84,7 @@ attribute vec4 coatShade;
 attribute vec4 coatTangent;
 attribute vec2 coatUv;
 uniform float coatBreath;
-#ifndef COAT_GSP
+#ifndef COAT_SMOOTH
 uniform vec3 coatSwing[ ${HAIR_REGIONS.length} ];
 #endif
 /** Gaze (yaw, pitch) and lids; each leg's muscle and how far ahead its paw is. */
@@ -199,6 +216,72 @@ vec3 coatPaint( vec3 p, float hair, float broad, float far ) {
 		float neckLiver = smoothstep( -0.050, -0.040, dot( p - vec3( 0.0, 0.6825, 0.3065 ), vec3( 0.0, 0.59, 0.81 ) ) - ax * 0.10 + ragged * 0.10 ) * step( 0.56, p.y );
 		return mix( body, mix( warm, body, blaze ), max( ear, neckLiver ) );
 	#endif
+	#ifdef COAT_POINTER
+		// A field-bred dog: clean white, coloured only on the ears and round the eyes.
+		vec3 warm = mix( coatDeep, coatPrimary, 0.93 + 0.34 * broad ); warm = mix( vec3( dot( warm, vec3( 0.30, 0.59, 0.11 ) ) ), warm, 0.86 );
+		vec3 ground = coatGround * ( 0.94 + 0.09 * broad );
+		// The skin shows faintly pink where the hair is thin: under the belly, inside the thighs and down the legs.
+		ground = mix( ground, ground * vec3( 1.0, 0.86, 0.80 ), 0.30 * ( 1.0 - smoothstep( 0.34, 0.47, p.y ) ) * ( 0.4 + 0.6 * broad ) );
+		float share = 0.035 + 0.11 * legs;
+		float ticks = max( coatTicks( p, 44.0, share, vec2( 0.09, 0.20 ), hair - 0.5 ), coatTicks( p + 4.7, 72.0, share, vec2( 0.10, 0.22 ), hair - 0.5 ) ) * ( 1.0 - far );
+		vec3 body = mix( ground, warm, ticks * 0.55 );
+		// The patch runs from the ear over the eye and cheek; the forehead and muzzle are white, freckled over the lips.
+		float open_ = smoothstep( 0.070, 0.092, h.z - h.y * 0.34 + ( broad - 0.5 ) * 0.024 + ( hair - 0.5 ) * 0.010 );
+		float white_ = 1.0 - smoothstep( -0.0018, 0.0018, ax + ragged * 0.030 - 0.0105 - 0.0050 * smoothstep( 0.0, 0.055, h.z ) - 0.050 * open_ );
+		white_ = max( white_, 1.0 - smoothstep( -0.040, -0.026, h.y + ragged * 0.06 ) );
+		white_ = max( white_, 1.0 - coatKind.z );
+		float freckle = max( coatTicks( p + 1.9, 112.0, 0.30, vec2( 0.12, 0.28 ), hair - 0.5 ), coatTicks( p + 6.1, 160.0, 0.28, vec2( 0.12, 0.30 ), hair - 0.5 ) ) * smoothstep( 0.080, 0.110, h.z ) * ( 1.0 - far );
+		vec3 muzzle = mix( ground, warm, freckle * 0.55 );
+		// Bare pink skin shows round the nose and along the lips.
+		float flesh = max( smoothstep( 0.128, 0.156, h.z + ( broad - 0.5 ) * 0.016 ), smoothstep( -0.058, -0.074, h.y ) * smoothstep( 0.05, 0.09, h.z ) * 0.7 );
+		muzzle = mix( muzzle, mix( muzzle, coatNose, 0.42 ), flesh );
+		// The patch is paler than the ears.
+		vec3 patchTone = mix( warm, coatPrimary * 1.22 + 0.012, 0.55 );
+		vec3 face = mix( patchTone, muzzle, white_ );
+		float hood = smoothstep( -0.022, -0.012, dot( p - vec3( 0.0, 0.6825, 0.3065 ), vec3( 0.0, 0.59, 0.81 ) ) - ax * 0.16 + ragged * 0.10 ) * step( 0.56, p.y );
+		vec3 leather = warm * mix( 1.0, 0.84, smoothstep( 0.02, -0.08, h.y ) );
+		// An all-white dog has its colour in freckles, thick over the ears.
+		float blot = texture( coatNoise, p * 1.9 + 0.37 ).r + ( texture( coatNoise, p * 4.1 + 0.11 ).g - 0.5 ) * 0.55 + ( hair - 0.5 ) * 0.10;
+		float spots = mix( max( smoothstep( 0.60, 0.65, blot ), coatTicks( p + 3.3, 96.0, 0.34, vec2( 0.10, 0.22 ), hair - 0.5 ) * 0.8 ), 0.30, far );
+		leather = mix( mix( ground * vec3( 0.97, 0.91, 0.87 ), warm, spots * 0.88 ), leather, coatKind.z );
+		return mix( mix( body, face, hood ), leather, ear );
+	#endif
+	#ifdef COAT_VIZSLA
+		// One golden rust: deeper along the back and on the ears, paler down the throat, the brisket and the breeches.
+		vec3 warm = mix( coatDeep, coatPrimary, 0.94 + 0.30 * broad ); warm = mix( vec3( dot( warm, vec3( 0.30, 0.59, 0.11 ) ) ), warm, 0.93 );
+		float under = 1.0 - smoothstep( 0.36, 0.56, p.y ), back = smoothstep( 0.585, 0.650, p.y ) * ( 1.0 - onHead );
+		vec3 body = mix( warm, coatAccent * ( 0.94 + 0.14 * broad ), 0.20 + 0.45 * under * ( 1.0 - 0.6 * legs ) + 0.10 * hair ) * mix( 1.0, 0.86, back );
+		vec3 face = mix( warm, coatAccent, 0.16 + 0.30 * smoothstep( 0.060, 0.120, h.z ) ) * mix( 1.0, 0.92, smoothstep( 0.045, 0.062, h.y ) );
+		body = mix( vec3( dot( body, vec3( 0.30, 0.59, 0.11 ) ) ), body, 0.95 ); face = mix( vec3( dot( face, vec3( 0.30, 0.59, 0.11 ) ) ), face, 0.95 );
+		return mix( mix( body, face, onHead * step( 0.58, p.y ) ), mix( face, warm * mix( 0.98, 0.82, smoothstep( 0.02, -0.10, h.y ) ), smoothstep( 0.050, 0.010, h.y ) ), ear );
+	#endif
+	#ifdef COAT_BRITTANY
+		vec3 warm = mix( coatDeep, coatPrimary, 0.86 + 0.36 * broad ); warm = mix( vec3( dot( warm, vec3( 0.30, 0.59, 0.11 ) ) ), warm, 0.86 );
+		vec3 white_ = coatGround * ( 0.92 + 0.12 * broad );
+		// Roan: coloured and white hairs through each other, thinning down the legs and in the feathering.
+		vec2 fine = coatHair( p, normalize( vCoatLie ), 33.0 );
+		float drift = 0.5 + 0.5 * sin( p.z * 19.0 + sin( p.y * 15.0 ) * 2.0 ) * sin( p.y * 25.0 - p.x * 17.0 ), much = 0.34 + 0.24 * drift - 0.16 * vCoatSurface.w;
+		float strand = smoothstep( 0.12, 0.88, 0.5 + ( fine.x - 0.5 ) * 2.4 + ( hair - 0.5 ) * 0.45 + much - 0.5 ), roan = coatKind.x * mix( mix( much * 0.84, strand * 0.80, 0.72 ), much * 0.84, far );
+		// Freckles run down the legs of every one.
+		float share = mix( 0.05 + 0.46 * legs, 0.62, coatKind.x ) * ( 1.0 - 0.7 * vCoatSurface.w );
+		float ticks = max( coatTicks( p, 58.0, share, vec2( 0.10, 0.26 ), hair - 0.5 ), coatTicks( p + 2.9, 96.0, share * 0.9, vec2( 0.12, 0.28 ), hair - 0.5 ) );
+		ticks = mix( ticks, share * 0.16, far );
+		vec3 ground = mix( white_, warm, max( roan, ticks * 0.78 ) );
+		// A broad saddle from the withers down the ribs, and another over the croup and the hip.
+		float right = smoothstep( -0.030, 0.030, p.x ), edge = ragged * 2.0 + 0.13 * sin( p.z * 41.0 + p.y * 23.0 + right * 1.7 ) + 0.10 * sin( p.y * 57.0 - p.z * 33.0 );
+		float marks = coatPatch( p.zyy, vec3( mix( -0.030, 0.030, right ), vec2( mix( 0.630, 0.605, right ) ) ), vec3( mix( 0.150, 0.125, right ), vec2( mix( 0.150, 0.190, right ) ) ), edge );
+		marks = max( marks, coatPatch( p.zyy, vec3( mix( -0.300, -0.270, right ), vec2( mix( 0.580, 0.610, right ) ) ), vec3( mix( 0.085, 0.070, right ), vec2( mix( 0.115, 0.075, right ) ) ), edge ) );
+		marks = max( marks, smoothstep( -0.325, -0.340, p.z + ragged * 0.05 ) * step( 0.540, p.y ) );
+		vec3 body = mix( ground, warm, marks );
+		// Colour over the ears, the eyes and the cheeks; a white blaze that opens to a white, freckled muzzle.
+		float open_ = smoothstep( 0.070, 0.108, h.z - h.y * 0.10 + ( broad - 0.5 ) * 0.030 + ( hair - 0.5 ) * 0.012 );
+		float blaze = ( 1.0 - ear ) * smoothstep( -0.040, -0.020, h.z ) * ( 1.0 - smoothstep( -0.0020, 0.0020, ax + ragged * 0.04 - 0.0050 - 0.0050 * smoothstep( 0.0, 0.070, h.z ) - 0.050 * open_ ) );
+		blaze = max( blaze, ( 1.0 - ear ) * ( 1.0 - smoothstep( -0.050, -0.034, h.y + ragged * 0.06 ) ) );
+		float freckle = max( coatTicks( p + 1.9, 100.0, 0.44, vec2( 0.14, 0.34 ), hair - 0.5 ), coatTicks( p + 6.1, 146.0, 0.34, vec2( 0.14, 0.32 ), hair - 0.5 ) ) * smoothstep( 0.066, 0.096, h.z ) * ( 1.0 - far );
+		vec3 face = mix( warm, mix( white_, warm, max( freckle * 0.75, roan * 0.8 ) ), blaze );
+		float hood = smoothstep( -0.030, -0.018, dot( p - vec3( 0.0, 0.6825, 0.3065 ), vec3( 0.0, 0.59, 0.81 ) ) - ax * 0.10 + ragged * 0.12 ) * step( 0.56, p.y );
+		return mix( mix( body, face, hood ), warm * mix( 1.05, 0.88, smoothstep( 0.02, -0.08, h.y ) ), ear );
+	#endif
 	#ifdef COAT_SETTER
 		vec3 warm = mix( coatDeep, coatPrimary, 0.82 + 0.34 * broad ); warm = mix( vec3( dot( warm, vec3( 0.30, 0.59, 0.11 ) ) ), warm, 0.72 );
 		warm *= mix( vec3( 1.0 ), vec3( 0.90, 1.16, 1.05 ), saturate( ( warm.r - warm.b ) / max( warm.r, 0.001 ) ) );
@@ -276,7 +359,7 @@ const MOTION = /* glsl */`
 {
 	float flank = smoothstep( 0.17, 0.04, position.z ) * smoothstep( -0.24, -0.09, position.z ) * smoothstep( 0.36, 0.43, COAT_AT( position ).y );
 	transformed += normalize( objectNormal ) * ( coatBulge + flank * ( 1.0 - 0.75 * max( normal.y, 0.0 ) ) * coatBreath );
-	#ifndef COAT_GSP
+	#ifndef COAT_SMOOTH
 		float loose = coatShade.y;
 		if ( loose > 0.0 ) {
 			vec3 swing = coatSwing[ int( coatShade.z * 255.0 + 0.5 ) ];
@@ -340,7 +423,7 @@ float coatOpen = vCoatShade.x * mix( 0.30, 1.0, coatLock.r ) * mix( 0.80, 1.0, c
 coatColor *= mix( 1.0, 0.72 + 0.56 * coatLock.g, COAT_STREAK );
 // Leather, mouth, horn, eye.
 vec3 coatLeather = coatNose * ( 0.85 + 0.35 * coatFine ), coatInner = mix( vec3( 0.105, 0.030, 0.028 ), vec3( 0.42, 0.135, 0.125 ), smoothstep( 0.35, 0.80, coatOpen ) );
-#ifdef COAT_COCKER
+#if defined( COAT_COCKER ) || defined( COAT_VIZSLA )
 	coatInner = mix( coatInner, coatNose * 0.8, 0.90 * smoothstep( 0.3, 0.8, coatOpen ) );
 #endif
 float coatHorn = min( vCoatSurface.x, vCoatSurface.z ) * ( 1.0 - coatEye ), coatBare = vCoatSurface.x * ( 1.0 - coatHorn );
@@ -418,6 +501,9 @@ const HAIR: Record<Pattern, { relief: string; streak: string }> = {
   SETTER: { relief: '1.0', streak: '0.50' },
   COCKER: { relief: '1.0', streak: '0.50' },
   GRIFFON: { relief: '1.0', streak: '0.35' },
+  POINTER: { relief: '1.0', streak: '0.40' },
+  VIZSLA: { relief: '1.0', streak: '0.40' },
+  BRITTANY: { relief: '1.0', streak: '0.48' },
 };
 /** Where the hip lies along the dog (m, bind pose), and how plainly its muscles show through its coat. */
 const BUILD: Record<Pattern, { hip: string; lean: string }> = {
@@ -425,13 +511,16 @@ const BUILD: Record<Pattern, { hip: string; lean: string }> = {
   SETTER: { hip: '-0.2823', lean: '0.86' },
   COCKER: { hip: '-0.2763', lean: '0.80' },
   GRIFFON: { hip: '-0.2787', lean: '0.54' },
+  POINTER: { hip: '-0.2751', lean: '1.55' },
+  VIZSLA: { hip: '-0.2702', lean: '1.60' },
+  BRITTANY: { hip: '-0.2642', lean: '0.95' },
 };
 
 /** The painted coat of a sculpted dog; with `under`, the same coat on its ribbons of long hair, moved by the same motion. */
 export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: DogSculptLevel, under?: CoatMotion): THREE.MeshLambertMaterial {
   const paint = paintFor(coatId), hair = HAIR[paint.pattern], color = (hex: number) => ({ value: new THREE.Color(hex) });
   const material = new THREE.MeshLambertMaterial({ name: 'Dog coat' });
-  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', COAT_HIP: BUILD[paint.pattern].hip, COAT_LEAN: BUILD[paint.pattern].lean, [`COAT_${paint.pattern}`]: '', COAT_RELIEF: hair.relief, COAT_STREAK: under ? '0.80' : hair.streak,
+  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', COAT_HIP: BUILD[paint.pattern].hip, COAT_LEAN: BUILD[paint.pattern].lean, [`COAT_${paint.pattern}`]: '', ...(SMOOTH.includes(paint.pattern) ? { COAT_SMOOTH: '' } : {}), COAT_RELIEF: hair.relief, COAT_STREAK: under ? '0.80' : hair.streak,
     COAT_FRAY: detail === 'lite' ? '0.012' : '0.05', ...(detail === 'lite' ? { COAT_LITE: '' } : {}), ...(under ? { COAT_CARDS: '' } : {}) };
   if (under) { material.name = 'Dog hair'; material.side = THREE.DoubleSide; material.alphaToCoverage = true;
     // Its alpha says how much of a pixel a strand covers, and must not be left in the picture: the page would shine through the hair.
@@ -441,7 +530,7 @@ export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: 
   const uniforms: Record<string, THREE.IUniform> = {
     coatBreath: motion.breath, coatSwing: motion.swing, coatFace: motion.face, coatLimb: motion.limb, coatWater: motion.water,
     coatRelief: { value: level.relief }, coatLocks: { value: level.hair }, coatNoise: { value: coatNoise() }, ...(under ? { coatStrands: { value: hairCardStrands() } } : {}), coatGround: color(paint.ground), coatPrimary: color(paint.primary), coatDeep: color(paint.deep), coatAccent: color(paint.accent),
-    coatNose: { value: new THREE.Color(paint.nose).lerp(new THREE.Color(paint.primary), paint.pattern === 'GSP' ? .42 : .10) }, coatIris: { value: new THREE.Color(paint.eye).multiplyScalar(paint.pattern === 'GRIFFON' ? .62 : .80) }, coatKind: { value: new THREE.Vector4(paint.roan, paint.solid, paint.blaze, paint.tan) }, coatGloss: { value: paint.gloss },
+    coatNose: { value: new THREE.Color(paint.nose).lerp(new THREE.Color(paint.primary), paint.pattern === 'GSP' ? .42 : .10) }, coatIris: { value: new THREE.Color(paint.eye).multiplyScalar(paint.pattern === 'GRIFFON' ? .62 : paint.pattern === 'VIZSLA' ? 1.05 : .80) }, coatKind: { value: new THREE.Vector4(paint.roan, paint.solid, paint.blaze, paint.tan) }, coatGloss: { value: paint.gloss },
   };
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -466,6 +555,6 @@ vCoatBind = COAT_AT( position ); vCoatLie = coatLie; vCoatSurface = coatSurface;
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EDGE}`);
   };
-  material.customProgramCacheKey = () => `dog-coat-v9:${paint.pattern}:${detail}:${under ? 'cards' : 'skin'}`;
+  material.customProgramCacheKey = () => `dog-coat-v10:${paint.pattern}:${detail}:${under ? 'cards' : 'skin'}`;
   return material;
 }

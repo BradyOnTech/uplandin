@@ -197,6 +197,17 @@ export function rangeMult(breed: BreedConfig, level: number): number {
   return statMult(breed.stats.range) * growthMult(breed, level, 'range');
 }
 
+/**
+ * How far out a breed works of its own accord, beside the distance its handler
+ * asks for: a shorthair keeps to it, a Vizsla or a griffon hunts nearer, and a
+ * pointer runs on past it. Running wide takes pace: a slower dog asked to do it
+ * stops quartering and only strings out ahead, so a setter keeps to its handler.
+ */
+export function rangeHabit(breed: BreedConfig): number {
+  const lean = breed.stats.range - 3;
+  return 1 + (lean < 0 ? lean * .13 : lean * .035 * Math.max(0, breed.stats.speed - 3));
+}
+
 /** Chance per point that the dog creeps and risks bumping the bird. */
 export function creepChance(breed: BreedConfig, level: number): number {
   const fromSteady = (5 - breed.stats.steadiness) / 5;

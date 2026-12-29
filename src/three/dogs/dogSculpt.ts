@@ -5,6 +5,9 @@ import gspUrl from '../assets/dog-gsp.bin?url';
 import setterUrl from '../assets/dog-english-setter.bin?url';
 import griffonUrl from '../assets/dog-griffon.bin?url';
 import cockerUrl from '../assets/dog-english-cocker.bin?url';
+import pointerUrl from '../assets/dog-english-pointer.bin?url';
+import vizslaUrl from '../assets/dog-vizsla.bin?url';
+import brittanyUrl from '../assets/dog-american-brittany.bin?url';
 
 /**
  * The sculpted dogs (tools3d/assets/dogs/build_dogs.py): one skin per breed
@@ -69,7 +72,7 @@ export function parseDogSculpt(data: ArrayBuffer): DogSculpt {
 }
 
 /** How far each breed's body is let down between shorter legs than the rig's own (m): `DROP` in tools3d/assets/dogs/build_dogs.py. */
-export const BODY_DROP: Record<ModeledBreedId, number> = { gsp: 0, 'english-setter': 0, griffon: 0, 'english-cocker': .065 };
+export const BODY_DROP: Record<ModeledBreedId, number> = { gsp: 0, 'english-setter': 0, griffon: 0, 'english-cocker': .065, 'english-pointer': 0, vizsla: 0, 'american-brittany': 0 };
 
 /** Hair this far from any skin (m) swings freely. */
 const LOOSE_M = .045;
@@ -124,7 +127,7 @@ function develop(level: DogSculptLevel): Promise<boolean> {
   return Promise.all([decode(level.relief), decode(level.hair)]).then(() => true, () => false);
 }
 
-const URLS: Record<ModeledBreedId, string> = { gsp: gspUrl, 'english-setter': setterUrl, griffon: griffonUrl, 'english-cocker': cockerUrl };
+const URLS: Record<ModeledBreedId, string> = { gsp: gspUrl, 'english-setter': setterUrl, griffon: griffonUrl, 'english-cocker': cockerUrl, 'english-pointer': pointerUrl, vizsla: vizslaUrl, 'american-brittany': brittanyUrl };
 const pending = new Map<ModeledBreedId, Promise<DogSculpt | null>>(), ready = new Map<ModeledBreedId, DogSculpt>();
 
 const developed = (level: DogSculptLevel) => level.relief.userData.webp === undefined && level.hair.userData.webp === undefined;

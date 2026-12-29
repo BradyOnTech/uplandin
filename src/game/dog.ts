@@ -7,6 +7,7 @@ import {
   creepChance as breedCreepChance,
   noseMult,
   pointPressure as breedPointPressure,
+  rangeHabit,
   rangeMult,
   speedMult,
   staminaMs as breedStaminaMs,
@@ -657,6 +658,8 @@ export class Dog {
   hasChecked(key: string): boolean { return this.checkedLocalBeats.has(key); }
   /** The hidden bird whose scent the dog is working, while it works it. */
   get workingBirdId(): number | null { return this.state === 'tracking' ? this.scentTargetId : this.flushTargetId; }
+  /** How far out it hunts beside what its handler asks: its breed's habit. */
+  get reach(): number { return rangeHabit(this.profile.breed); }
   /** This dog flushes its birds; it never points them. */
   get flusher(): boolean { return this.profile.breed.role === 'flusher'; }
   /** Sitting at the hunter's side by a point, to be sent in. */
@@ -2357,7 +2360,8 @@ export class Dog {
     const proficiency = env.rangeRadius !== undefined && this.profile.development
       ? rangeMult(this.profile.breed, this.skill('handling')) / rangeMult(this.profile.breed, 10) : 1;
     if (this.flusher && env.rangeRadius !== undefined) return FLUSHER_RANGE;
-    return (env.rangeRadius ?? this.rangeRadius) * proficiency * this.doctrineFor(env).dogRangeMult;
+    const habit = env.rangeRadius !== undefined ? this.reach : 1;
+    return (env.rangeRadius ?? this.rangeRadius) * habit * proficiency * this.doctrineFor(env).dogRangeMult;
   }
 
   /** While working cover, bounce off the patch edges instead of the field's. */

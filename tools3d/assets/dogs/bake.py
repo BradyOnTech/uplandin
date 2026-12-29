@@ -70,7 +70,7 @@ def swell(dog, P):
     P = P.copy(); y = P[:, 1]; w = step(.105, .035, y) * 1.1; fore = P[:, 2] > -.05; cz = np.where(fore, .226, dog.rear(-.292) + .012)
     P[:, 0] = .068 + (P[:, 0] - .068) * (1 + w); P[:, 2] = cz + (P[:, 2] - cz) * (1 + w); P[:, 1] = y - np.clip(.105 - y, 0, None) * 1.1 * step(.105, .05, y)
     # The tail thins to a finger's width and is grown the same way.
-    path, _ = dog.tail_path(); path = np.array(path)[::-1]; t = step(path[-2, 2] - .02, path[-2, 2] - .10, P[:, 2]) * (1.8 if dog.setter else .8); cy = np.interp(P[:, 2], path[:, 2], path[:, 1]); P[:, 0] *= 1 + t; P[:, 1] = cy + (P[:, 1] - cy) * (1 + t); return P
+    path, _ = dog.tail_path(); path = np.array(path)[::-1]; t = step(path[-2, 2] - .02, path[-2, 2] - .10, P[:, 2]) * (1.8 if dog.setter or dog.pointer else .8); cy = np.interp(P[:, 2], path[:, 2], path[:, 1]); P[:, 0] *= 1 + t; P[:, 1] = cy + (P[:, 1] - cy) * (1 + t); return P
 
 
 def gaps(V, polys):

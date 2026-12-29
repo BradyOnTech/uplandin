@@ -57,7 +57,7 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
   it.each(['high', 'lite'] as const)('lays its long hair on in whole, well-hung ribbons on the %s dog', detail => {
     const { cards } = sculpt.levels[detail];
     // The shorthair has none.
-    if (breed === 'gsp') { expect(cards).toBeNull(); return; }
+    if (['gsp', 'english-pointer', 'vizsla'].includes(breed)) { expect(cards).toBeNull(); return; }
     const at = cards!.getAttribute('position'), uv = cards!.getAttribute('coatUv'), surface = cards!.getAttribute('coatSurface'), weight = cards!.getAttribute('skinWeight') as THREE.BufferAttribute, bone = cards!.getAttribute('skinIndex'), index = cards!.index!;
     expect(index.count).toBeGreaterThan(detail === 'high' ? 9_000 : 1_800);
     for (let i = 0; i < index.count; i++) if (index.getX(i) >= at.count) throw new Error('An index runs past the vertices');
@@ -110,7 +110,7 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
     }
     expect(low).toBeGreaterThan(-.02); expect(low).toBeLessThan(.03);
     expect(dog.stats.triangles).toBe((dog.skin.geometry.index!.count + (dog.silk?.geometry.index!.count ?? 0)) / 3);
-    expect(dog.silk !== null).toBe(breed !== 'gsp');
+    expect(dog.silk !== null).toBe(!['gsp', 'english-pointer', 'vizsla'].includes(breed));
     // Its long hair answers the same breath and swing as its coat.
     if (dog.silk) expect((dog.silk.material as THREE.Material).userData.motion).toBe(dog.coatMotion);
     // Fine metalwork is for High; the webbing lies on the coat for both.

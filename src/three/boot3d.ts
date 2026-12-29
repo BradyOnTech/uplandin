@@ -228,6 +228,9 @@ if (coatPicker && coatPanel) {
       { id: 'english-setter', label: 'English Setter' },
       { id: 'gsp', label: 'German Shorthaired Pointer' },
       { id: 'griffon', label: 'Wirehaired Pointing Griffon' },
+      { id: 'english-pointer', label: 'English Pointer' },
+      { id: 'american-brittany', label: 'American Brittany' },
+      { id: 'vizsla', label: 'Vizsla' },
       { id: 'english-cocker', label: 'English Cocker Spaniel' },
     ];
     for (const breed of visualBreeds) {
@@ -244,7 +247,7 @@ if (coatPicker && coatPanel) {
       location.assign(next);
     });
   }
-  if (coatLabel) coatLabel.textContent = ({ gsp: 'GSP coat', 'english-setter': 'English Setter coat', griffon: 'Griffon coat', 'english-cocker': 'Cocker coat' } as const)[visualBreed];
+  if (coatLabel) coatLabel.textContent = ({ gsp: 'GSP coat', 'english-setter': 'English Setter coat', griffon: 'Griffon coat', 'english-cocker': 'Cocker coat', 'english-pointer': 'Pointer coat', vizsla: 'Vizsla coat', 'american-brittany': 'Brittany coat' } as const)[visualBreed];
   const coats = coatsForBreed(visualBreed);
   for (const coat of coats) {
     const option = document.createElement('option');

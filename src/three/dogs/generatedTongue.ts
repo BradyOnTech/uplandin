@@ -11,7 +11,7 @@ import type { ModeledBreedId } from '../../game/dogCoats';
  */
 const RINGS = 18, AROUND = 12;
 /** In the jaw's frame (height, reach): where it rises out of the sculpted tongue, and where it clears the front teeth and the lip. */
-const ROOT = new THREE.Vector3(0, -.0290, .072), LIP: Record<ModeledBreedId, readonly [number, number]> = { gsp: [-.0225, .1310], 'english-setter': [-.0225, .1465], griffon: [-.0225, .1410], 'english-cocker': [-.0225, .1250] };
+const ROOT = new THREE.Vector3(0, -.0290, .072), LIP: Record<ModeledBreedId, readonly [number, number]> = { gsp: [-.0225, .1310], 'english-setter': [-.0225, .1465], griffon: [-.0225, .1410], 'english-cocker': [-.0225, .1250], 'english-pointer': [-.0225, .1385], vizsla: [-.0225, .1325], 'american-brittany': [-.0225, .1225] };
 
 export interface DogTongue {
   readonly mesh: THREE.SkinnedMesh;

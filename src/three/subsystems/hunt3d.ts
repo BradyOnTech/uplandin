@@ -205,7 +205,7 @@ const DEAD_BIRD_REACH_M = 70;
 /** A fall lands at least this far (yd) inside the fence: past the dog's own
  * 4 yd keep-in, with room to stand over the bird. */
 const FALL_FENCE_INSET = 6;
-const shortBreedName = (id: string) => ({ gsp: 'GSP', 'english-setter': 'Setter', griffon: 'Griffon', 'english-cocker': 'Cocker' } as Record<string, string>)[id] ?? getBreed(id).name;
+const shortBreedName = (id: string) => ({ gsp: 'GSP', 'english-setter': 'Setter', griffon: 'Griffon', 'english-cocker': 'Cocker', 'english-pointer': 'Pointer', 'american-brittany': 'Brittany' } as Record<string, string>)[id] ?? getBreed(id).name;
 const LIVE_DOG_INTRO_ANGLE = -1.15;
 
 /** Sim tick budget (ms). The sim is tiny; blowing this means a bug. */
@@ -572,7 +572,7 @@ export class Hunt3DSystem implements Subsystem {
     if (split) this.lanes.update(dtMs, this.simDogs.map(dog => dog.state));
     for (let slot = 0; slot < this.liveDogAnchors.length; slot++) {
       const lane = split ? this.lanes.offset(slot, range.radiusM, this.laneOffset) : null;
-      const ahead = (this.simDogs[slot]?.flusher ? FLUSHER_AHEAD_M : range.aheadM) + (lane?.ahead ?? 0), left = lane?.left ?? 0, anchor = this.liveDogAnchors[slot];
+      const ahead = (this.simDogs[slot]?.flusher ? FLUSHER_AHEAD_M : range.aheadM * (this.simDogs[slot]?.reach ?? 1)) + (lane?.ahead ?? 0), left = lane?.left ?? 0, anchor = this.liveDogAnchors[slot];
       // The hunter's left is (-cos yaw, sin yaw).
       anchor.x = hunterPos.x + (forwardX * ahead - Math.cos(yaw) * left) / PROPERTY_PX_TO_M;
       anchor.y = hunterPos.y + (forwardZ * ahead + Math.sin(yaw) * left) / PROPERTY_PX_TO_M;
