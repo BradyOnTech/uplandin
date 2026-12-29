@@ -15,6 +15,7 @@ import { isFalconryPractice } from '../game/falconryPractice';
 import { loadHawk, seasonLine } from '../game/hawkSeason';
 import { bindTouchActionControl, bindTouchHoldControl } from './touchActionControl';
 import { bindTouchShotControl } from './touchShotControl';
+import { graphicsAdvice, matchedQuality } from './graphicsChip';
 import { preferredInputMode, saveInputMode, usesTouchControls, touchSensitivity, saveTouchSensitivity, shotSightPicture, saveShotSightPicture, shotAssistancePreference, saveShotAssistancePreference, type InputMode } from './inputMode';
 import { resolveShotAssistance, type ShotAssistancePreference } from './shotAssistance';
 import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge } from '../game/huntChallenge';
@@ -366,6 +367,8 @@ export class FieldInterface {
     }, { signal });
     const quality = document.getElementById('quality-setting') as HTMLSelectElement;
     quality.value = this.engine.ctx.quality;
+    const advice = graphicsAdvice(), help = document.getElementById('quality-help')!;
+    help.hidden = !advice; help.textContent = advice ?? '';
     quality.addEventListener('change', () => {
       try { localStorage.setItem('uplandin.3d.quality', quality.value); } catch { /* private browsing */ }
       if (!this.entered) {
@@ -951,5 +954,5 @@ export function preferredQuality(params: URLSearchParams): Quality {
   const explicit = params.get('quality');
   if (explicit === 'high' || explicit === 'lite') return explicit;
   try { const saved = localStorage.getItem('uplandin.3d.quality'); if (saved === 'high' || saved === 'lite') return saved; } catch { /* optional */ }
-  return usesTouchControls() ? 'lite' : 'high';
+  return matchedQuality();
 }

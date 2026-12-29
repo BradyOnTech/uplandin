@@ -125,7 +125,7 @@ body.touch-gun-raised #first-hunt-guide { display:none; }
 #shot-view-options { margin:0 0 18px; font-size:12px; }
 #shot-view-options label { display:flex; align-items:center; justify-content:space-between; gap:14px; }
 #shot-view-options select { min-height:44px; font-size:16px; }
-#shot-view-help { margin:8px 0 0; color:#c8d0c2; font-size:13px; line-height:1.55; }
+#quality-help,#shot-view-help { margin:8px 0 0; color:#c8d0c2; font-size:13px; line-height:1.55; }
 #shotgun-options { margin:0 0 24px; padding:18px; border:1px solid #d7b77642; border-radius:10px; background:#d7b7760b; }
 #shotgun-label { display:block; margin-bottom:9px; color:var(--gold); font-size:13px; font-weight:700; letter-spacing:.12em; text-transform:uppercase; }
 #shotgun-setting { display:block; width:100%; min-height:46px; padding:10px 12px; font-size:14px; background:#15251dde; border:1px solid #ffffff24; }

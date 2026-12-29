@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { firstUseProxy, standingFieldTargets, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
+import { firstUseProxy, readyFirstPicture, standingFieldTargets, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
 import { BirdsSystem } from '../src/three/subsystems/birds';
 import { GunSystem } from '../src/three/subsystems/gun';
 import { ShotFx } from '../src/three/shotFx';
@@ -45,8 +45,19 @@ describe('first-use shader prewarm', () => {
     const scene = new THREE.Scene(), box = new THREE.BoxGeometry(), wood = new THREE.MeshPhongMaterial(), leaf = new THREE.MeshLambertMaterial();
     const near = new THREE.Mesh(box, wood), far = new THREE.Mesh(box, wood), many = new THREE.InstancedMesh(box, wood, 5000), hidden = new THREE.Mesh(box, leaf), dog = new THREE.SkinnedMesh(box, leaf);
     far.position.set(0, 0, 900); hidden.visible = false; scene.add(near, far, many, hidden, dog);
-    expect(standingFieldTargets(scene)).toEqual([near, many]);
+    // Hidden things too: they are only waiting to be walked up to.
+    expect(standingFieldTargets(scene)).toEqual([near, many, hidden]);
     expect((firstUseProxy(many) as THREE.InstancedMesh).count).toBe(1);
+  });
+
+  it('readies the opening picture for the target it is drawn into, and never holds it up for good', async () => {
+    const { renderer, state, current } = fakeRenderer(), scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(), target = new THREE.WebGLRenderTarget(4, 4);
+    let during: unknown; state.compileAsync.mockImplementation(() => { during = current(); return Promise.resolve(); });
+    await readyFirstPicture(renderer, scene, camera, target);
+    expect(during).toBe(target); expect(current()).toBeNull();
+    state.compileAsync.mockImplementation(() => Promise.reject(new Error('lost'))); await readyFirstPicture(renderer, scene, camera, null);
+    state.compileAsync.mockImplementation(() => new Promise(() => undefined)); await readyFirstPicture(renderer, scene, camera, null, 5);
+    state.compileAsync.mockImplementation(() => { throw new Error('gone'); }); await readyFirstPicture(renderer, scene, camera, target); expect(current()).toBeNull();
   });
 
   it('defers one detached proxy compile, binds the HDR target only while compiling and leaves the live scene untouched', async () => {

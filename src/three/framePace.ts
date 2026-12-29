@@ -1,6 +1,7 @@
 /**
- * Keeping a phone smooth and cool. Two small governors with no renderer in
- * them, so both can be tested against pretend phones:
+ * Keeping a phone, or a computer with a small graphics chip, smooth and
+ * cool. Three small governors with no renderer in them, so all can be tested
+ * against pretend devices:
  *
  * `FrameCap` draws at most about sixty frames a second. A 120 Hz screen would
  * otherwise ask for twice the work, and turn it into heat.
@@ -11,6 +12,13 @@
  * lot when fewer pixels bring no more frames: a phone in low-power mode is
  * held at thirty by its browser, and one short of processor time gains
  * nothing from a softer picture.
+ *
+ * `FrameQueue` never lets the game run ahead of the graphics chip. A browser
+ * will take frames faster than a slow chip can draw them: they pile up, the
+ * picture answers the mouse later and later, and then everything stops while
+ * the pile is drawn. On an Intel laptop that was a freeze of up to a second
+ * and a half. It also hid the slowness from the governor above, which saw
+ * only frames handed over on time.
  */
 
 /** Screens faster than this (ms a refresh) are drawn every other refresh. */
@@ -30,6 +38,36 @@ export class FrameCap {
   }
 }
 
+/** One frame being drawn and one waiting keeps the chip busy; a third would
+ * only make the picture older. */
+const MOST_WAITING = 2;
+/** A frame unfinished after this long (ms) is taken as lost. */
+const LOST_MS = 1000;
+type Fences = Pick<WebGL2RenderingContext, 'fenceSync' | 'getSyncParameter' | 'deleteSync' | 'flush' | 'isContextLost'
+  | 'SYNC_GPU_COMMANDS_COMPLETE' | 'SYNC_STATUS' | 'SIGNALED'>;
+
+export class FrameQueue {
+  private readonly waiting: { fence: WebGLSync; at: number }[] = [];
+  constructor(private readonly gl: Fences) {}
+
+  /** True when the chip is still behind, and this refresh should pass. */
+  full(now: number): boolean {
+    const { gl, waiting } = this;
+    if (gl.isContextLost()) { waiting.length = 0; return false; }
+    while (waiting.length && (now - waiting[0].at > LOST_MS || gl.getSyncParameter(waiting[0].fence, gl.SYNC_STATUS) === gl.SIGNALED)) {
+      gl.deleteSync(waiting.shift()!.fence);
+    }
+    return waiting.length >= MOST_WAITING;
+  }
+
+  /** A frame has just been handed over. */
+  sent(now: number): void {
+    const { gl } = this, fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    // Without the flush a fence can sit unsent, and never report.
+    if (fence) { this.waiting.push({ fence, at: now }); gl.flush(); }
+  }
+}
+
 /** Shares of the tier's full resolution along each side. The last is about
  * one drawn pixel to a CSS pixel on a phone held sideways. */
 export const SCALE_STEPS = [1, .9, .8, .7, .62] as const;
@@ -37,8 +75,10 @@ export const SCALE_STEPS = [1, .9, .8, .7, .62] as const;
 export const LATE_MS = 18;
 const ON_TIME_MS = 17.2;
 const WINDOW_MS = 1500;
-/** Longer than this is a hitch (loading, a compile), not the phone's pace. */
+/** Longer than this is a hitch (loading, a compile), not the device's pace,
+ * unless several come in a row: then it is the pace. */
 const HITCH_MS = 100;
+const HITCHES_IN_A_ROW = 4;
 /** Fewer pixels must buy at least this much, or they are given back. */
 const WORTH_IT = .92;
 
@@ -56,6 +96,7 @@ export class ResolutionGovernor {
   private descent: { step: number; pace: number } | null = null;
   private climbed = 0;
   private settling = true;
+  private hitches = 0;
 
   get scale(): number { return SCALE_STEPS[this.step]; }
 
@@ -64,7 +105,9 @@ export class ResolutionGovernor {
 
   /** Feed one frame's interval; returns the new scale when it changes. */
   record(interval: number): number | null {
-    if (!(interval > 0) || interval > HITCH_MS) return null;
+    if (!(interval > 0)) return null;
+    this.hitches = interval > HITCH_MS ? this.hitches + 1 : 0;
+    if (this.hitches > 0 && this.hitches < HITCHES_IN_A_ROW) return null;
     this.sum += interval; this.frames++;
     if (this.sum < WINDOW_MS || this.frames < 15) return null;
     const pace = this.sum / this.frames;

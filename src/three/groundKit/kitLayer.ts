@@ -254,7 +254,9 @@ export class KitLayer {
     this.landscape.worldToProperty(cam.x, cam.z, this.property);
     const size = spec.chunkYards, reach = Math.ceil(spec.range / (size * .9144)) + 1;
     const cx = Math.floor(this.property.x / size), cy = Math.floor(this.property.y / size);
-    let budget = ctx.paused ? 1e6 : 2;
+    // One patch a frame: a walker crosses into a new row of them every few
+    // seconds, and there is all that time to grow it.
+    let budget = ctx.paused ? 1e6 : 1;
     for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
       const key = (cx + dx + 4096) * 8192 + cy + dy + 4096;
       if (this.chunks.has(key)) continue;

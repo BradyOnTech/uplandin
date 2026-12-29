@@ -8,6 +8,7 @@ import { pheasantTrackDistance } from '../subsystems/pheasantLandscape';
 import { quailTrackDistanceAt } from '../subsystems/quailTracks';
 import { coverHash, coverNoise } from './coverMap';
 import type { KitBand } from './kitLayer';
+import { trailWithin } from './trailIndex';
 
 /**
  * What lies between the plants, round the boots: cured wisps, fallen leaves,
@@ -136,10 +137,5 @@ export function floorClear(area: AreaConfig, x: number, y: number): boolean {
     const yard = pheasantHomesteadYard(area.landmarks);
     return pheasantTrackDistance(area, x, y, 1.8) >= 1.8 && !(yard && x >= yard.x && x <= yard.x + yard.w && y >= yard.y && y <= yard.y + yard.h);
   }
-  for (const trail of area.trails) for (let i = 1; i < trail.points.length; i++) {
-    const a = trail.points[i - 1], b = trail.points[i], dx = b.x - a.x, dy = b.y - a.y;
-    const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(x - a.x - dx * t, y - a.y - dy * t) * PROPERTY_PX_TO_M < 1.7) return false;
-  }
-  return true;
+  return !trailWithin(area.trails, x, y, 1.7);
 }

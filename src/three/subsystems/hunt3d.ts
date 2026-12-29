@@ -1538,6 +1538,17 @@ export class Hunt3DSystem implements Subsystem {
 
   /* ------------------------- read-only surface ------------------------- */
 
+  /** CAPTURE ONLY: stand a dog on point at a world spot, for a picture. The
+   * sim must stay stopped after: it would find no bird there and move on. */
+  stagePoint(x: number, z: number, heading: number, slot = 0): void {
+    const dog = this.dog(slot), snapshot = this.dogSnapshots[slot];
+    this.worldToSim(x, z, dog.pos);
+    dog.state = 'pointing'; dog.gait = 'still'; dog.heading = heading; dog.pointedBirdId = null;
+    snapshot.prevX = snapshot.currX = dog.pos.x; snapshot.prevY = snapshot.currY = dog.pos.y;
+    snapshot.prevHeading = snapshot.currHeading = snapshot.prevTravelHeading = snapshot.currTravelHeading = heading;
+    snapshot.ready = true;
+  }
+
   /** The authoritative hunt. Presentation reads it; only the sim writes. */
   huntState(): HuntState {
     return this.hunt;

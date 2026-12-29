@@ -91,11 +91,13 @@ export function firstUseProxy(source: THREE.Object3D): THREE.Object3D | null {
  * stands. A program is otherwise built when its first object comes into view:
  * the bale rows, the duck blind and the wet margin on Cattail Coverts each
  * froze the picture for a quarter of a second the first time someone turned
- * to them. Whatever is already built costs a lookup.
+ * to them. Things still hidden count too: the sage sprigs round the hunter's
+ * boots wait for the first bush he walks up to, and froze it for half a
+ * second. Whatever is already built costs a lookup.
  */
 export function standingFieldTargets(scene: THREE.Object3D): THREE.Object3D[] {
   const found = new Map<string, THREE.Object3D>();
-  scene.traverseVisible(object => {
+  scene.traverse(object => {
     const mesh = object as THREE.InstancedMesh & THREE.SkinnedMesh;
     if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.geometry) return;
     const { color, normal } = mesh.geometry.attributes;
@@ -104,6 +106,23 @@ export function standingFieldTargets(scene: THREE.Object3D): THREE.Object3D[] {
     if (!found.has(key)) found.set(key, mesh);
   });
   return [...found.values()];
+}
+
+/**
+ * Build every program the opening picture needs side by side, before drawing
+ * it. Drawn cold, each is built only once the one before has finished.
+ */
+export async function readyFirstPicture(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, target: THREE.WebGLRenderTarget | null, limitMs = 20_000): Promise<void> {
+  if (typeof renderer.compileAsync !== 'function' || renderer.getContext?.()?.isContextLost?.()) return;
+  const previous = renderer.getRenderTarget();
+  let built: Promise<unknown>;
+  try {
+    if (target) renderer.setRenderTarget(target);
+    built = renderer.compileAsync(scene, camera);
+  } catch { return; } finally { renderer.setRenderTarget(previous); }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([built.catch(() => undefined), new Promise(done => { timer = setTimeout(done, limitMs); })]);
+  clearTimeout(timer);
 }
 
 const defaultSchedule = (run: () => void): void => { setTimeout(run, 0); };

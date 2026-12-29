@@ -7,7 +7,7 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
-import { FrameCap, ResolutionGovernor } from './framePace';
+import { FrameCap, FrameQueue, ResolutionGovernor } from './framePace';
 import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
@@ -77,6 +77,7 @@ export class Engine {
   private readonly drawingSize = new THREE.Vector2();
   private cap: FrameCap | null = null;
   private governor: ResolutionGovernor | null = null;
+  private queue: FrameQueue | null = null;
   private rescale = false;
   private resize: () => void = () => undefined;
 
@@ -88,6 +89,8 @@ export class Engine {
     // The browser may decline multisampling; geometry and shadow savings
     // still distinguish the tiers independently of this context request.
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: quality === 'high' ? 'high-performance' : 'low-power' });
+    const gl = renderer.getContext?.() as WebGL2RenderingContext | undefined;
+    if (gl?.fenceSync) this.queue = new FrameQueue(gl);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // ACES Filmic and then the field's colour grade, in every material
@@ -148,9 +151,9 @@ export class Engine {
     }, { signal: this.abort.signal });
     resize();
   }
-  /** Hold a phone to sixty frames a second, and let its resolution follow
-   * what it can keep up with (framePace.ts). */
-  easeForPhone(on: { cap: boolean; adapt: boolean }): void {
+  /** Hold a phone to sixty frames a second, and let the resolution follow
+   * what the device can keep up with (framePace.ts). */
+  ease(on: { cap: boolean; adapt: boolean }): void {
     this.cap = on.cap ? new FrameCap() : null;
     this.governor = on.adapt ? new ResolutionGovernor() : null;
     this.resize();
@@ -198,6 +201,8 @@ export class Engine {
   private frame = (now: number): void => {
     if (!this.running) return;
     if (this.cap?.skip(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
+    // Time not drawn is not lost: the next frame moves the field by all of it.
+    if (!this.ctx.paused && this.queue?.full(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
     const elapsed = Math.max(0, now - this.last);
     this.last = now;
     if (!this.ctx.paused) {
@@ -216,6 +221,7 @@ export class Engine {
       for (const sys of this.systems) sys.update?.(this.ctx, dt);
       const renderStart = performance.now();
       this.renderFrame();
+      this.queue?.sent(now);
       this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart,
         performance.now() - renderStart, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
         typeof document === 'undefined' || document.visibilityState !== 'hidden');

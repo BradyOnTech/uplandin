@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AREAS } from '../src/game/areas';
+import { PROPERTY_PX_TO_M } from '../src/game/worldUnits';
 import { FLOOR_VARIANTS, floorClear, floorPieceGeometry, floorSite, NEAR_FLOOR, NEAR_FLOOR_STYLES, NEAR_FLOOR_TALLEST, type FloorPiece } from '../src/three/groundKit/nearFloor';
 
 const area = (id: string) => AREAS.find(a => a.id === id)!;
@@ -34,5 +35,27 @@ describe('the ground between the plants', () => {
       const a = area(id), [p, q] = a.trails[0].points;
       expect(floorClear(a, (p.x + q.x) / 2, (p.y + q.y) / 2), id).toBe(false);
     }
+  });
+});
+
+describe('ground kept clear of the trails', () => {
+  it('answers from the nearby segments exactly as the whole trail would', () => {
+    const { trails } = area('chukar-ridge'), far = (x: number, y: number) => {
+      let distance = Infinity;
+      for (const trail of trails) for (let i = 1; i < trail.points.length; i++) {
+        const a = trail.points[i - 1], b = trail.points[i], dx = b.x - a.x, dy = b.y - a.y;
+        const t = Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+        distance = Math.min(distance, Math.hypot(x - a.x - dx * t, y - a.y - dy * t));
+      }
+      return distance * PROPERTY_PX_TO_M;
+    };
+    let clear = 0, kept = 0;
+    // Round the trails themselves, where the answer changes.
+    for (const trail of trails) for (const [i, p] of trail.points.entries()) for (let k = 0; k < 6; k++) {
+      const x = p.x + Math.sin(i * 7.3 + k * 1.9) * (k + .4), y = p.y + Math.cos(i * 3.1 + k * 2.7) * (k + .4), open = floorClear(area('chukar-ridge'), x, y);
+      expect(open).toBe(far(x, y) >= 1.7);
+      if (open) clear++; else kept++;
+    }
+    expect(clear).toBeGreaterThan(100); expect(kept).toBeGreaterThan(100);
   });
 });

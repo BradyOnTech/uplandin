@@ -1,3 +1,4 @@
+import { PerspectiveCamera } from 'three';
 import type * as THREE from 'three';
 import { TrainingGroundSystem } from './subsystems/trainingGround';
 import { frameTailgate, stageTailgate } from './tailgatePhoto';
@@ -14,7 +15,7 @@ import { canonicalSignatureHuntUrl } from '../game/signatureHunt';
 import { FieldInterface, preferredQuality } from './fieldInterface';
 import { FieldAudioSystem } from './subsystems/fieldAudio';
 import { Engine } from './engine';
-import { standingFieldTargets, startFirstUsePrewarm } from './firstUsePrewarm';
+import { readyFirstPicture, standingFieldTargets, startFirstUsePrewarm } from './firstUsePrewarm';
 import { PostEffects, supportsScreenEffects } from './postEffects';
 import { DEFAULT_LOOK, fieldLook, fieldScreenEffects, lookAt, LOOK_IDS, LOOKS, resolveLook, type LookId } from './looks';
 import { writeGrade } from './grade';
@@ -89,7 +90,8 @@ const coatId = resolveCoatFor(visualBreed, params.get('coat')
 
 const canvas = document.getElementById('game3d') as HTMLCanvasElement;
 const engine = new Engine(canvas, quality);
-engine.easeForPhone({ cap: usesTouchControls(), adapt: quality === 'lite' });
+// Staged captures keep High's full resolution, however slow the machine.
+engine.ease({ cap: usesTouchControls(), adapt: quality === 'lite' || !params.has('capture') });
 // The look: Crisp autumn, chosen October 2026, with each core ground's own
 // light. Its colour grade is built into every material's tone mapping, so
 // both tiers render it (grade.ts); desktop High adds the screen effects
@@ -292,6 +294,12 @@ declare global {
       groundedBirds(): number[];
       /** A bird on the ground, world metres, and whether it is running. */
       groundedAt(simId: number): { x: number; y: number; z: number; running: boolean } | null;
+      /** Capture: stand the dog on point here and let it settle, `seconds` long. */
+      stagePoint(x: number, z: number, heading: number, seconds?: number): { x: number; y: number; z: number };
+      /** Capture: draw from a camera of its own, wherever it stands; null puts the hunter's back. */
+      frame(shot: { at: [number, number, number]; toward: [number, number, number]; fov: number } | null): void;
+      /** Capture: the view as a JPEG at least `width` pixels wide, `frames` averaged. */
+      picture(width: number, frames: number): Promise<Blob | null>;
       /** Capture: stage and frame the tailgate photo, with the hunt's bag or a staged one. */
       tailgate(bag?: { speciesId: string; sex?: 'hen' | 'rooster' }[]): boolean;
       /** Sim snapshot in world meters — capture poses shots off this. */
@@ -365,6 +373,18 @@ engine.start(fieldInterface.loading).then((started) => {
       && engine.ctx.get<Hunt3DSystem>('hunt3d').anchorBird(simId),
     groundedBirds: () => engine.ctx.get<BirdsSystem>('birds').groundedIds(),
     groundedAt: (simId) => engine.ctx.get<BirdsSystem>('birds').groundedAt(simId),
+    stagePoint: (x, z, heading, seconds = 2.5) => {
+      engine.ctx.get<Hunt3DSystem>('hunt3d').stagePoint(x, z, heading);
+      for (let t = 0; t < seconds; t += 1 / 30) { engine.ctx.time += 1 / 30; dogSystems[0].update(engine.ctx, 1 / 30); }
+      const { root } = dogSystems[0];
+      return { x: root.x, y: root.y, z: root.z };
+    },
+    frame: (shot) => {
+      if (!shot) { engine.ctx.photo = null; return; }
+      const camera = engine.ctx.photo ??= new PerspectiveCamera(shot.fov, engine.ctx.camera.aspect, .05, engine.ctx.camera.far);
+      camera.fov = shot.fov; camera.position.set(...shot.at); camera.lookAt(...shot.toward); camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    },
+    picture: (width, frames) => engine.picture(width, frames),
     tailgate: (bag) => !!stageTailgate(engine, bag) && frameTailgate(engine),
     effects: () => fieldEffects,
     gun: () => {
@@ -407,7 +427,8 @@ engine.start(fieldInterface.loading).then((started) => {
   };
   // The dog is dressed before the field opens; then two settle frames, so
   // shadows and fog are warm before any capture.
-  void Promise.all(dogSystems.map(system => system.dressed)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
+  void Promise.all(dogSystems.map(system => system.dressed)).then(() => readyFirstPicture(engine.ctx.renderer, engine.ctx.scene, engine.ctx.camera,
+    screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     engine.renderOnce();
     fieldInterface.ready();
     enableOfflineHunts({ canReload: () => fieldInterface.canApplyOfflineUpdate(),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameCap, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
+import { FrameCap, FrameQueue, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
 
 /** Play `seconds` on a pretend phone; `cost` is a frame's time (ms) at a scale. */
 function play(governor: ResolutionGovernor, seconds: number, cost: (scale: number, at: number) => number) {
@@ -45,10 +45,53 @@ describe('resolution governor', () => {
     play(governor, 30, pixels(8, 16)); expect(governor.scale).toBeLessThan(1);
     play(governor, 240, pixels(5, 8)); expect(governor.scale).toBe(1);
   });
+  it('helps a machine so slow that every frame looks like a hitch', () => {
+    const governor = new ResolutionGovernor(); play(governor, 60, pixels(20, 130));
+    expect(governor.scale).toBe(floor);
+  });
   it('ignores loading hitches and a pause', () => {
     const governor = new ResolutionGovernor();
     for (let i = 0; i < 40; i++) { for (let k = 0; k < 60; k++) governor.record(1000 / 60); governor.record(900); governor.breakContinuity(); }
     expect(governor.scale).toBe(1);
+  });
+});
+
+describe('frame queue', () => {
+  /** A browser that takes a frame every refresh, and a chip that needs `cost` for each. */
+  function chip(cost: number | ((scale: number) => number), queued = true, governor?: ResolutionGovernor) {
+    let now = 0, free = 0, lost = false; const deleted: unknown[] = [];
+    const gl = {
+      SYNC_GPU_COMMANDS_COMPLETE: 1, SYNC_STATUS: 2, SIGNALED: 3, isContextLost: () => lost, flush() {},
+      fenceSync: () => { free = Math.max(free, now) + (typeof cost === 'number' ? cost : cost(governor?.scale ?? 1)); return { done: free }; },
+      getSyncParameter: (fence: { done: number }) => fence.done <= now ? 3 : 0, deleteSync: (fence: unknown) => deleted.push(fence),
+    };
+    const queue = new FrameQueue(gl as unknown as ConstructorParameters<typeof FrameQueue>[0]);
+    const run = (seconds: number) => {
+      let frames = 0, behind = 0, last = now; const end = now + seconds * 1000;
+      while (now < end) {
+        now += 1000 / 60;
+        const full = queue.full(now); if (queued && full) continue;
+        queue.sent(now); frames++; behind = Math.max(behind, free - now); governor?.record(now - last); last = now;
+      }
+      return { fps: frames / seconds, behind };
+    };
+    return { run, deleted, lose: () => { lost = true; }, stall: () => { free = Infinity; } };
+  }
+  it('passes nothing up while the chip keeps pace', () => {
+    const quick = chip(14).run(10); expect(quick.fps).toBeCloseTo(60, 0); expect(quick.behind).toBeCloseTo(14);
+  });
+  it('keeps a slow chip busy without letting frames pile up', () => {
+    expect(chip(40, false).run(10).behind).toBeGreaterThan(10_000);
+    const slow = chip(40).run(10);
+    expect(slow.behind).toBeLessThanOrEqual(80); expect(slow.fps).toBeGreaterThan(24.5);
+  });
+  it('lets the resolution governor see a slow chip for what it is', () => {
+    const blind = new ResolutionGovernor(); chip(pixels(14, 24), false, blind).run(20); expect(blind.scale).toBe(1);
+    const sees = new ResolutionGovernor(); chip(pixels(6, 24), true, sees).run(20); expect(sees.scale).toBeLessThan(.8);
+  });
+  it('gives up on frames that never finish, and on a lost context', () => {
+    const stuck = chip(5); stuck.stall(); expect(stuck.run(10).fps).toBeGreaterThan(1);
+    const lost = chip(5); lost.stall(); lost.run(.1); lost.lose(); expect(lost.run(1).fps).toBeGreaterThanOrEqual(59);
   });
 });
 

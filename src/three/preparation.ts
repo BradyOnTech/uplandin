@@ -44,6 +44,7 @@ import { ASSIST_PRESETS, TRACKING_ASSISTS, effectiveGearTier, matchingPreset, ty
 import './fitPager.css';
 import { bindReducedMotionRoot } from './cameraComfort';
 import { bindPadMenus } from './padMenus';
+import { graphicsAdvice, graphicsChip, isWeakChip, matchedQuality } from './graphicsChip';
 
 bindPadMenus();
 
@@ -566,7 +567,7 @@ function syncPreview(): void {
     previewState = 'loading'; dogStage.dataset.state = previewState; stageFallback();
     import('./dogPreview').then(({ createDogPreview }) => {
       try {
-        preview = createDogPreview(dogStageCanvas, { quality: quality === 'lite' ? 'lite' : quality === 'high' ? 'high' : undefined,
+        preview = createDogPreview(dogStageCanvas, { quality: quality === 'lite' || quality === 'high' ? quality : isWeakChip(graphicsChip()) ? 'lite' : undefined,
           onReady: () => { previewState = 'live'; dogStage.dataset.state = previewState; } });
         syncPreview();
       } catch { previewState = 'failed'; dogStage.dataset.state = previewState; }
@@ -1240,7 +1241,8 @@ function openSettings(opener: HTMLElement): void {
   const settingsRadio = <T extends string>(id: string, label: string, value: T, options: RadioOption<T>[], change: (v: T) => void) =>
     radioGroup({ id, label, value, className: 'segmented wrap', options, onChange: change, rerender: refresh });
   if (threeD || goshawk()) body.append(field('Graphics', settingsRadio('prep-quality', 'Graphics', quality, [
-    { id: 'auto', label: 'Match this device' }, { id: 'lite', label: 'Lightweight' }, { id: 'high', label: 'High' }], v => { quality = v; })));
+    { id: 'auto', label: 'Match this device' }, { id: 'lite', label: 'Lightweight' }, { id: 'high', label: 'High' }], v => { quality = v; }),
+    [`Here, “Match this device” means ${matchedQuality() === 'lite' ? 'Lightweight' : 'High'}.`, graphicsAdvice()].filter(Boolean).join(' ')));
   if (threeD && DOG_STYLE_SELECTABLE) {
     body.append(field('Dog art style', settingsRadio('prep-settings-style', 'Dog art style', dogStyle ?? 'breed', [
       { id: 'breed', label: 'Each breed’s default' }, ...DOG_STYLES.map(s => ({ id: s, label: DOG_STYLE_LABELS[s].label }))],

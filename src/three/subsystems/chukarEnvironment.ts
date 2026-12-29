@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { addTrailRelief } from '../groundKit/groundDetail';
+import { trailWithin } from '../groundKit/trailIndex';
 import type { AreaConfig } from '../../game/areas';
 import { chukarRimBlockers, chukarRimModules, type ChukarRimModule } from '../../game/chukarCanyon';
 import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
@@ -41,8 +42,9 @@ const KEEP = { high: { grass: .62, sage: .7 }, lite: { grass: .34, sage: .4 } } 
 const SAGE_NEAR = { high: [7, 12], lite: [4, 7.5] } as const;
 /** The most bushes ever in sprig at once, and how far the eye moves between looks. */
 const SPRIG_MAX = 120, SPRIG_STEP = 1.5;
-/** Tiles built per frame while walking; a jump builds everything at once. */
-const TILES_PER_FRAME = 1;
+/** Milliseconds a frame spent growing the next tile while walking; a jump
+ * builds everything at once. A whole tile in one frame showed as a stumble. */
+const GROWING_MS = 2;
 
 /** Basalt talus: dark grey-brown blocks, a few paler weathered faces. */
 const STONE = [0x6d665e, 0x5f5953, 0x7b746b, 0x857e74, 0x67615a];
@@ -123,6 +125,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
   private geometries = new Set<THREE.BufferGeometry>();
   private materials = new Set<THREE.Material>();
   private tiles = new Map<number, Tile>();
+  private growing: { key: number; rows: Generator<void, Tile> } | null = null;
   private wind = { value: 0 };
   private huntWind = new VegetationWind();
   private leafFill = { value: .22 };
@@ -167,7 +170,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
   private clear(x: number, y: number, radius: number): boolean {
     const area = this.landscape.area, margin = radius / PROPERTY_PX_TO_M;
     if (x < area.world.x + margin || y < area.world.y + margin || x > area.world.x + area.world.w - margin || y > area.world.y + area.world.h - margin) return false;
-    if (this.track!.near(x, y) && chukarTrackDistance(area, x, y) < TRACK_HALF_WIDTH_M + .35 + radius) return false;
+    if (this.track!.near(x, y) && trailWithin(area.trails, x, y, TRACK_HALF_WIDTH_M + .35 + radius)) return false;
     if (area.dropPoints.some(d => Math.hypot(x - d.position.x, y - d.position.y) * PROPERTY_PX_TO_M < 10 + radius)) return false;
     if (this.landmarkClearance.some(l => Math.hypot(x - l.x, y - l.y) * PROPERTY_PX_TO_M < l.radius + radius)) return false;
     return !chukarHistoryOccupies(x, y, radius);
@@ -314,13 +317,14 @@ export class ChukarEnvironmentSystem implements Subsystem {
     this.update(ctx, 0);
   }
 
-  /** One tile's plants, chips and talus aprons, from the land's habitat. */
-  private buildTile(tx: number, ty: number): Tile {
+  /** One tile's plants, chips and talus aprons, from the land's habitat. It
+   * rests after each row, so a walker's frame need only take a few. */
+  private *growTile(tx: number, ty: number): Generator<void, Tile> {
     const tile: Tile = { key: this.tileKey(tx, ty), x: tx, y: ty, batches: [] };
     const lite = this.quality === 'lite', kit = this.kit!, range = RANGE[this.quality], area = this.landscape.area;
     const bunches: Plant[] = [], bushes: Plant[] = [], chips: Plant[] = [], blocks: Plant[] = [];
     const g = this.ground;
-    for (let row = 0; row < Math.ceil(TILE / SPACING); row++) for (let column = 0; column < Math.ceil(TILE / SPACING); column++) {
+    for (let row = 0; row < Math.ceil(TILE / SPACING); row++) { if (row) yield; for (let column = 0; column < Math.ceil(TILE / SPACING); column++) {
       const cellX = tx + column * SPACING, cellY = ty + row * SPACING, rng = mulberry32(seed(Math.round(cellX * 10), Math.round(cellY * 10), 19));
       const x = cellX + rng() * SPACING, y = cellY + rng() * SPACING;
       if (x > area.world.x + area.world.w || y > area.world.y + area.world.h) continue;
@@ -352,7 +356,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
         const size = .16 + chipSize * .36;
         chips.push({ x, y, sx: size * 1.5, sy: size * .45, sz: size, yaw, color: STONE[Math.floor(colorRoll * STONE.length)] });
       }
-    }
+    } }
+    yield;
     // Talus aprons: blocks spilling from the foot of each rim module here.
     for (const m of this.modulesByTile.get(tile.key) ?? []) {
       const rng = mulberry32(seed(Math.round(m.x * 4), Math.round(m.y * 4), 31)), count = lite ? 4 : 8;
@@ -367,6 +372,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
     }
     // The detailed plant geometry only on the tile underfoot; every other
     // tile draws the lighter form (and past DENSE_RANGE only its far share).
+    // The batches join the field together, so a tile given up half-grown leaves nothing behind.
+    yield;
     this.batch(tile, kit.grass, kit.leafMat, bunches, range.grass, false, false, kit.farGrass, 0);
     this.batch(tile, kit.sage, kit.sageMat, bushes, range.sage, !lite, false, kit.farSage, 10, 30);
     this.batch(tile, kit.gravel, kit.rockMat, chips, range.chips, false, true);
@@ -391,9 +398,23 @@ export class ChukarEnvironmentSystem implements Subsystem {
         if (d <= reach && !this.tiles.has(this.tileKey(tx, ty))) wanted.push({ x: tx, y: ty, d });
       }
     wanted.sort((a, b) => a.d - b.d);
-    for (const w of all ? wanted : wanted.slice(0, TILES_PER_FRAME)) {
-      const tile = this.buildTile(w.x, w.y);
-      this.tiles.set(tile.key, tile);
+    if (all) {
+      this.growing = null;
+      for (const w of wanted) {
+        const rows = this.growTile(w.x, w.y); let row = rows.next();
+        while (!row.done) row = rows.next();
+        this.tiles.set(row.value.key, row.value);
+      }
+    } else {
+      // Finish the tile begun, unless the walker has left it behind.
+      if (!wanted.some(w => this.tileKey(w.x, w.y) === this.growing?.key)) {
+        this.growing = wanted.length ? { key: this.tileKey(wanted[0].x, wanted[0].y), rows: this.growTile(wanted[0].x, wanted[0].y) } : null;
+      }
+      for (const until = performance.now() + GROWING_MS; this.growing;) {
+        const row = this.growing.rows.next();
+        if (row.done) { this.tiles.set(row.value.key, row.value); this.growing = null; }
+        else if (performance.now() >= until) break;
+      }
     }
     for (const [key, tile] of this.tiles) {
       const nx = Math.max(tile.x, Math.min(centre.x, tile.x + TILE)), ny = Math.max(tile.y, Math.min(centre.y, tile.y + TILE));
