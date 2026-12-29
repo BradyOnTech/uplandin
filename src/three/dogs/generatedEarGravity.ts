@@ -6,7 +6,8 @@ import * as THREE from 'three';
  * it lags the head's own acceleration, so ears lift and swing with each
  * stride, flop through a hard stop or turn and settle when the dog stands.
  * The lower half of each ear trails the upper, and both lift outward when the
- * head drops away beneath them.
+ * head drops away beneath them. The dog's own muscles work only the root: they
+ * prick it up and forward, or lay it back.
  */
 export class GeneratedEarGravity {
   private rotation = new THREE.Quaternion();
@@ -32,13 +33,16 @@ export class GeneratedEarGravity {
   private upper = new THREE.Quaternion();
   private spread = new THREE.Quaternion();
   private away = new THREE.Vector3(0, 0, 1);
+  private set = new THREE.Quaternion();
+  private setTurn = new THREE.Euler();
 
   /** Ear-leather stiffness (1/s²), damping (1/s) and inertia response. */
   static readonly STIFFNESS = 260;
   static readonly DAMPING = 17;
   static readonly INERTIA = .32;
 
-  update(joints: Record<string, THREE.Bone>, dt: number, reset = false): void {
+  /** `prick` is how far each ear is raised (1) or laid back (-1); `fling` (0..1) throws both out from a shaken head. */
+  update(joints: Record<string, THREE.Bone>, dt: number, reset = false, prick?: Readonly<{ left: number; right: number }>, fling = 0): void {
     const head = joints.head;
     head.updateWorldMatrix(true, false);
     head.getWorldQuaternion(this.inverseHead).invert();
@@ -84,8 +88,11 @@ export class GeneratedEarGravity {
     if (angle > 1.52) this.desired.slerp(this.identity, 1 - 1.52 / angle);
     this.rotation.copy(this.desired);
     for (const [i, side] of (['left', 'right'] as const).entries()) {
-      const ear = joints[`ear-${side}`], tip = this.tips[i], out = Math.max(0, this.lift) * (side === 'left' ? -1 : 1);
+      const hand = side === 'left' ? -1 : 1, up = prick ? prick[side] : 0;
+      const ear = joints[`ear-${side}`], tip = this.tips[i], out = (Math.max(0, this.lift) + fling * 1.05) * hand;
       ear.quaternion.copy(this.rotation).premultiply(this.spread.setFromAxisAngle(this.away, out));
+      // Up at the root: the leather swings forward along the cheek and stands off a little. Back: it folds against the neck.
+      if (up !== 0) ear.quaternion.premultiply(this.set.setFromEuler(this.setTurn.set(-.30 * up, -.34 * up * hand, (up > 0 ? .16 : .05) * up * hand)));
       // The tip's own hang, seen from the half above it, bent no further than leather folds.
       this.desired.setFromUnitVectors(this.restDown, this.pull.copy(tip.hang).applyQuaternion(this.upper.copy(this.rotation).invert()));
       const bent = this.identity.angleTo(this.desired);

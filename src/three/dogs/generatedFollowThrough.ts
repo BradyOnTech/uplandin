@@ -88,8 +88,42 @@ export const hairRegionOf = (bone: string): number => {
   return leg >= 0 ? leg : bone.startsWith('tail') ? 6 : bone === 'head' || bone === 'jaw' || bone === 'neck' || bone.startsWith('ear') ? 1 : 0;
 };
 /** What the coat's shader takes each frame. */
-export interface CoatMotion { breath: { value: number }; swing: { value: THREE.Vector3[] } }
-export const createCoatMotion = (): CoatMotion => ({ breath: { value: 0 }, swing: { value: HAIR_REGIONS.map(() => new THREE.Vector3()) } });
+export interface CoatMotion {
+  breath: { value: number }; swing: { value: THREE.Vector3[] };
+  /** Where the eyes look in the head (yaw toward +x, pitch up; rad) and how far the lids are down (0..1). */
+  face: { value: THREE.Vector3 };
+  /** Each leg's muscle (0 slack, 1 hard at work) and how far ahead of its joint the paw is (-1..1): fore left, fore right, hind left, hind right. */
+  limb: { value: THREE.Vector2[] };
+  /** Water in the coat (0..1), and how high up the dog it stands (m, bind pose). */
+  water: { value: THREE.Vector2 };
+}
+export const createCoatMotion = (): CoatMotion => ({ breath: { value: 0 }, swing: { value: HAIR_REGIONS.map(() => new THREE.Vector3()) },
+  face: { value: new THREE.Vector3() }, limb: { value: Array.from({ length: 4 }, () => new THREE.Vector2()) }, water: { value: new THREE.Vector2() } });
+
+/** How fast a muscle takes up and lets go of its load (1/s). */
+const TAKE_UP = 22, LET_GO = 11;
+/**
+ * The big muscles of shoulder and thigh, worked by what each leg is doing: hard
+ * while its paw holds the ground and drives, half slack as it swings through.
+ * The coat's shader swells them under the skin.
+ */
+export class GeneratedMuscles {
+  private work = [0, 0, 0, 0];
+  private paw = new THREE.Vector3();
+  update(root: THREE.Object3D, joints: Readonly<Record<string, THREE.Bone>>, paws: readonly THREE.Object3D[], out: CoatMotion,
+    dt: number, reset: boolean, moving: boolean, held: (leg: number) => boolean, effort: number, tense: number): void {
+    for (let i = 0; i < 4; i++) {
+      const upper = joints[LEGS[i]], limb = out.limb.value[i];
+      paws[i].getWorldPosition(this.paw); root.worldToLocal(this.paw); const ahead = this.paw.z;
+      upper.getWorldPosition(this.paw); root.worldToLocal(this.paw); const swing = THREE.MathUtils.clamp((ahead - this.paw.z) / .26, -1, 1);
+      // A stance leg works hardest as the body passes over it and it pushes off.
+      const target = moving ? held(i) ? (.55 + .45 * (1 - Math.abs(swing + .25))) * (.55 + .45 * effort) : .22 : .14 + .40 * tense;
+      this.work[i] = reset ? target : THREE.MathUtils.lerp(this.work[i], target, 1 - Math.exp(-Math.max(0, dt) * (target > this.work[i] ? TAKE_UP : LET_GO)));
+      limb.set(this.work[i], swing);
+    }
+  }
+}
+const LEGS = ['front-left', 'front-right', 'hind-left', 'hind-right'] as const;
 
 /** Which joint carries each region's hair, about where (its frame), and how much of that joint's acceleration throws it. */
 const HAIR: readonly { joint: string; at: readonly [number, number, number]; toss: number }[] = [

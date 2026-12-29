@@ -4,16 +4,17 @@
 
 Each dog is sculpted in the bind pose of the skeleton that
 src/three/dogs/generatedGsp.ts already poses (metres, +Y up, nose down +Z), so
-its gaits, foot contacts and carried birds are untouched. Four stages:
+its gaits, foot contacts and carried birds are untouched. Five stages:
 
   build_dogs.py  the form, muscle by muscle, as distance fields
   groom.py       hair: thousands of locks with volume, and combed strokes
   sculpt.py      form and hair as one surface of three to four million triangles
   bake.py        an even quad mesh over it (quads.py), softened skin weights,
                  and the sculpt baked onto one atlas
+  cards.py       silk and loose hair, laid over it as ribbons of fine strands
 
 A build is refused if the skin has a hole or a limb is missing: this mesh
-bends. It takes about four minutes a dog; set DOG_PIECES to a folder to keep
+bends. Three to six minutes a dog; set DOG_PIECES to a folder to keep
 the sculpts between runs.
 
 File: 'UPDG', u32 header length, JSON header, then for each quality int16
@@ -21,7 +22,8 @@ positions, int8 normals, int8 lie of the coat, int8 tangents with handedness,
 u8 bones and weights, two u8x4 of surface (bare, eye, mouth, long hair; bare
 and mouth together are horn or tooth) and (contact shade, spare, spare, ear),
 u16 atlas coordinates, u16 indices, and two webp pictures: the relief, and the
-hair (crevice, paleness, height). Each block starts on a four-byte boundary.
+hair (crevice, paleness, height). The ribbons follow at the end, in the same
+form without pictures. Each block starts on a four-byte boundary.
 """
 import json, os, struct, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -427,13 +429,7 @@ class Dog:
     def feathering(self, P):
         """What hangs from the trunk and legs, and from the tail."""
         R = self.rear; S = mirror(P); tz = R(-.366); body = np.full(len(P), 1e3, F); tail = body.copy()
-        if self.setter:
-            low = P[:, 1] < .52
-            body = np.minimum.reduce([
-                only(low, lambda Q: curtain(Q, [(0, .385, .02), (0, .355, .09), (0, .352, .17), (0, .392, .245), (0, .47, .292)], (0, -.98, -.12), [.036, .056, .058, .046, .020], .020, lock=.024, top=.050, seed=1.7), P),
-                only(low, lambda Q: curtain(Q, [(.074, .43, .108), (.071, .335, .122), (.069, .25, .152), (.067, .16, .176), (.067, .085, .194)], (0, -.70, -.72), [.022, .046, .050, .034, .012], .0085, seed=2.2), S),
-                only(low, lambda Q: curtain(Q, [(.066, .50, R(-.368)), (.069, .41, R(-.350)), (.069, .345, R(-.316)), (.069, .300, R(-.296))], (0, -.84, -.54), [.026, .050, .040, .012], .012, lock=.022, top=.014, seed=3.1), S)])
-            tail = curtain(P, [(0, .574, tz - .030), (0, .580, tz - .12), (0, .590, tz - .25), (0, .592, tz - .36), (0, .587, tz - .415)], (0, -.76, -.65), [.030, .082, .096, .066, .020], .0125, lock=.042, top=.010, seed=.9)
+        # A setter's silk is not sculpted at all: it is laid on in ribbons (cards.py).
         if self.griffon:
             low = P[:, 1] < .52
             body = np.minimum.reduce([
@@ -562,8 +558,10 @@ class Dog:
         p = to_head(P); x, y, z = P.T; pick = self.pick; S = mirror(P); room = self.mouth(p); face = p[:, 2] > .024
         nose = step(.0016, .0004, parts['nose']) * face
         lids = step(.0026, .0008, parts['opening']) * (np.abs(p[:, 0]) > .012)
-        inside = step(.0022, .0004, np.abs(room)) * face * (np.abs(p[:, 0]) < .0235) * step(-.1, -.4, N[:, 1]) * step(self.z(.142), self.z(.128), p[:, 2])
-        rim = step(.0060, .0020, room) * (p[:, 2] > .034) * step(-.45, -.85, N[:, 1]) * .7
+        inside = step(.0022, .0004, np.abs(room)) * face * (np.abs(p[:, 0]) < .0235) * step(-.1, -.4, N[:, 1]) * step(self.z(.158), self.z(.148), p[:, 2])
+        # The lips are lined too, as an open mouth shows.
+        lined = np.maximum(step(.10, .45, -N[:, 0] * np.sign(x)), step(.20, .60, -N[:, 2])) * step(-.036, -.042, p[:, 1]); inside = np.maximum(inside, step(.0065, .0025, np.abs(room)) * face * (np.abs(p[:, 0]) < .0300) * lined * step(self.z(.170), self.z(.160), p[:, 2]))
+        rim = step(.0060, .0020, room) * (p[:, 2] > .034) * step(-.45, -.85, N[:, 1]) * .7 * (1 - inside)  # bare and mouth together would be tooth
         pad = np.zeros(len(P), F); nail = np.zeros(len(P), F)
         for _, at, size in self.paws():
             nail = np.maximum(nail, step(.0009, .0002, self.nails(S, at, size)) * (y < .035))
@@ -700,23 +698,42 @@ def picture(pixels, quality):
     with open(path, 'rb') as f: return f.read()
 
 
-def write(breed, levels):
-    header, body = [], b''
+class Blocks:
+    """The body of the file, a block at a time, each on a four-byte boundary."""
 
-    def block(data):
-        nonlocal body
-        at = len(body); body += data; body += b'\0' * (-len(body) % 4); return at
-    u8 = lambda *v: np.round(np.clip(np.stack(v, 1), 0, 1) * 255).astype('u1').tobytes(); i8 = lambda v: np.round(np.clip(v, -1, 1) * 127).astype('i1').tobytes()
-    for quality, (p, pictures) in levels.items():
+    def __init__(self, data=b''): self.data = data
+
+    def add(self, data):
+        at = len(self.data); self.data += data; self.data += b'\0' * (-len(self.data) % 4); return at
+
+    def mesh(self, p):
+        """One Part, and where its pieces went."""
+        block = self.add; u8 = lambda *v: np.round(np.clip(np.stack(v, 1), 0, 1) * 255).astype('u1').tobytes(); i8 = lambda v: np.round(np.clip(v, -1, 1) * 127).astype('i1').tobytes()
         low, high = p.V.min(0), p.V.max(0); centre, half = (low + high) / 2, float((high - low).max() / 2); bones, weights = pack_weights(p.W)
         assert len(p.V) < 65536 and all(np.isfinite(v).all() for v in (p.V, p.N, p.lie, p.W, p.uv, p.tangent))
-        relief = picture(pictures['NORMAL'], 76); hair = picture(pictures['EMIT'], 64)
-        header.append({'quality': quality, 'vertices': len(p.V), 'indices': int(p.I.size), 'skin': int(p.skin), 'centre': [round(float(v), 6) for v in centre], 'half': round(half, 6),
+        return {'vertices': len(p.V), 'indices': int(p.I.size), 'centre': [round(float(v), 6) for v in centre], 'half': round(half, 6),
             'position': block(np.round((p.V - centre) / half * 32767).astype('<i2').tobytes()), 'normal': block(i8(p.N)), 'lie': block(i8(p.lie)), 'tangent': block(i8(p.tangent)), 'uv': block(np.round(np.clip(p.uv, 0, 1) * 65535).astype('<u2').tobytes()),
             'skinIndex': block(bones.tobytes()), 'skinWeight': block(weights.tobytes()),
-            'surface': block(u8(p.bare, p.eye, p.mouth, p.length)), 'shade': block(u8(p.ao, p.tip, p.lock, p.ear)), 'index': block(p.I.astype('<u2').tobytes()),
-            'relief': [block(relief), len(relief)], 'hair': [block(hair), len(hair)]})
-    text = json.dumps({'breed': breed, 'bones': BONES, 'levels': header}, separators=(',', ':')).encode(); text += b' ' * (-(len(text) + 8) % 4)
+            'surface': block(u8(p.bare, p.eye, p.mouth, p.length)), 'shade': block(u8(p.ao, p.tip, p.lock, p.ear)), 'index': block(p.I.astype('<u2').tobytes())}
+
+
+def write(breed, levels, ribbons):
+    blocks, found = Blocks(), []
+    for quality, (p, pictures) in levels.items():
+        relief = picture(pictures['NORMAL'], 76); hair = picture(pictures['EMIT'], 64)
+        found.append({'quality': quality, 'skin': int(p.skin), **blocks.mesh(p), 'relief': [blocks.add(relief), len(relief)], 'hair': [blocks.add(hair), len(hair)]})
+    header = {'breed': breed, 'bones': BONES, 'levels': found}; return save(breed, header, put_cards(header, blocks.data, ribbons))
+
+
+def put_cards(header, body, ribbons):
+    """The ribbons of each quality at the end of the file, where they can be laid again without the rest."""
+    blocks = Blocks(body); header['cardsAt'] = len(body)
+    for level in header['levels']: p = ribbons[level['quality']]; level['cards'] = blocks.mesh(p) if p else None
+    return blocks.data
+
+
+def save(breed, header, body):
+    text = json.dumps(header, separators=(',', ':')).encode(); text += b' ' * (-(len(text) + 8) % 4)
     path = os.path.join(OUT, f'dog-{breed}.bin')
     with open(path, 'wb') as f: f.write(b'UPDG' + struct.pack('<I', len(text)) + text + body)
     return os.path.getsize(path)
@@ -733,7 +750,7 @@ def main():
     if len(names) > 1:
         for name in names: subprocess.run([bpy.app.binary_path, '-b', '--factory-startup', '--python-exit-code', '1', '--python', os.path.abspath(__file__), '--', name], check=True)
         return
-    import bake, sculpt
+    import bake, cards, sculpt
     start = time.time(); bpy.ops.wm.read_factory_settings(use_empty=True); dog = sculpt.plan(Dog(names[0])); highs = {}; keep = os.environ.get('DOG_PIECES')
     for name in ('body', 'head', 'jaw'):
         path = keep and os.path.join(keep, f'{names[0]}-{name}.npz')
@@ -751,7 +768,7 @@ def main():
         for part in parts: part.ao = np.maximum(shade(dog.scene, part.V, part.N), .80 * part.mouth)
         whole = join(parts + eyes(dog, quality)); whole.skin = sum(p.I.size for p in parts); levels[quality] = whole, pictures
         print('dog', names[0], quality, len(whole.V), 'vertices', len(whole.I), 'triangles', f'{time.time() - start:.0f}s', flush=True)
-    print('dog', names[0], write(names[0], levels), 'bytes', f'{time.time() - start:.0f}s', flush=True)
+    print('dog', names[0], write(names[0], levels, {quality: cards.ribbons(dog, quality) for quality in LEVELS}), 'bytes', f'{time.time() - start:.0f}s', flush=True)
 
 
 if __name__ == '__main__':

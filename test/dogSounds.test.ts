@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bellPitch, BELL_PITCHES, BREATH_RATE, DOG_SOUND_RATE, DogBreathing, synthesizeBell, synthesizePant, synthesizeSniffs,
+import { bellPitch, BELL_PITCHES, BREATH_RATE, DOG_SOUND_RATE, DogBreathing, synthesizeBell, synthesizePant, synthesizePat, synthesizeShake, synthesizeSniffs,
   synthesizeWhistle, WHISTLES, type WhistleCall } from '../src/three/sound/dogSounds';
 import { peak, rms } from '../src/three/sound/dsp';
 import { Hunt3DSystem } from '../src/three/subsystems/hunt3d';
@@ -103,6 +103,12 @@ describe("the dog's breath", () => {
     return heard;
   };
 
+  it('slaps its ears round and is patted softly, in sounds that start and end quietly', () => {
+    for (const sound of [synthesizeShake(5), synthesizePat(5)]) { expect(sound.every(Number.isFinite)).toBe(true); expect(peak(sound)).toBeGreaterThan(.5); expect(peak(sound)).toBeLessThanOrEqual(1); expect(Math.abs(sound[sound.length - 1])).toBeLessThan(.01); }
+    // The shake is loudest in its middle.
+    const shake = synthesizeShake(9), third = Math.floor(shake.length / 3); expect(rms(shake.subarray(third, third * 2))).toBeGreaterThan(1.4 * rms(shake.subarray(0, Math.floor(third / 2))));
+  });
+
   it('is too quiet to hear from a fresh dog, and quickens as the dog works', () => {
     const breath = new DogBreathing();
     expect(listen(breath, 3, dog('heel', 'still'), 3)).toEqual([]);
@@ -117,6 +123,16 @@ describe("the dog's breath", () => {
     expect(listen(far, 3, dog('heel', 'still'), 20)).toEqual([]);
     const close = new DogBreathing(), off = new DogBreathing(); close.exertion = off.exertion = 1;
     expect(listen(close, 1, dog('heel', 'still'), 2)[0].level).toBeGreaterThan(2 * listen(off, 1, dog('heel', 'still'), 9)[0].level);
+  });
+
+  it('is heard to do what it is seen to do: panting open-mouthed, and shaking itself off', () => {
+    const breath = new DogBreathing(); breath.exertion = 1; const heel = dog('heel', 'still'), life = { shakes: 2, shaking: 0, panting: 0 }, cues: string[] = [];
+    const run = (seconds: number, distance: number) => { cues.length = 0; for (let t = 0; t < seconds; t += 1 / 60) { const heard = breath.advance(1 / 60, heel, distance, life); if (heard) cues.push(heard.cue); } return [...cues]; };
+    // Shakes it had before anyone listened are not caught up on.
+    expect(run(2, 3)).toEqual([]);
+    life.panting = 1; expect(run(1, 3)).toContain('pant');
+    life.shakes++; expect(run(1, 3)).toEqual(['shake']);
+    life.shakes++; expect(run(1, 60)).toEqual([]);
   });
 
   it('holds its breath on point and backing, and breathes again once it moves', () => {

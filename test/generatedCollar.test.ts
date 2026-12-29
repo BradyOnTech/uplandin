@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createGeneratedGsp } from '../src/three/dogs/generatedGsp';
-import { BLAZE_ORANGE } from '../src/three/dogs/generatedCollar';
+import { BLAZE_ORANGE, CollarBell } from '../src/three/dogs/generatedCollar';
 
 /** Skinned (posed) vertex positions of a mesh on the CPU. */
 function skinned(mesh: THREE.SkinnedMesh): THREE.Vector3[] {
@@ -86,5 +86,22 @@ describe('the field collar', () => {
         expect(overlaps).toBe(0);
       }
     } finally { dog.dispose(); }
+  });
+});
+
+describe('the bell', () => {
+  const rig = () => { const neck = new THREE.Bone(), bell = new THREE.Object3D(); bell.position.set(0, -.1, 0); neck.add(bell); return { neck, bell, swing: new CollarBell() }; };
+  const lean = (bell: THREE.Object3D) => { const down = new THREE.Vector3(0, -1, 0).applyQuaternion(bell.getWorldQuaternion(new THREE.Quaternion())); return Math.atan2(down.z, -down.y); };
+  it('hangs plumb whichever way the neck is carried', () => {
+    const { neck, bell, swing } = rig(); neck.rotation.x = 1.1;
+    for (let i = 0; i < 180; i++) { neck.updateMatrixWorld(true); swing.update(bell, 1 / 60, i === 0); }
+    expect(Math.abs(lean(bell))).toBeLessThan(.02);
+  });
+  it('is left behind when the dog drives off, and comes to rest again', () => {
+    for (const rate of [30, 60, 144]) {
+      const { neck, bell, swing } = rig(); let back = 0;
+      for (let i = 0; i < rate * 4; i++) { const t = i / rate; neck.position.z = t < 1 ? 0 : t < 1.5 ? 6 * (t - 1) ** 2 : 1.5 + 6 * (t - 1.5); swing.update(bell, 1 / rate, i === 0); back = Math.min(back, lean(bell)); }
+      expect(back, `${rate} fps`).toBeLessThan(-.4); expect(back, `${rate} fps`).toBeGreaterThan(-2.2); expect(Math.abs(lean(bell)), `${rate} fps`).toBeLessThan(.05);
+    }
   });
 });

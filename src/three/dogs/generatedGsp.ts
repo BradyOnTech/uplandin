@@ -4,7 +4,9 @@ import { pasternLean, swingSolePitch, BOUND_STRIDE, createLocomotionPose, writeL
 import { createTwoBoneSolution, solveTwoBone } from './legIk';
 import { SPINE_JOINTS, TAIL_JOINTS, EAR_TIP_DROP, earChain, joinLips, shareAlongChains, spineChain, tailChain, type Chain } from './generatedSpine';
 import type { CoatMotion } from './generatedFollowThrough';
-import { createCollarGeometry, createCollarMaterial, measureNeck } from './generatedCollar';
+import type { PointStyle } from './generatedCharacter';
+import { createTongue, type DogTongue } from './generatedTongue';
+import { bellAnchor, CollarBell, createBellGeometry, createCollarGeometry, createCollarHardware, createCollarMaterial, createHardwareMaterial, createWebbingGeometry, fitWebbing, measureNeck, webbingWeave } from './generatedCollar';
 import { createSculptedCoat } from './dogCoat';
 import { loosenHair, type DogSculpt } from './dogSculpt';
 import { germanShorthairedPointerAppearance, isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
@@ -348,6 +350,9 @@ class Surface {
 }
 
 export type GeneratedLook = 'smooth' | 'faceted';
+
+/** The breed's own picture of a point: the left forepaw up, tail and nose where the breed carries them. */
+const CLASSIC_POINT = { paw: 0, tail: 0, nose: 0 } as const;
 
 export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = false, coatId: GeneratedCoatId = 'liver-white', look: GeneratedLook = 'smooth') {
   // The faceted look keeps every loft triangle flat, with fewer, broader
@@ -695,8 +700,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const skeleton = new THREE.Skeleton(bones); root.add(skin); skin.bind(skeleton);
   // The collar is its own small skinned band on the same skeleton, weighted
   // exactly like the neck under it, so it rides the neck through every pose.
-  const fitCollar = (radii: readonly number[]) => {
-    const collarGeometry = createCollarGeometry(collarCenter, collarAxis, radii);
+  const fitCollar = (collarGeometry: THREE.BufferGeometry) => {
     const position = collarGeometry.getAttribute('position'), v = new THREE.Vector3(), skinIndex: number[] = [], skinWeight: number[] = [];
     const bodyIndex = bones.indexOf(body), neckIndex = bones.indexOf(neck);
     for (let i = 0; i < position.count; i++) {
@@ -707,7 +711,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     collarGeometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeight, 4));
     return collarGeometry;
   };
-  let collarGeometry = fitCollar(collarRadii);
+  let collarGeometry = fitCollar(createCollarGeometry(collarCenter, collarAxis, collarRadii));
   const collarMaterial = createCollarMaterial(faceted);
   const collar = new THREE.SkinnedMesh(collarGeometry, collarMaterial); collar.name = 'field-collar'; collar.receiveShadow = true;
   root.add(collar); collar.bind(skeleton);
@@ -718,21 +722,22 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   const rest = Object.values(joints).map(node => ({ node, position: node.position.clone(), rotation: node.quaternion.clone() }));
   // Keep the elbow bend on the same side as the gait/ground solver. The
   // former positive lower-arm fold forced a reversal during release.
-  const liftPaw = (t: number) => {
-    joints['front-left'].rotation.x = .40 * t;
-    joints['front-left-lower'].rotation.x = -1.60 * t;
-    joints['front-left-distal'].rotation.x = 1.90 * t;
+  const liftPaw = (t: number, paw = 0) => {
+    const name = paw === 1 ? 'front-right' : 'front-left';
+    joints[name].rotation.x = .40 * t;
+    joints[`${name}-lower`].rotation.x = -1.60 * t;
+    joints[`${name}-distal`].rotation.x = 1.90 * t;
   };
   /** Over the current pose, raise only the pointing forefoot this far (0..1). */
-  const liftPointingPaw = (t: number) => {
-    liftPaw(THREE.MathUtils.clamp(t, 0, 1));
+  const liftPointingPaw = (t: number, paw = 0) => {
+    liftPaw(THREE.MathUtils.clamp(t, 0, 1), paw);
     root.updateMatrixWorld(true); skeleton.update();
   };
   // A setter holds a high, still flag on point, near twelve o'clock; the
   // docked GSP tail stays firm just above the topline, and the Griffon's
   // nearly level with it.
   const pointTail = setter ? 1.2 : griffon ? .08 : .20;
-  const setPose = (pose: 'stand' | 'point', presence = 1) => {
+  const setPose = (pose: 'stand' | 'point', presence = 1, style: Readonly<Pick<PointStyle, 'paw' | 'tail' | 'nose'>> = CLASSIC_POINT) => {
     lean.fill(0); sole.fill(0);
     for (const {node,position,rotation} of rest) { node.position.copy(position); node.quaternion.copy(rotation); }
     if (pose === 'point') {
@@ -743,14 +748,16 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
       // up and the muzzle level down the scent line.
       // A Griffon stands firm between the two, head a little high.
       neck.rotation.x = (setter ? .02 : griffon ? .1 : .16) * t;
-      head.rotation.x = (setter ? -.06 : griffon ? -.12 : -.16) * t;
+      head.rotation.x = ((setter ? -.06 : griffon ? -.12 : -.16) - style.nose) * t;
       neck.position.z += .045 * t;
-      liftPaw(t);
+      // With every foot down it stands on a staggered base, one foreleg ahead.
+      if (style.paw >= 0) liftPaw(t, style.paw);
+      else { joints['front-left'].rotation.x = -.13 * t; joints['front-right'].rotation.x = .07 * t; }
       // Reference stance: the hind legs brace behind the pelvis rather
       // than stacking both paws under it. Slight asymmetry avoids a pose stamp.
-      joints['hind-left'].rotation.x = .32 * t;
-      joints['hind-right'].rotation.x = .22 * t;
-      tail.rotation.x = pointTail * t;
+      joints['hind-left'].rotation.x = (style.paw === 1 ? .22 : .32) * t;
+      joints['hind-right'].rotation.x = (style.paw === 1 ? .32 : .22) * t;
+      tail.rotation.x = (pointTail + style.tail) * t;
     }
     root.updateMatrixWorld(true); skeleton.update(); if(!live){skin.computeBoundingBox(); skin.computeBoundingSphere();}
   };
@@ -883,7 +890,8 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     body.position.y=Math.max(-.14,allowed);root.updateMatrixWorld(true);return body.position.y;
   };
   setPose('stand');
-  let worn: THREE.Material | null = null, coatMotion: CoatMotion | null = null;
+  let worn: THREE.Material | null = null, coatMotion: CoatMotion | null = null, tongue: DogTongue | null = null, silk: THREE.SkinnedMesh | null = null, bell: { mesh: THREE.Mesh; swing: CollarBell } | null = null;
+  const fittings: { dispose(): void }[] = [];
   const stats = { triangles: geometries.reduce((n,g) => n + g.getAttribute('position').count / 3,0), meshes: geometries.length, materials: 1, geometryBytes: geometries.reduce((n,g) => n + Object.values(g.attributes).reduce((s,a) => s + a.array.byteLength,0),0) };
   const collarStats = { triangles: (collarGeometry.index?.count ?? 0) / 3, materials: 1 };
   /**
@@ -897,9 +905,14 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const at = sculpt.bones.map(name => bones.findIndex(bone => bone.name === name));
     if (at.includes(-1)) return false;
     // The file is shared by every dog of the breed; this skeleton's own numbering is not.
-    const own = geometry.clone(), index = own.getAttribute('skinIndex') as THREE.BufferAttribute;
-    for (let i = 0; i < index.array.length; i++) index.array[i] = at[index.array[i]];
-    shareAlongChains(own, boneNames, chains); joinLips(own, boneNames);
+    const mine = (shared: THREE.BufferGeometry) => {
+      const own = shared.clone(), index = own.getAttribute('skinIndex') as THREE.BufferAttribute;
+      for (let i = 0; i < index.array.length; i++) index.array[i] = at[index.array[i]];
+      shareAlongChains(own, boneNames, chains); return own;
+    };
+    const own = mine(geometry); joinLips(own, boneNames);
+    // The dog may be out in the field in mid-stride by now. Whatever is hung on its bones takes the skin's own
+    // bind matrix: left to find one, a mesh would call this pose the rest pose, and throw the skin off its bones.
     if (live) { own.boundingBox = skin.boundingBox!.clone(); own.boundingSphere = skin.boundingSphere!.clone(); }
     // The collar is fitted to the neck alone, under the ears and any hanging hair.
     const neckOnly = new THREE.BufferGeometry(), shade = own.getAttribute('coatShade'), where = own.getAttribute('position'), faces: number[] = [];
@@ -909,14 +922,30 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     }
     neckOnly.setAttribute('position', where); neckOnly.setIndex(faces);
     const plain = new THREE.Mesh(neckOnly); plain.updateMatrixWorld(true);
-    const radii = measureNeck(plain, collarCenter, collarAxis, 36);
+    const fit = fitWebbing(plain, collarCenter, collarAxis);
     const coatMaterial = createSculptedCoat(coatId, detail, sculpt.levels[detail]);
     skin.geometry.dispose(); skin.geometry = own; geometries[0] = own; skin.material = coatMaterial;
-    collarGeometry.dispose(); collarGeometry = fitCollar(radii); collar.geometry = collarGeometry;
-    collarMaterial.flatShading = false; collarMaterial.needsUpdate = true;
+    collarGeometry.dispose(); collarGeometry = fitCollar(createWebbingGeometry(fit)); collar.geometry = collarGeometry; collarStats.triangles = collarGeometry.index!.count / 3;
+    collarMaterial.flatShading = false; collarMaterial.map = collarMaterial.emissiveMap = webbingWeave(); collarMaterial.needsUpdate = true;
+    if (detail === 'high') {
+      const metal = createHardwareMaterial(), hardware = new THREE.SkinnedMesh(fitCollar(createCollarHardware(fit)), metal); hardware.name = 'collar-hardware'; hardware.receiveShadow = true; root.add(hardware); hardware.bind(skeleton, skin.bindMatrix);
+      if (live) { hardware.boundingBox = skin.boundingBox!.clone(); hardware.boundingSphere = skin.boundingSphere!.clone(); }
+      // The bell swings from the neck itself.
+      const swung = new THREE.Mesh(createBellGeometry(), metal); swung.name = 'collar-bell'; swung.receiveShadow = true; swung.position.copy(bellAnchor(fit)).applyMatrix4(skeleton.boneInverses[bones.indexOf(neck)]); neck.add(swung);
+      bell = { mesh: swung, swing: new CollarBell() }; fittings.push(hardware.geometry, swung.geometry, metal); collarStats.triangles += (hardware.geometry.getAttribute('position').count + swung.geometry.getAttribute('position').count) / 3; collarStats.materials = 2;
+    }
     worn = coatMaterial; coatMotion = coatMaterial.userData.motion as CoatMotion;
+    // The tongue comes out only to pant; it wears the coat's own material, so it costs nothing until then.
+    tongue = createTongue(breed, jaw, bones.indexOf(jaw), skeleton, coatMaterial, skin); root.add(tongue.mesh);
     stats.triangles = own.index!.count / 3; stats.geometryBytes = Object.values(own.attributes).reduce((s, a) => s + a.array.byteLength, 0) + own.index!.array.byteLength;
-    collarStats.triangles = (collarGeometry.index?.count ?? 0) / 3;
+    // Long hair is a mesh of its own on the same bones, in the same paint.
+    const { cards } = sculpt.levels[detail];
+    if (cards) {
+      const hair = mine(cards); silk = new THREE.SkinnedMesh(hair, createSculptedCoat(coatId, detail, sculpt.levels[detail], coatMotion)); silk.name = 'dog-hair'; silk.castShadow = skin.castShadow; silk.receiveShadow = skin.receiveShadow;
+      if (live) { hair.boundingBox = own.boundingBox!.clone(); hair.boundingSphere = own.boundingSphere!.clone(); }
+      root.add(silk); silk.bind(skeleton, skin.bindMatrix); if (live) { silk.boundingBox = own.boundingBox!.clone(); silk.boundingSphere = own.boundingSphere!.clone(); }
+      stats.triangles += hair.index!.count / 3; stats.meshes++; stats.geometryBytes += Object.values(hair.attributes).reduce((s, a) => s + a.array.byteLength, 0) + hair.index!.array.byteLength;
+    }
     root.userData.sculpted = true;
     if (!live) { skin.computeBoundingBox(); skin.computeBoundingSphere(); }
     return true;
@@ -925,6 +954,12 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     stats, collarStats, wearSculpt,
     /** What the sculpted coat takes each frame: the breath and the swing of its hanging hair. */
     get coatMotion() { return coatMotion; },
-    dispose() { geometries.forEach(g => g.dispose()); material.dispose(); worn?.dispose(); collarGeometry.dispose(); collarMaterial.dispose(); skeleton.dispose(); root.removeFromParent(); },
+    /** The tongue of a sculpted dog, which only a panting one shows. */
+    get tongue() { return tongue; },
+    /** Its long hair, on a breed that has any. */
+    get silk() { return silk; },
+    /** The bell on its collar, swung once the pose is finished. */
+    swingBell(dt: number, reset: boolean) { bell?.swing.update(bell.mesh, dt, reset); },
+    dispose() { fittings.forEach(f => f.dispose()); tongue?.dispose(); if (silk) { silk.geometry.dispose(); (silk.material as THREE.Material).dispose(); } geometries.forEach(g => g.dispose()); material.dispose(); worn?.dispose(); collarGeometry.dispose(); collarMaterial.dispose(); skeleton.dispose(); root.removeFromParent(); },
   };
 }

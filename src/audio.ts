@@ -17,7 +17,7 @@ import { airCutoff, BIRD_RATE, type BirdSpace } from './three/sound/birdVoice';
 import { FALL_AUDIO_RATE, fallSoundDelay, synthesizeFall, type FallSurface } from './three/fallAudio';
 import { flockCalls, FLOCKS, synthesizeBirdCall, type BirdCallId, type FlockId } from './three/sound/birdCalls';
 import { callsOnFlush, groundCalls, groundSpace, QUARRY_VOICES } from './three/sound/fieldBirds';
-import { bellPitch, BREATH_RATE, DOG_SOUND_RATE, synthesizeBell, synthesizePant, synthesizeSniffs, synthesizeWhistle, WHISTLES,
+import { bellPitch, BREATH_RATE, DOG_SOUND_RATE, synthesizeBell, synthesizePant, synthesizePat, synthesizeShake, synthesizeSniffs, synthesizeWhistle, WHISTLES,
   type BreathCue, type WhistleCall } from './three/sound/dogSounds';
 import { DOG_MOVE_GAITS, DOG_MOVE_RATE, DOG_MOVE_VARIANTS, dogMoveLevel, STEP_RATE, STEP_SURFACES, synthesizeDogMovement, synthesizeStep,
   type DogMoveGait, type StepSurface } from './three/sound/stepSounds';
@@ -771,7 +771,8 @@ export function playWhistle(call: WhistleCall = 'recall'): void {
 const BREATH_VARIANTS = 6, HANDOFF_VARIANTS = 4, CARRY_MUFFLE_HZ = 1150;
 const makeBell = (pitch: number): Make => seed => [synthesizeBell(pitch, seed)];
 const makeHandoff = (slot: number): Make => seed => [synthesizeHandoff(slot, seed)];
-const makeBreath = (cue: BreathCue): Make => seed => [cue === 'pant' ? synthesizePant(seed) : synthesizeSniffs(seed)];
+const breathVariants = (cue: BreathCue) => cue === 'pant' || cue === 'sniff' ? BREATH_VARIANTS : 3;
+const makeBreath = (cue: BreathCue): Make => seed => [({ pant: synthesizePant, sniff: synthesizeSniffs, shake: synthesizeShake, pat: synthesizePat })[cue](seed)];
 const dogMoveKey = (surface: StepSurface, gait: DogMoveGait) => `dogmove|${surface}|${gait}`;
 const makeDogMove = (surface: StepSurface, gait: DogMoveGait): Make => seed => [synthesizeDogMovement(surface, gait, seed)];
 
@@ -783,7 +784,7 @@ export function prepareDogSounds(dogCount: number): void {
     for (let i = 0; i < FOLEY_VARIANTS; i++) warming.push(() => cached(`bell|${pitch}`, i, makeBell(pitch)));
     for (let i = 0; i < HANDOFF_VARIANTS; i++) warming.push(() => cached(`handoff|${slot}`, i, makeHandoff(slot)));
   }
-  for (const cue of ['pant', 'sniff'] as const) for (let i = 0; i < BREATH_VARIANTS; i++) warming.push(() => cached(`breath|${cue}`, i, makeBreath(cue)));
+  for (const cue of ['pant', 'sniff', 'shake', 'pat'] as const) for (let i = 0; i < breathVariants(cue); i++) warming.push(() => cached(`breath|${cue}`, i, makeBreath(cue)));
   for (const call of Object.keys(WHISTLES) as WhistleCall[]) warming.push(() => cached(`whistle|${call}`, 0, seed => [synthesizeWhistle(call, seed)]));
   for (const surface of STEP_SURFACES) for (const gait of DOG_MOVE_GAITS) {
     const key = dogMoveKey(surface, gait), make = makeDogMove(surface, gait);
@@ -808,7 +809,7 @@ export function playDogBreath(cue: BreathCue, volume: number, source: SoundDirec
     muffle.type = 'lowpass'; muffle.frequency.value = CARRY_MUFFLE_HZ; muffle.Q.value = .55;
     direction.connect(muffle).connect(output(c));
   } else direction.connect(output(c));
-  playSamples(c, variant(`breath|${cue}`, BREATH_VARIANTS, makeBreath(cue)), BREATH_RATE, Math.min(1, volume) * .12, direction,
+  playSamples(c, variant(`breath|${cue}`, breathVariants(cue), makeBreath(cue)), BREATH_RATE, Math.min(1, volume) * (cue === 'shake' ? .26 : cue === 'pat' ? .22 : .12), direction,
     () => { direction.disconnect(); muffle?.disconnect(); });
 }
 

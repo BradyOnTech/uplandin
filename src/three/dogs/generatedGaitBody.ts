@@ -43,7 +43,7 @@ function pulse(cycle: number, center: number, halfWidth: number): number {
  * The trunk over one stride of each footfall law, timed to the generated
  * dog's contact schedule (locomotion.ts and generatedGsp.ts):
  * - walk: two restrained rises a stride and a swaying pelvis;
- * - trot: a firm topline that lifts in each diagonal's short suspension;
+ * - trot: a springing topline that gives under each diagonal and lifts in its short suspension;
  * - canter: the rocking-horse gait, nose up on the hinds and down onto the lead fore;
  * - gallop: the forehand rides up on the hind drive into the long extended
  *   flight, the chest drops to catch on the fores, the loin stretches out and
@@ -71,13 +71,15 @@ export function writeGaitBodyPose(gait: LocomotionGait, cycle: number, lead: Gal
     out.tail = .035 * twice(.10);
   } else if (gait === 'trot') {
     // Diagonals touch at 0 and .5 with a .43 duty: the two short flights centre on .465 and .965.
-    out.pitch = .012 * twice(.125) * vigor;
-    out.heave = .015 * twice(.465) * vigor;
-    out.loin = .022 * twice(.08) * vigor;
+    // The back gives as a diagonal takes the weight and springs it up again:
+    // the loin sinks at mid stance and rounds as the hind of each pair drives.
+    out.pitch = .018 * twice(.125) * vigor;
+    out.heave = .024 * twice(.465) * vigor;
+    out.loin = (.050 * twice(.02) + .010 * twice(.29)) * vigor;
     out.roll = -.016 * once(.21); out.hipRoll = .034 * once(.21) - out.roll;
     out.yaw = .024 * once(0); out.sway = -.048 * once(0) - out.yaw;
     out.shift = 0;
-    out.nod = .020 * twice(.20) * vigor;
+    out.nod = .030 * twice(.20) * vigor;
     out.tail = .060 * twice(.06);
   } else if (gait === 'canter') {
     // Trailing hind at 0, the diagonal at .27, the lead fore at .54; one flight from about .86.

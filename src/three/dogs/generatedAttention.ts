@@ -8,6 +8,8 @@ export interface GeneratedAttentionLimits {
   readonly minPitch: number;
   readonly maxPitch: number;
   readonly rate: number;
+  /** Look right round as far as it can, and stay on one shoulder when the target is straight behind. */
+  readonly over?: boolean;
 }
 
 /** Apply after the base pose/contact solve. Neck and head share a restrained
@@ -26,7 +28,10 @@ export class GeneratedAttention {
       asset.root.worldToLocal(this.head);
       this.local.copy(target);asset.root.worldToLocal(this.local);this.local.sub(this.head);
       const flat=Math.hypot(this.local.x,this.local.z);
-      if(limits&&flat>1e-6) {
+      if(limits?.over) {
+        const bearing=Math.atan2(this.local.x,this.local.z);
+        yaw=Math.abs(bearing)>2.3&&Math.abs(this.yaw)>.15?Math.sign(this.yaw)*maxYaw:THREE.MathUtils.clamp(bearing,-maxYaw,maxYaw);
+      } else if(limits&&flat>1e-6) {
         // A bounded, wrap-free bearing: matches the target while it is in
         // front, saturates by maxYaw at the side and eases back toward the
         // forward line as the handler passes directly behind. No side flip.

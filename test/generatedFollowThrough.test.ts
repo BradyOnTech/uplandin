@@ -42,13 +42,33 @@ describe.each(MODELED_BREED_IDS)('the jointed %s', breed => {
     dog.dispose();
   });
 
+  it.each(['high', 'lite'] as const)('can be put on a %s dog already running in the field without throwing anything off its bones', detail => {
+    // The file often arrives after the dog has set off. Dressed there or dressed at rest, it must come to the same dog.
+    const at = (early: boolean) => {
+      const motion = new GeneratedFieldMotion(detail, () => 6, () => 0, generatedCoatFor(breed, undefined), DEFAULT_DOG_STYLE[breed]); if (early) expect(motion.asset.wearSculpt(sculpt)).toBe(true);
+      for (let i = 1; i <= 40; i++) motion.update(120, 40 + i * .08, 0, 1 / 60, true, false, undefined, undefined, 4.8);
+      if (!early) expect(motion.asset.wearSculpt(sculpt)).toBe(true);
+      motion.asset.root.updateMatrixWorld(true); motion.asset.skeleton.update(); const places: THREE.Vector3[] = [];
+      motion.asset.root.traverse(o => { if (!(o instanceof THREE.SkinnedMesh)) return; const position = o.geometry.getAttribute('position'); for (let i = 0; i < position.count; i += 97) places.push(o.applyBoneTransform(i, new THREE.Vector3().fromBufferAttribute(position, i)).applyMatrix4(o.matrixWorld)); });
+      const root = motion.asset.root.position.clone(); motion.dispose(); return { places, root };
+    };
+    const early = at(true), late = at(false); expect(late.places.length).toBe(early.places.length); expect(late.places.length).toBeGreaterThan(50);
+    for (const [i, place] of late.places.entries()) { expect(place.distanceTo(early.places[i])).toBeLessThan(.03); expect(place.distanceTo(late.root)).toBeLessThan(1.4); }
+  });
+
   it('knows which hair hangs, and what carries it', () => {
     loosenHair(sculpt, 'lite');
-    const { geometry } = sculpt.levels.lite, surface = geometry.getAttribute('coatSurface').array, shade = geometry.getAttribute('coatShade').array, regions = new Set<number>(); let loose = 0;
-    for (let i = 0; i < surface.length / 4; i++) {
-      if (surface[i * 4 + 3] < 128) { expect(shade[i * 4 + 1]).toBe(0); continue; }
-      expect(shade[i * 4 + 2]).toBeLessThan(HAIR_REGIONS.length);
-      if (shade[i * 4 + 1] > 100) { loose++; regions.add(shade[i * 4 + 2]); }
+    // Hair is sculpted into the skin, laid over it in ribbons, or both.
+    const { geometry, cards } = sculpt.levels.lite, regions = new Set<number>(); let loose = 0;
+    for (const hair of [geometry, cards]) {
+      if (!hair) continue;
+      const surface = hair.getAttribute('coatSurface').array, shade = hair.getAttribute('coatShade').array;
+      for (let i = 0; i < surface.length / 4; i++) {
+        if (surface[i * 4 + 3] < 128) { expect(shade[i * 4 + 1]).toBe(0); continue; }
+        // Only hair that hangs loose is asked what carries it.
+        if (shade[i * 4 + 1]) expect(shade[i * 4 + 2]).toBeLessThan(HAIR_REGIONS.length);
+        if (shade[i * 4 + 1] > 100) { loose++; regions.add(shade[i * 4 + 2]); }
+      }
     }
     if (breed === 'gsp') expect(loose).toBe(0);
     else { expect(loose).toBeGreaterThan(60); expect(regions.has(breed === 'griffon' ? 1 : 6)).toBe(true); }

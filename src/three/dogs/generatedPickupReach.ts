@@ -13,6 +13,9 @@ import type { createGeneratedGsp } from './generatedGsp';
 const HIP = new THREE.Vector3(0, .50, -.26), NECK = new THREE.Vector3(0, .51, .245);
 /** The deepest bow (rad), and the furthest the weight comes forward (m). */
 const BOW_MOST = .66, LEAN_MOST = .29;
+/** Rather than bow deeper than this for a bird down a slope (rad), the dog steps in to it, up to this far (m). */
+const BOW_EASY = .50;
+export const STEP_MOST = .26;
 /** Neck and head reach this far without going stiff (m), and the neck likes to stand this far behind the bird (m). */
 const EASY_REACH = .325, STAND_OFF = .235;
 /** Give left in the neck for the last centimetres (m). */
@@ -22,6 +25,8 @@ export class GeneratedPickupReach {
   /** This frame's bow (rad) and forward lean (m), before the pickup's own ease. */
   bow = 0;
   lean = 0;
+  /** How far it should step in first (m), so it need not lie down to reach. */
+  step = 0;
   private offset = new THREE.Vector3();
   private desired = new THREE.Vector3();
   private mouth = new THREE.Vector3();
@@ -36,16 +41,24 @@ export class GeneratedPickupReach {
   private across = new THREE.Vector3(1, 0, 0);
   private up = new THREE.Vector3(0, 1, 0);
 
-  /** How deep to bow for a bird here (the dog's own frame), from the trunk's present posture. */
-  plan(body: THREE.Object3D, target: THREE.Vector3): void {
+  /** How deep to bow for a bird here (the dog's own frame), from the trunk's present posture. A step once `taken` is kept: getting down to the bird is no reason to back off it. */
+  plan(body: THREE.Object3D, target: THREE.Vector3, taken = 0): void {
     const reach = (bow: number): number => {
       this.pitched.setFromAxisAngle(this.across, bow);
       // The hips stay where the posture put them; the chest swings down from there.
       this.origin.copy(HIP).applyQuaternion(body.quaternion).add(body.position);
       this.at.copy(NECK).sub(HIP).applyQuaternion(this.pitched).applyQuaternion(body.quaternion).add(this.origin);
-      this.lean = THREE.MathUtils.clamp(target.z - STAND_OFF - this.at.z, 0, LEAN_MOST);
-      return Math.hypot(target.x - this.at.x, target.y - this.at.y, target.z - this.at.z - this.lean);
+      const ahead = target.z - this.step - this.at.z;
+      // Close in it can stand right over the bird.
+      this.lean = THREE.MathUtils.clamp(ahead - STAND_OFF * (1 - .5 * this.step / STEP_MOST), 0, LEAN_MOST);
+      return Math.hypot(target.x - this.at.x, target.y - this.at.y, ahead - this.lean);
     };
+    this.step = taken;
+    if (taken < STEP_MOST && reach(BOW_EASY) > EASY_REACH) {
+      let near = taken, far = STEP_MOST; this.step = far;
+      if (reach(BOW_EASY) <= EASY_REACH) for (let i = 0; i < 10; i++) { this.step = (near + far) / 2; if (reach(BOW_EASY) > EASY_REACH) near = this.step; else far = this.step; }
+      this.step = far;
+    }
     let low = .12, high = BOW_MOST;
     if (reach(low) <= EASY_REACH) high = low;
     else if (reach(high) >= EASY_REACH) low = high;
@@ -98,5 +111,5 @@ export class GeneratedPickupReach {
     neck.position.add(this.offset);
   }
 
-  reset(): void { this.offset.set(0, 0, 0); this.bow = this.lean = 0; }
+  reset(): void { this.offset.set(0, 0, 0); this.bow = this.lean = this.step = 0; }
 }

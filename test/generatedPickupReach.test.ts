@@ -8,7 +8,7 @@ import { getSpecies } from '../src/game/species';
 import type { Ctx } from '../src/three/engine';
 import { vi } from 'vitest';
 
-it('reaches the actual fall across spatial stop distances, headings and slopes without moving planted paws', () => {
+it('reaches the actual fall across spatial stop distances, headings and slopes without sliding planted paws', () => {
   for (const slope of [-.15, 0, .15]) for (const yaw of [-1.2, 0, 2.4]) for (const distance of [.52, .65]) {
     const forward = new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
     const ground = (x: number, z: number) => (x * forward.x + z * forward.z) * slope;
@@ -16,10 +16,11 @@ it('reaches the actual fall across spatial stop distances, headings and slopes w
     const dog = new GeneratedFieldMotion('lite', ground);
     for (let frame = 0; frame < 45; frame++) dog.update(0, 0, yaw, 1 / 60, false, false);
     const feet = dog.contactSnapshot().map(foot => new THREE.Vector3(...foot.actual));
-    const mouth = () => dog.asset.joints.head.localToWorld(dog.mouthMotion.grip.clone());
+    const mouth = () => dog.asset.joints.head.localToWorld(dog.mouthMotion.grip.clone()), lifted = [false, false, false, false];
     for (let frame = 1; frame <= 42; frame++) {
       dog.update(0, 0, yaw, 1 / 60, false, false, { stage: 'pickup', holdMs: frame * 1000 / 60, target });
-      dog.contactSnapshot().forEach((foot, i) => expect(new THREE.Vector3(...foot.actual).distanceTo(feet[i])).toBeLessThan(.003));
+      // Down a hill it may walk its paws in to the bird, but a paw only travels while it is lifted. Anywhere else none stirs.
+      dog.contactSnapshot().forEach((foot, i) => { const at = new THREE.Vector3(...foot.actual); if (slope < 0 && (foot.step > 0 || lifted[i])) feet[i].copy(at); else expect(at.distanceTo(feet[i])).toBeLessThan(.003); lifted[i] = foot.step > 0; });
     }
     expect(mouth().distanceTo(target)).toBeLessThan(.014);
     let previous = mouth();

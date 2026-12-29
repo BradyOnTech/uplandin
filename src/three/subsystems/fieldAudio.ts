@@ -6,7 +6,7 @@ import { playBirdCall, playBirdFlock, playDogBreath, playDogCollar, playDogMovem
 import { FAR_SOUND_GAIN, farSoundWait, nextFarSound } from '../fieldSoundscape';
 import type { Condition } from '../../game/conditions';
 import type { Month } from '../../game/season';
-import { DogBreathing } from '../sound/dogSounds';
+import { DogBreathing, type DogLife } from '../sound/dogSounds';
 import { hullSurface } from '../sound/gunFoley';
 import { DOG_MOVE_STRIDE, stepSurface } from '../sound/stepSounds';
 import type { GroundSample } from '../../game/landscape';
@@ -60,7 +60,8 @@ export class FieldAudioSystem implements Subsystem {
   private listenerInverse = new THREE.Quaternion();
   /** Walking in on a point: 0 far off, 1 with the dog at your feet. */
   private tension = 0;
-  constructor(private readonly areaId?: string) {
+  /** `life` tells what each drawn dog is doing with its mouth and its coat, so what is heard is what is seen. */
+  constructor(private readonly areaId?: string, private readonly life?: (slot: number) => DogLife | null) {
     let seed = 0x7f4a7c15;
     for (const char of areaId ?? '') seed = Math.imul(seed ^ char.charCodeAt(0), 0x01000193) >>> 0;
     this.random = mulberry32(seed);
@@ -274,7 +275,7 @@ export class FieldAudioSystem implements Subsystem {
     if (!breath) { breath = new DogBreathing(); this.breathing.set(slot, breath); }
     this.breathOffset.set(position.x, this.terrain.heightAt(position.x, position.z) + .5, position.z).sub(viewCamera(ctx).position);
     const dog = hunt.dog(slot);
-    const heard = breath.advance(dt, dog, this.breathOffset.length());
+    const heard = breath.advance(dt, dog, this.breathOffset.length(), this.life?.(slot) ?? undefined);
     if (!heard) return;
     this.breathOffset.applyQuaternion(this.listenerInverse);
     const carrying = dog.state === 'retrieving' && dog.carryingBirdId !== null;

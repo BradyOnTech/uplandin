@@ -24,6 +24,7 @@ import { TerrainSystem } from './subsystems/terrain';
 import { Hunt3DSystem, type WorldPatch } from './subsystems/hunt3d';
 import { PlayerSystem } from './subsystems/player';
 import { GeneratedDogSystem } from './subsystems/generatedDog';
+import { DogPraiseSystem } from './subsystems/dogPraise';
 import { generatedCoatFor } from './dogs/generatedGsp';
 import { DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, effectiveDogStyle, preferredDogStyle, resolveDogStyle } from './dogs/dogStyle';
 import { coatLabel as coatName, coatsForBreed, modelForBreed, resolveCoatFor, type ModeledBreedId } from '../game/dogCoats';
@@ -201,8 +202,9 @@ engine.register(new GunSystem());
 engine.register(new LensSystem((focus, blur) => fieldEffects?.setLens(focus, blur)));
 engine.register(new HuntHudSystem());
 engine.register(new SunGlareSystem(launchArea.id, !params.has('capture')));
-engine.register(new FieldAudioSystem(launchArea.id));
+engine.register(new FieldAudioSystem(launchArea.id, slot => dogSystems[slot]?.life ?? null));
 engine.register(new TrainingGroundSystem());
+engine.register(new DogPraiseSystem(dogSystems));
 
 // Lightweight review control for the standalone 3D build. Changing coats
 // reloads the page because geometry colors are authored once at init; capture

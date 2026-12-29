@@ -89,6 +89,6 @@ def plan(dog):
     """Every lock on the dog, by the piece it grows from."""
     dog.smooth = True; dog.locks = {'body': groom.Locks(), 'head': groom.Locks(), 'jaw': groom.Locks()}
     if dog.griffon: dog.locks['head'], dog.locks['jaw'] = groom.griffon_face(dog)
-    if not dog.gsp: groom.furnish(dog, dog.locks['body'])
+    if dog.griffon: groom.furnish(dog, dog.locks['body'])
     if dog.setter: groom.setter_ears(dog, dog.locks['head'])
     return dog

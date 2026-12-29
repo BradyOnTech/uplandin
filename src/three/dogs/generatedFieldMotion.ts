@@ -5,11 +5,12 @@ import { createGeneratedGsp, GENERATED_STRIDE, type GeneratedCoatId, type Genera
 import { GeneratedScentMotion, fieldPerformance, type GeneratedFieldIntent } from './generatedScentMotion';
 import { GeneratedBodySupport } from './generatedBodySupport';
 import { GeneratedMouthMotion } from './generatedMouth';
-import { GeneratedPickupReach } from './generatedPickupReach';
+import { GeneratedPickupReach, STEP_MOST } from './generatedPickupReach';
 import { GeneratedPivotSteps } from './generatedPivotSteps';
 import { GeneratedGaitBody } from './generatedGaitBody';
 import { GeneratedVitality } from './generatedVitality';
-import { GeneratedHairSwing, GeneratedTailFollow } from './generatedFollowThrough';
+import { GeneratedHairSwing, GeneratedMuscles, GeneratedTailFollow } from './generatedFollowThrough';
+import { GeneratedCharacter, SHAKE, type CharacterInput } from './generatedCharacter';
 import { breedStrideScale } from './huntMotion';
 import { getBreed, type BreedMotion } from '../../game/breeds';
 
@@ -47,6 +48,16 @@ const BRACED_STOP_S = .8;
 const BEND_SPAN = .74;
 /** The most the whole back curves round a turn (rad). */
 const BEND_MOST = .5;
+/** Round a hard turn the forepaws reach in under the lean and the hinds drive from outside it (m), all of it by this rate (rad/s). */
+const DIG_FORE = .060, DIG_HIND = .055, DIG_TURN = 2.4;
+/** Working up to a bird the dog goes low and careful, below this pace (m/s). */
+const STALK_CROUCH = .042, STALK_PACE = 1.9;
+/** The most a pointing dog looks round at its bird over a trunk it dares not turn (rad). */
+const TWIST_MOST = 1;
+/** How far the eyes turn in the head (rad), and how fast they get there (1/s). */
+const EYES_YAW = .60, EYES_PITCH = .38, EYES_RATE = 24;
+/** Lower than this over the ground (m), the nose is held up out of it. */
+const NOSE_CLEAR = .045;
 
 const GAIT_RANK: Record<LocomotionGait, number> = { walk: 0, trot: 1, canter: 2, gallop: 3, bound: 3 };
 // Retain the generated dog's established pace centers, but require a real
@@ -131,6 +142,20 @@ export class GeneratedFieldMotion {
   /** Breathing and post-run recovery; presentation-only and allocation-free. */
   readonly vitality = new GeneratedVitality();
   private lastRetrieveStage:GeneratedRetrievePose['stage']|null=null;
+  /** What it shows between the big actions: eyes, ears, mouth, nose, and its own way of pointing. */
+  readonly character:GeneratedCharacter;
+  private mood:CharacterInput={performance:'neutral',moving:false,speed:0,presence:0,mouthFull:false,exertion:0,depth:0,roading:false,whoa:false,idle:false};
+  private muscles=new GeneratedMuscles();
+  /** How low the point has sunk (m), and how far the head is turned to its bird over the trunk (rad). */
+  private sink=0;
+  private twist=0;
+  /** How far into a careful stalk (0..1). */
+  private stalk=0;
+  /** Where the eyes are in the head now (rad). */
+  private eyes={yaw:0,pitch:0};
+  /** A step the dog takes toward a bird it cannot reach from where the hunt stood it (m along its nose). */
+  private stepIn=0;
+  private stepTaken=0;
   private reducedMotion:boolean;
   private wasMoving=false;
   /** Seconds since the dog last stopped travelling. */
@@ -161,6 +186,8 @@ export class GeneratedFieldMotion {
     this.breedMotion=getBreed(this.asset.root.userData.breedId).motion;
     this.scentMotion.setBreed(this.breedMotion);
     this.vigor=this.breedVigor();
+    this.character=new GeneratedCharacter(this.asset.root.userData.breedId);
+    this.character.setReducedMotion(this.reducedMotion);
     // Torso support has its own continuous response; blending its solved
     // position a second time would accumulate the ribcage pivot offset.
     this.pose=Object.values(this.asset.joints).filter(node=>node!==this.asset.joints.body).map(node=>({node,previousPosition:node.position.clone(),previousRotation:node.quaternion.clone(),fromPosition:node.position.clone(),fromRotation:node.quaternion.clone()}));
@@ -187,8 +214,11 @@ export class GeneratedFieldMotion {
       this.pivotSteps.reset();
       this.gaitBody.reset();
       this.vitality.reset();
+      this.stalk=this.sink=this.twist=this.stepIn=this.stepTaken=0;
+      this.think('neutral',true,distance/Math.max(dt,1e-3),!!retrieve,depth,field,dt);
       this.mouthMotion.update(this.asset.joints.jaw,retrieve?.stage==='carry'?retrieve:undefined,dt);
-      this.earGravity.update(this.asset.joints,dt,!this.placed||!wasSwimming||distance>3);
+      this.earGravity.update(this.asset.joints,dt,!this.placed||!wasSwimming||distance>3,this.character.ears);
+      this.face(dt);
       this.followThrough(dt,!this.placed||distance>3);
       root.updateMatrixWorld(true);
       this.last.set(x,ground,z);this.lastYaw=yaw;this.placed=true;
@@ -210,7 +240,7 @@ export class GeneratedFieldMotion {
     const pivoting=turnRate>1;
     // The turn the body shows: filtered, so one snapshot's step cannot kink it.
     this.turn=reset?0:THREE.MathUtils.lerp(this.turn,signedTurnRate,1-Math.exp(-Math.max(0,dt)/.15));
-    const wasRaised=!this.wasMoving&&this.pawLift>0;
+    const wasRaised=!this.wasMoving&&this.pawLift>0&&this.character.point.paw>=0;
     const locking=!retrieve&&fieldPerformance(field)==='locking';
     // A slam: the dog came off a run straight into the lock. Head, neck and
     // flag snap into the point while it skids; the forefoot waits until it
@@ -218,6 +248,10 @@ export class GeneratedFieldMotion {
     const slam=locking&&field?.slam!=null?THREE.MathUtils.clamp(field.slam,0,1):null;
     const skidding=slam!==null&&slam<1&&!moving;
     const pointTarget=moving?0:point||slam!==null?1:locking?THREE.MathUtils.clamp(field!.scentProgress,0,1):0;
+    // Going into a point, the dog takes up this one's own way of standing.
+    const near=THREE.MathUtils.clamp(field?.pointNear??0,0,1),{character}=this;
+    if(pointTarget>0&&(this.pointPresence<=0||reset))character.choosePoint(slam!==null,near);
+    const style=character.point;
     // Locking already has a shared, finite clock. Lift during that beat and
     // carry its progress into point instead of starting a second point entry.
     const pointStep=Math.max(0,dt)/(slam!==null?.12:locking?.18:.28);
@@ -230,8 +264,11 @@ export class GeneratedFieldMotion {
     else this.pawLift=Math.min(pawTarget,this.pawLift+Math.max(0,dt)/.3);
     if(reset){this.feet.forEach(f=>{f.locked=false;f.initialized=false;f.step=0;});this.pivotSteps.reset();this.cycle=0;}
     root.position.set(x,ground,z);root.rotation.y=yaw;
+    if(this.stepIn>0){root.position.x+=Math.sin(yaw)*this.stepIn;root.position.z+=Math.cos(yaw)*this.stepIn;root.position.y=this.contact(root.position.x,root.position.z);}
     const speed=!reset&&dt>0?distance/dt:0;
     this.vitality.update(dt,speed,moving,reset,this.reducedMotion,this.pointPresence);
+    if(reset)character.reset();
+    this.think(retrieve?'neutral':fieldPerformance(field),moving,presentationSpeed??speed,!!retrieve,depth,field,dt);
     const actionBlend = 1 - Math.exp(-Math.max(0, dt) * 12);
     // Down to the bird briskly; up again with its weight a little slower.
     this.pickupPresence = THREE.MathUtils.lerp(this.pickupPresence, action === 'pickup' ? THREE.MathUtils.smoothstep(retrieve!.holdMs, 0, 180) : 0, action === 'pickup' ? 1 - Math.exp(-Math.max(0, dt) * 14) : 1 - Math.exp(-Math.max(0, dt) * 8));
@@ -290,8 +327,8 @@ export class GeneratedFieldMotion {
       contacts=this.asset.setLocomotion(this.gait,this.cycle,this.boundStride,this.lead,this.strideScale());
     } else {
       const t=this.pointPresence;
-      this.asset.setPose(t>0?'point':'stand',t*t*(3-2*t));
-      if(this.pawLift<t)this.asset.liftPointingPaw(this.pawLift*this.pawLift*(3-2*this.pawLift));
+      this.asset.setPose(t>0?'point':'stand',t*t*(3-2*t),style);
+      if(this.pawLift<t&&style.paw>=0)this.asset.liftPointingPaw(this.pawLift*this.pawLift*(3-2*this.pawLift),style.paw);
     }
     let began=false;
     if(reset)this.transitionTime=.24;
@@ -333,16 +370,26 @@ export class GeneratedFieldMotion {
     const pulling=skidding||this.gait==='bound'?0:Math.max(0,-this.effort),driving=moving&&this.gait!=='bound'?Math.max(0,this.effort):0;
     const kick=skidding?Math.sin(Math.PI*Math.min(1,slam!/.7)):Math.max(braking*.6,pulling*.85);
     const leapPitch=moving&&this.gait==='bound'&&contacts?contacts.pitch*this.boundHeight/.45:0;
-    const supportOffset=this.bodySupport.update(this.asset,this.ground,x,z,yaw,speed,signedTurnRate,dt,moving,reset,.12*kick-.075*driving+leapPitch);
+    // Tall for a bird far out; close on it a dog sinks, forehand first, as if the ground might hide it.
+    const settle=reset?1:1-Math.exp(-Math.max(0,dt)*(slam!==null?13:5));
+    this.sink=THREE.MathUtils.lerp(this.sink,point||locking?style.low*near*this.pointPresence:0,settle);
+    if(this.sink<1e-5)this.sink=0;
+    const low=this.sink/.10;
+    const stalking=moving&&!field?.creeping&&!retrieve&&fieldPerformance(field)==='stalking'&&field?.state!=='seeking'&&(presentationSpeed??speed)<STALK_PACE;
+    this.stalk=reset?(stalking?1:0):THREE.MathUtils.clamp(this.stalk+(stalking?1:-1)*Math.max(0,dt)/.35,0,1);
+    const nosing=character.nose*(1-this.pointPresence);
+    const supportOffset=this.bodySupport.update(this.asset,this.ground,x,z,yaw,speed,signedTurnRate,dt,moving,reset,.12*kick-.075*driving+leapPitch+.085*low+.05*this.stalk+.07*nosing);
     // A creeping pup moves low and deliberate.
     const creeping=moving&&!!field?.creeping;
     this.creep=reset?(creeping?1:0):THREE.MathUtils.clamp(this.creep+(creeping?1:-1)*Math.max(0,dt)/.3,0,1);
-    const crouch=.035*kick+.02*driving+CREEP_CROUCH*this.creep;
+    // Hard round a turn, or driving out of one, the dog gets down to its work.
+    const dig=moving&&this.gait!=='bound'?THREE.MathUtils.clamp(this.turn/DIG_TURN,-1,1)*THREE.MathUtils.smoothstep(speed,1.2,4.2):0;
+    const crouch=.035*kick+.02*driving+CREEP_CROUCH*this.creep+STALK_CROUCH*this.stalk+this.sink+.020*Math.abs(dig)+.022*nosing;
     this.asset.joints.body.position.y-=crouch;
     root.updateMatrixWorld(true);
     // An airborne pointing paw carries the authored bend through entry and
     // release. Ground IK would otherwise unfold it and force its sole level.
-    let posedFoot=(!moving&&this.pawLift>0)||(blending&&this.transitionRaised)?0:-1;
+    let posedFoot=style.paw>=0&&((!moving&&this.pawLift>0)||(blending&&this.transitionRaised))?style.paw:-1;
     if(posedFoot>=0&&(moving||pointTarget<this.pointPresence)) {
       this.asset.paws[posedFoot].getWorldPosition(this.nominal);
       // The release can touch down before the upper-body crossfade finishes.
@@ -361,6 +408,10 @@ export class GeneratedFieldMotion {
     this.feet.forEach((foot,i)=>{
       if(plannedPivot){this.groundNormal(foot.target.x,foot.target.z,foot.normal);return;}
       this.asset.paws[i].getWorldPosition(this.nominal);
+      // Stepping down to a bird, the forepaws go on ahead to stand under the chest that is coming over them.
+      const down=action==='pickup'?this.stepIn/STEP_MOST:0;
+      if(down>0&&i<2){const ahead=.7*this.pickupReach.lean*down;this.nominal.x+=Math.sin(yaw)*ahead;this.nominal.z+=Math.cos(yaw)*ahead;}
+      if(dig!==0){const reach=(i<2?DIG_FORE:-DIG_HIND)*dig;this.nominal.x+=Math.cos(yaw)*reach;this.nominal.z-=Math.sin(yaw)*reach;}
       if(skidding){
         // Sliding to a stop: each paw rides the ground with the body, the
         // forelegs braced out ahead. The brace is gone as the skid ends, so
@@ -410,15 +461,15 @@ export class GeneratedFieldMotion {
         const stepping=this.feet.findIndex(f=>f.step>0);
         let activeSteps=0;
         for(let k=0;k<this.feet.length;k++)if(this.feet[k].step>0)activeSteps++;
-        const canStep=stepping<0||(pivoting&&posedFoot<0&&stepping===3-i&&activeSteps<2);
+        const canStep=stepping<0||((pivoting||down>0)&&posedFoot<0&&stepping===3-i&&activeSteps<2);
         // A dog that checks itself mid-run stands braced on the feet it
         // stopped on; it squares up only if it stays stopped (or points).
-        const settle=moving?.22:this.stillFor<BRACED_STOP_S&&!point&&pointTarget===0?.30:.10;
+        const settle=moving?.22:down>0?.06:this.stillFor<BRACED_STOP_S&&!point&&pointTarget===0?.30:.10;
         if(!foot.step&&gap>(pivoting?.07:settle)&&canStep) {foot.from.copy(foot.target);foot.goal.copy(this.nominal);foot.step=.000001;foot.plantId=this.nextPlantId++;}
         if(foot.step>0) {
           foot.goal.copy(this.nominal);
           foot.goal.y=floor;
-          const duration=pivoting?.12/(1+turnRate*.10):.18;
+          const duration=pivoting?.12/(1+turnRate*.10):down>0?.13:.18;
           foot.step=Math.min(1,foot.step+dt/duration);const t=foot.step*foot.step*(3-2*foot.step);
           foot.target.lerpVectors(foot.from,foot.goal,t);foot.target.y+=Math.sin(foot.step*Math.PI)*.045;
           if(foot.step>=1)foot.step=0;
@@ -448,6 +499,13 @@ export class GeneratedFieldMotion {
     // Driving off opens the back over the haunches; pulling up rounds it.
     const brace=.10*driving-.24*pulling;
     this.asset.joints.spine.rotation.x+=brace*.25;this.asset.joints.loin.rotation.x+=brace*.40;this.asset.joints.pelvis.rotation.x+=brace*.35;
+    // Stopped dead with the scent off to one side, it turns to it from the
+    // shoulders on and leaves its quarters where they landed.
+    const round=(point||slam!==null)&&field?THREE.MathUtils.clamp(field.intentYaw,-TWIST_MOST,TWIST_MOST)*style.twist:0;
+    this.twist=reset?round:THREE.MathUtils.lerp(this.twist,round,1-Math.exp(-Math.max(0,dt)*(round===0?6:11)));
+    if(Math.abs(this.twist)<1e-5)this.twist=0;
+    this.asset.joints.body.rotation.y+=.13*this.twist;this.asset.joints.spine.rotation.y-=.05*this.twist;this.asset.joints.loin.rotation.y-=.05*this.twist;this.asset.joints.pelvis.rotation.y-=.03*this.twist;
+    this.shakeTrunk();
     // The head holds the line of travel against the trunk's rocking, leads a
     // turn by a few degrees before the trunk curves, and steadies the gait's
     // pitch; the neck takes half, the head the rest.
@@ -466,8 +524,13 @@ export class GeneratedFieldMotion {
     if(action==='pickup'){
       if(retrieve!.target)this.fall.set(retrieve!.target.x,retrieve!.target.y,retrieve!.target.z);
       else {this.fall.set(x+Math.sin(yaw)*.60,0,z+Math.cos(yaw)*.60);this.fall.y=this.contact(this.fall.x,this.fall.z)+.06;}
-      root.updateMatrixWorld(true);this.pickupReach.plan(this.asset.joints.body,root.worldToLocal(this.nominal.copy(this.fall)));
-    }
+      root.updateMatrixWorld(true);this.nominal.copy(this.fall);root.worldToLocal(this.nominal);this.nominal.z+=this.stepIn;
+      this.pickupReach.plan(this.asset.joints.body,this.nominal,this.stepTaken);this.stepTaken=this.pickupReach.step;
+    }else this.stepTaken=0;
+    // A bird lying too far down a slope: it takes the half step the ground asks for.
+    const step=action==='pickup'?this.pickupReach.step*this.pickupPresence:0;
+    this.stepIn=reset?0:THREE.MathUtils.lerp(this.stepIn,step,1-Math.exp(-Math.max(0,dt)*(step>this.stepIn?9:5)));
+    if(this.stepIn<1e-4&&step===0)this.stepIn=0;
     const bowLift=this.pickupReach.apply(this.asset.joints.body,this.pickupPresence);
     // Chest breathing lifts the ribcage on the ground; the foot solver keeps
     // planted paws fixed, and the stored carriage excludes the breath offset.
@@ -488,6 +551,7 @@ export class GeneratedFieldMotion {
     this.pose.forEach(p=>{p.previousPosition.copy(p.node.position);if(!this.nodding(p.node))p.previousRotation.copy(p.node.quaternion);});
     this.bodySupport.stabilizeHead(this.asset,point||!!retrieve);
     this.scentMotion.update(this.asset,retrieve?undefined:field,moving,this.pointPresence,dt,reset);
+    this.carryHead(low,nosing);
     // Keep the head steadier than the ribcage while the chest breathes.
     this.asset.joints.neck.position.y -= breathHeave * .45;
     // Stride-coupled tail carriage: the tail counter-sways with each stride
@@ -554,8 +618,12 @@ export class GeneratedFieldMotion {
     if(!retrieve&&this.vitality.pant>0)this.asset.joints.jaw.rotation.x+=this.vitality.pant;
     this.pickupReach.update(this.asset,this.mouthMotion.grip,action==='pickup'?this.fall:undefined,
       this.pickupPresence,retrieve?.holdMs??0,dt,reset);
-    this.earGravity.update(this.asset.joints,dt,reset);
+    if(character.jaw>0)this.asset.joints.jaw.rotation.x+=character.jaw;
+    this.earGravity.update(this.asset.joints,dt,reset,character.ears,Math.abs(character.shakeAt(SHAKE.head+.05)));
     this.followThrough(dt,reset);
+    const {coatMotion}=this.asset;
+    if(coatMotion)this.muscles.update(root,this.asset.joints,this.asset.paws,coatMotion,dt,reset,moving,i=>this.feet[i].locked&&this.feet[i].step===0,Math.min(1,this.pace/6),Math.max(this.pointPresence,this.stalk*.6));
+    this.face(dt);
     root.updateMatrixWorld(true);
     this.wasMoving=moving;
     if(moving)this.lastPace=presentationSpeed??speed;
@@ -563,6 +631,88 @@ export class GeneratedFieldMotion {
     this.lastYaw=yaw;
     this.last.set(x,ground,z);this.placed=true;
   }
+  /** Bring the dog's own mind up to date with what it is doing. */
+  private think(performance:CharacterInput['performance'],moving:boolean,speed:number,mouthFull:boolean,depth:number,field:GeneratedFieldIntent|undefined,dt:number){
+    const {mood}=this;
+    mood.performance=performance;mood.moving=moving;mood.speed=speed;mood.presence=this.pointPresence;mood.mouthFull=mouthFull;mood.exertion=this.vitality.exertion;mood.depth=depth;
+    mood.roading=!!field?.roading;mood.whoa=field?.state==='whoa';mood.idle=!moving&&!mouthFull&&performance==='neutral'&&this.pointPresence===0;
+    this.character.update(dt,mood);
+  }
+  /** A shake rolls the trunk about its own middle, and a pleased dog swings its quarters. The paws stay where they stand. */
+  private shakeTrunk(){
+    const {character}=this,{body,spine,loin,pelvis}=this.asset.joints;
+    if(character.shakeAge>=0){
+      const chest=.17*character.shakeAt(SHAKE.chest),hips=.26*character.shakeAt(SHAKE.hips)-chest;
+      body.rotation.z+=chest;body.position.x+=.51*Math.sin(chest);body.position.y+=.51*(1-Math.cos(chest))-.012*character.shaking;
+      spine.rotation.z+=hips*.25;loin.rotation.z+=hips*.35;pelvis.rotation.z+=hips*.40;
+    }
+    if(character.pleased>0&&!this.reducedMotion){
+      const swing=Math.sin(character.wagPhase)*THREE.MathUtils.smoothstep(character.pleased,0,.5);
+      loin.rotation.y+=.07*swing;pelvis.rotation.y+=.11*swing;
+    }
+  }
+  /** The head's own business over the finished trunk: low over its bird, turned to it, down on foot scent, cocked at its handler, shaken. */
+  private carryHead(low:number,nosing:number){
+    const {character}=this,{neck,head,tail}=this.asset.joints;
+    // Sunk on a point, the neck reaches out flat and the muzzle stays level.
+    neck.rotation.x+=.24*low;head.rotation.x-=.30*low;
+    neck.rotation.y+=.46*this.twist;head.rotation.y+=.34*this.twist;
+    if(nosing>0){
+      const cast=Math.sin(character.breath*.31+this.easeClock*1.3)*.26*nosing;
+      neck.rotation.x+=1.02*nosing;head.rotation.x+=.16*nosing;neck.rotation.y+=cast*.55;head.rotation.y+=cast*.45;
+      // Down to the scent, never into the dirt.
+      this.asset.root.updateMatrixWorld(true);head.localToWorld(this.nominal.set(0,-.075,.19));
+      const short=NOSE_CLEAR-(this.nominal.y-this.contact(this.nominal.x,this.nominal.z));
+      if(short>0)neck.rotation.x-=Math.min(.8,short/.34);
+    }
+    head.rotation.x+=character.sniff;
+    if(character.tilt!==0){head.rotation.z+=character.tilt;neck.rotation.z+=character.tilt*.25;}
+    if(character.shakeAge>=0){
+      const whip=character.shakeAt(SHAKE.head);
+      neck.rotation.z+=whip*.20;head.rotation.z+=whip*.62;head.rotation.y+=whip*.16;neck.rotation.x+=.16*character.shaking;
+      tail.rotation.y+=.5*character.shakeAt(SHAKE.tail);
+    }
+    if(character.pleased>0){
+      const w=THREE.MathUtils.smoothstep(character.pleased,0,.5);
+      neck.rotation.x+=.10*w;tail.rotation.x-=.06*w;
+      if(!this.reducedMotion)tail.rotation.y+=Math.sin(character.wagPhase-.7)*.60*w;
+    }
+  }
+  /** The coat's picture of the face, and the tongue. The eyes rest on their own until `look` gives them something. */
+  private face(dt:number){
+    const {asset,character}=this,coat=asset.coatMotion;
+    this.faceDt=Math.max(0,dt);
+    if(asset.tongue)asset.tongue.update(character.tongue,this.reducedMotion?0:character.breath,this.tongueHang(asset.joints.jaw));
+    if(!coat)return;
+    coat.water.value.set(character.wet,.62);
+    this.turnEyes(character.wander.yaw+THREE.MathUtils.clamp(this.turn*.10,-.25,.25),character.wander.pitch,0);
+  }
+  private faceDt=0;
+  private hang=new THREE.Vector3();
+  private hangTurn=new THREE.Quaternion();
+  private tongueHang(jaw:THREE.Bone){jaw.updateWorldMatrix(true,false);return this.hang.set(0,-1,0).applyQuaternion(jaw.getWorldQuaternion(this.hangTurn).invert());}
+  private turnEyes(yaw:number,pitch:number,dt:number){
+    const k=1-Math.exp(-dt*EYES_RATE),eyes=this.eyes,coat=this.asset.coatMotion;
+    this.eyesTo.yaw=yaw;this.eyesTo.pitch=pitch;
+    if(dt>0){eyes.yaw+=(yaw-eyes.yaw)*k;eyes.pitch+=(pitch-eyes.pitch)*k;}
+    if(coat)coat.face.value.set(eyes.yaw,eyes.pitch,this.character.lids);
+  }
+  private eyesTo={yaw:0,pitch:0};
+  /**
+   * Turn the eyes to a point in the world once the head has finished moving,
+   * or let them wander (null). A target behind the head is let go.
+   */
+  look(target:THREE.Vector3|null){
+    let {yaw,pitch}=this.eyesTo;
+    if(target){
+      const {head}=this.asset.joints;head.updateWorldMatrix(true,false);
+      const to=head.worldToLocal(this.nominal.copy(target)),bearing=Math.atan2(to.x,to.z);
+      if(Math.abs(bearing)<2){yaw=THREE.MathUtils.clamp(bearing,-EYES_YAW,EYES_YAW);pitch=THREE.MathUtils.clamp(Math.atan2(to.y-.03,Math.hypot(to.x,to.z)),-EYES_PITCH,EYES_PITCH);}
+    }
+    this.turnEyes(yaw,pitch,this.faceDt);
+  }
+  /** "Good dog": it wags all over and looks up. */
+  praise(){this.character.praise();}
   private nodding(node:THREE.Bone){return node===this.asset.joints.neck||node===this.asset.joints.head;}
   /** What trails after the finished pose: the tail, the hanging hair and the breath in the flanks. */
   followThrough(dt:number,reset=false){
@@ -570,6 +720,7 @@ export class GeneratedFieldMotion {
     asset.root.updateMatrixWorld(true);
     this.tailFollow.update(asset.joints,dt,Math.max(this.pointPresence,this.creep),reset,!this.reducedMotion);
     if(!coat)return;
+    asset.swingBell(dt,reset);
     this.hairSwing.update(asset.joints,asset.root,coat,dt,reset);
     coat.breath.value=this.vitality.flank;
   }
@@ -593,6 +744,6 @@ export class GeneratedFieldMotion {
   /** Live reduced-motion state owned by this rig, read-only. */
   get reducedMotionEnabled(){return this.reducedMotion;}
   /** Follow the shared camera-comfort preference live; skips the post-delivery settle. */
-  setReducedMotion(reduced:boolean){this.reducedMotion=!!reduced;if(this.reducedMotion)this.afterDeliver=0;}
+  setReducedMotion(reduced:boolean){this.reducedMotion=!!reduced;this.character.setReducedMotion(this.reducedMotion);if(this.reducedMotion)this.afterDeliver=0;}
   dispose(){this.asset.dispose();}
 }

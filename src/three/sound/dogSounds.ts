@@ -116,7 +116,40 @@ export function synthesizeSniffs(seed: number): Float32Array {
   return normalize(fadeTail(out, rate, .01), .9);
 }
 
-export type BreathCue = 'pant' | 'sniff';
+/**
+ * A dog shaking itself off: the ears slap round the skull, slow, then in a
+ * blur, then slow again, with the collar's metal rattling through it and the
+ * wet flying off.
+ */
+export function synthesizeShake(seed: number): Float32Array {
+  const rate = BREATH_RATE, length = 1.25, out = new Float32Array(Math.ceil((length + .15) * rate)), vary = noiseSource(seed ^ 0x1f83d9ab), noise = noiseSource(seed * 17 + 3), hiss = new Biquad('bandpass', 5200, .8, rate);
+  let phase = 0, struck = 0;
+  for (let n = 0; n < length * rate; n++) {
+    const x = n / rate / length, swell = Math.sin(Math.PI * Math.pow(x, .8));
+    phase += (5.4 * 2 - 2.4 * x) / rate; out[n] += hiss.run(noise()) * swell * swell * .05;
+    if (Math.floor(phase) <= struck) continue;
+    struck = Math.floor(phase);
+    // Leather on hair: a short dull slap with a little edge on it.
+    const slap = new Biquad('lowpass', 900 + 350 * vary(), .8, rate), edge = new Biquad('bandpass', 2600 + 500 * vary(), 1.1, rate), force = swell * (.75 + .25 * vary()), grain = noiseSource(seed + struck * 101);
+    for (let i = 0; i < rate * .06 && n + i < out.length; i++) { const t = i / rate, raw = grain(); out[n + i] += (slap.run(raw) * 1.6 * Math.exp(-t / .013) + edge.run(raw) * .5 * Math.exp(-t / .006)) * force; }
+    modes(out, rate, (n / rate) + .012 + .01 * Math.abs(vary()), [[3400, .020, .10], [5150, .014, .08], [6900, .010, .05]].map(([frequency, decay, gain]) => ({ frequency: frequency * (1 + vary() * .05), decay, gain: gain * force })));
+  }
+  return normalize(fadeTail(out, rate, .05), .9);
+}
+
+/** A hand on a dog's shoulder: two or three soft pats. */
+export function synthesizePat(seed: number): Float32Array {
+  const rate = BREATH_RATE, vary = noiseSource(seed ^ 0x5be0cd19), out = new Float32Array(Math.ceil(.62 * rate));
+  for (let k = 0; k < 3; k++) {
+    const first = Math.round((k * .17 + .01 * Math.abs(vary())) * rate), body = new Biquad('lowpass', 300 + 60 * vary(), 1.1, rate), hair = new Biquad('bandpass', 1900, .7, rate), noise = noiseSource(seed * 5 + k), force = [1, .8, .6][k];
+    for (let i = 0; i < rate * .11 && first + i < out.length; i++) { const t = i / rate, raw = noise(); out[first + i] += (body.run(raw) * 2.4 * Math.exp(-t / .022) + hair.run(raw) * .16 * Math.exp(-t / .035)) * force; }
+  }
+  return normalize(fadeTail(out, rate, .03), .9);
+}
+
+export type BreathCue = 'pant' | 'sniff' | 'shake' | 'pat';
+/** What a drawn dog is doing that can be heard: shakes begun, how hard it shakes now, how open-mouthed it breathes (0..1). */
+export interface DogLife { readonly shakes: number; readonly shaking: number; readonly panting: number }
 
 /**
  * A dog's breathing as the hunter hears it close by: panting that quickens
@@ -127,13 +160,20 @@ export class DogBreathing {
   /** 0 fresh, 1 blown. */
   exertion = 0;
   private wait = 0;
+  private shakes = -1;
   static readonly HEARD_M = 14;
+  /** Slapping ears carry further than breath. */
+  static readonly SHAKE_HEARD_M = 32;
 
-  advance(dt: number, dog: { state: DogState; gait: DogGait; scentStage?: DogScentStage }, distanceM: number): { cue: BreathCue; level: number } | null {
+  advance(dt: number, dog: { state: DogState; gait: DogGait; scentStage?: DogScentStage }, distanceM: number, life?: DogLife): { cue: BreathCue; level: number } | null {
     if (!(dt > 0)) return null;
     const work = dog.gait === 'run' ? .1 : dog.gait === 'trot' ? .035 : dog.gait === 'track' ? .012 : -.05;
     this.exertion = Math.max(0, Math.min(1, this.exertion + work * dt));
     this.wait -= dt;
+    if (life) {
+      const begun = this.shakes >= 0 && life.shakes > this.shakes; this.shakes = life.shakes;
+      if (begun && distanceM < DogBreathing.SHAKE_HEARD_M) { this.wait = 1.6; return { cue: 'shake', level: (1 - distanceM / DogBreathing.SHAKE_HEARD_M) ** 2 }; }
+    }
     // On point, or backing another dog's point: not a breath until it moves.
     if (dog.state === 'pointing' || dog.state === 'honoring') { this.wait = Math.max(this.wait, .7); return null; }
     if (this.wait > 0) return null;
@@ -145,6 +185,8 @@ export class DogBreathing {
     }
     // A fresh dog breathes too quietly to hear.
     if (this.exertion < .12) { this.wait = .5; return null; }
+    // A dog drawn with its mouth shut is breathing through its nose.
+    if (life && life.panting < .12 && dog.state !== 'retrieving') { this.wait = .2; return null; }
     this.wait = 1 / (1.6 + this.exertion * 2.2);
     // A bird in its mouth muffles it.
     return { cue: 'pant', level: near * (.35 + .65 * this.exertion) * (dog.state === 'retrieving' ? .5 : 1) };

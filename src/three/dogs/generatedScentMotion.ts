@@ -19,6 +19,10 @@ export interface GeneratedFieldIntent {
   coverHeight?: number;
   /** On point but breaking it to creep a step closer. */
   creeping?: boolean;
+  /** How close the bird it points sits: 0 at the edge of its point, 1 right under its nose. */
+  pointNear?: number;
+  /** Following foot scent along the ground rather than winding a bird. */
+  roading?: boolean;
 }
 
 export type GeneratedFieldPerformance = 'neutral' | 'search' | 'checking' | 'locating' | 'stalking' | 'locking' | 'point' | 'waiting' | 'marking';

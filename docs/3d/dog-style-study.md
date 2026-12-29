@@ -125,5 +125,30 @@ dogs move alike and the files need no rebake.
   The neck and head keep their lengths, so the collar stays put.
 - `generatedVitality.ts` breathes at the flanks.
 
-Known limit: at full reach on a steep downhill (about 17 degrees) the dog
-meets the bird, but its chest drops very low.
+Down a slope the dog walks its paws in to a bird it cannot reach, and holds
+that step until the bird is up, so its chest stays off the ground.
+
+## What makes it seem alive
+
+- `generatedCharacter.ts` is the dog's mind for show: blinks, where its eyes
+  wander, ears, panting, sniffing, looking back at you, shaking off, and how it
+  stands each point. It is seeded, so a replay looks the same. It never touches
+  the hunt.
+- Every point differs: which paw is up (sometimes neither), how low it sets,
+  how far the head turns to the scent. The first of a hunt is the classic one.
+- `generatedTongue.ts` and `generatedSpray.ts` are the tongue of a panting dog
+  and the water off a wet one. Neither is drawn until it is wanted.
+- `subsystems/dogPraise.ts` is "Good dog": E, the pad's A or a tap, when the dog
+  stands beside you.
+- Muscles bunch and slide in the coat's vertex shader (`MUSCLE` in
+  `dogCoat.ts`); `BUILD` says how plainly for each breed.
+
+## Long hair and the collar
+
+The setter's feathering and the griffon's wisps are ribbons, laid by
+`tools3d/assets/dogs/cards.py` and painted by `dogHairCards.ts`. To change only
+the ribbons, run `cards.py` on a built dog (about 15 seconds). Long hair, the
+collar's metal and the bell are extra meshes on the same bones. **Always bind
+them with the skin's own `bindMatrix`.** The dog is often dressed while already
+out in the field, and a bare `bind(skeleton)` takes that pose for the rest pose
+and throws the body off its bones. The bell and buckle are High only.

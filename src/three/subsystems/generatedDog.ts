@@ -17,6 +17,8 @@ import { installDogReview } from '../dogs/dogReview';
 import { clearDogShade, ownShade, writeDogShade } from '../dogShade';
 import { arrivedDogSculpt, loadDogSculpt } from '../dogs/dogSculpt';
 import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
+import { GeneratedSpray } from '../dogs/generatedSpray';
+import { POINT_RANGE } from '../../game/dog';
 
 /** How long a dog may keep a hunt waiting for its sculpted body. */
 const DRESSING_LIMIT_MS=8000;
@@ -31,6 +33,13 @@ const MARK_TURN_RATE = 2.6;
 const MARK_RELEASE_M = 2.5;
 /** Restrained check-in glance, kept inside a comfortable neck cone. */
 const CHECK_IN_FOCUS: GeneratedAttentionLimits = { maxYaw: .42, minPitch: -.14, maxPitch: .20, rate: 4.5 };
+/** A dog standing to look for its handler turns its head as far as it comfortably goes. */
+const LOOK_BACK: GeneratedAttentionLimits = { maxYaw: 1.25, minPitch: -.14, maxPitch: .62, rate: 5.5, over: true };
+/** A dog that slammed into its point keeps its feet and looks round at the bird, up to this far (rad); past it, it must shuffle. */
+const SLAM_FREE_YAW = .85;
+const NOWHERE = new THREE.Vector3(0, -1e4, 0);
+/** Near enough to be told it is a good dog (m). */
+export const PRAISE_M = 2.6;
 
 /** Shared GSP presentation for either brace member; the hunt retains
  * authority over breed behavior, movement and bird ownership. */
@@ -48,6 +57,10 @@ export class GeneratedDogSystem implements Subsystem {
   private auditFrame=0;
   private attention=new GeneratedAttention();
   private attentionTarget=new THREE.Vector3();
+  private handlerEye=new THREE.Vector3();
+  private spray?:GeneratedSpray;
+  /** The point it is on, or making, came of a slam. */
+  private slammed=false;
   private pickupTarget=new THREE.Vector3();
   private markTarget=new THREE.Vector3();
   private arrival: { pose: HuntArrivalFrame['dog']; elapsed: number; dt: number } | null = null;
@@ -140,7 +153,15 @@ export class GeneratedDogSystem implements Subsystem {
     const watching=dog.state==='marking' && (ctx.get<BirdsSystem>('birds').markingTarget(dog.watchedBirdIds(),this.attentionTarget)
       || dog.watchedBirdIds().some(id=>practice?.target(id,this.attentionTarget)));
     const intentHeading=this.hunt.dogRenderHeading(ctx.fixedAlpha,this.slot);
+    const slam=dog.slamProgress?.()??null,before=this.heading;
+    if(slam!==null)this.slammed=true;else if(dog.state!=='pointing')this.slammed=false;
     this.heading=dogTorsoHeading(dog,this.speed,this.hunt.dogRenderTravelHeading(ctx.fixedAlpha,this.slot),intentHeading,this.heading,dt,!this.placed||distance>3);
+    if(this.slammed&&this.placed&&distance<=3&&dog.gait==='still') {
+      // Stopped dead off a run it does not square up to the bird: the feet
+      // stay as they landed and only the forehand turns to it.
+      const off=Math.atan2(Math.sin(intentHeading-before),Math.cos(intentHeading-before)),excess=Math.sign(off)*Math.max(0,Math.abs(off)-SLAM_FREE_YAW);
+      this.heading=before+excess*(1-Math.exp(-Math.max(0,dt)*6));
+    }
     if(watching&&dt>0) {
       // Marking, a steady dog turns where it stands to keep the birds and
       // the fall in front of it; its head covers the last few degrees.
@@ -153,7 +174,9 @@ export class GeneratedDogSystem implements Subsystem {
     this.field.waitingForHandler=dog.waitingForHandler??false;
     const creeping=dog.state==='pointing'&&(dog.creeping??false);
     this.field.creeping=creeping;
-    this.field.slam=dog.slamProgress?.()??null;
+    this.field.slam=slam;
+    this.field.roading=dog.state==='tracking'&&dog.scentStage==='locating'&&this.speed<2.6;
+    this.field.pointNear=this.nearness(dog);
     this.field.inCover=dog.state==='quartering'&&this.inCoverPatch();
     this.field.coverHeight=this.coverHeightAt(ctx,this.position.x,this.position.z);
     // Model yaw is pi/2 minus the simulation heading, so intent relative to
@@ -188,6 +211,7 @@ export class GeneratedDogSystem implements Subsystem {
     const handlerFocus=handler&&(retrievePose?.stage==='deliver'
       ||(retrievePose===undefined&&dog.state==='quartering'&&this.motion.settlingAfterGive));
     let focusLimits: GeneratedAttentionLimits | undefined;
+    const {character}=this.motion;
     if(!focus&&handlerFocus) {
       this.attentionTarget.copy(handler); this.attentionTarget.y-=.16; focus=this.attentionTarget;
     } else if(!focus&&handler&&!this.motion.reducedMotionEnabled&&dog.checkingIn) {
@@ -197,11 +221,40 @@ export class GeneratedDogSystem implements Subsystem {
       // neck nor flips the head across the rear bearing. Presentation only.
       this.attentionTarget.copy(handler); this.attentionTarget.y-=.16; focus=this.attentionTarget;
       focusLimits=CHECK_IN_FOCUS;
+    } else if(!focus&&handler&&character.lookBack) {
+      // Standing, it looks to see where you are, or just looks at you.
+      this.attentionTarget.copy(handler); this.attentionTarget.y-=.10; focus=this.attentionTarget; focusLimits=LOOK_BACK;
     }
     this.attention.update(this.motion.asset,focus,dt,focusLimits);
+    // The eyes go where the head goes, and get there first. A dog on point may
+    // roll them back at its handler without moving anything else.
+    if(!focus&&handler&&character.eyesBack)this.motion.look(this.handlerEye.copy(handler));else this.motion.look(focus);
+    if(character.wet>0||this.spray)(this.spray??=new GeneratedSpray(ctx.scene)).update(dt,character.shaking,character.wet,this.thrown??=['head','spine','pelvis','tail-2'].map(name=>this.motion!.asset.joints[name]),this.motion.asset.root.position.y);
     this.previous.x=this.position.x;this.previous.z=this.position.z;this.placed=true;
     this.shade();
   }
+  private thrown?:THREE.Object3D[];
+  /** 0 at the edge of its point, 1 with the bird right under its nose: only what its nose tells it. */
+  private nearness(dog:ReturnType<Hunt3DSystem['dog']>):number{
+    const id=dog.pointedBirdId??dog.workingBirdId??null,bird=id===null?undefined:this.hunt.huntState?.().birds.find(b=>b.id===id);
+    if(!bird?.pos||!dog.pos)return 0;
+    return 1-THREE.MathUtils.smoothstep(Math.hypot(bird.pos.x-dog.pos.x,bird.pos.y-dog.pos.y),POINT_RANGE*.55,POINT_RANGE*1.05);
+  }
+  /** What can be heard of it (dogSounds.ts): the shakes it has begun, how hard it shakes now, and how open-mouthed it breathes. */
+  get life():{shakes:number;shaking:number;panting:number}|null{
+    if(!this.motion)return null;
+    const {character}=this.motion;this.heard.shakes=character.shakes;this.heard.shaking=character.shaking;this.heard.panting=character.tongue;return this.heard;
+  }
+  private heard={shakes:0,shaking:0,panting:0};
+  /** Where it stands in the world. */
+  get root():THREE.Vector3{return this.motion?.asset.root.position??NOWHERE;}
+  /** Whether a word from the handler at this spot would reach a dog free to enjoy it. */
+  canPraise(at:{x:number;z:number}):boolean{
+    if(!this.motion||this.arrival)return false;
+    const {state,gait}=this.hunt.dog(this.slot);
+    return state!=='pointing'&&state!=='honoring'&&state!=='tracking'&&state!=='retrieving'&&(gait==='still'||this.speed<1.2)&&Math.hypot(at.x-this.position.x,at.z-this.position.z)<PRAISE_M;
+  }
+  praise():void{this.motion?.praise();}
   private shade():void{
     const {root,joints}=this.motion!.asset;
     if(root.visible){root.updateMatrixWorld(true);writeDogShade(this.slot,joints,root);}else clearDogShade(this.slot);
@@ -273,6 +326,7 @@ export class GeneratedDogSystem implements Subsystem {
     if(scope.__generatedDogAudits?.[this.id]===this.audit)delete scope.__generatedDogAudits[this.id];
     if(scope.__generatedDogAudits&&Object.keys(scope.__generatedDogAudits).length===0)delete scope.__generatedDogAudits;
     clearDogShade(this.slot);
+    this.spray?.dispose();this.spray=undefined;this.thrown=undefined;
     this.motion?.dispose();this.motion=undefined;
     this.arrival=null;
   }

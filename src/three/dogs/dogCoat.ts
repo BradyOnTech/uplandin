@@ -3,7 +3,8 @@ import { englishSetterAppearance, isEnglishSetterCoatId } from './englishSetter'
 import { germanShorthairedPointerAppearance, type GspCoatId } from './germanShorthairedPointer';
 import { griffonAppearance, isGriffonCoatId } from './griffon';
 import type { DogSculptLevel, SculptDetail } from './dogSculpt';
-import { createCoatMotion, HAIR_REGIONS } from './generatedFollowThrough';
+import { hairCardStrands } from './dogHairCards';
+import { createCoatMotion, HAIR_REGIONS, type CoatMotion } from './generatedFollowThrough';
 
 /**
  * The sculpted dogs' coat: markings, hair, leather, eyes and mouth in one
@@ -58,6 +59,15 @@ uniform float coatBreath;
 #ifndef COAT_GSP
 uniform vec3 coatSwing[ ${HAIR_REGIONS.length} ];
 #endif
+/** Gaze (yaw, pitch) and lids; each leg's muscle and how far ahead its paw is. */
+uniform vec3 coatFace;
+uniform vec2 coatLimb[ 4 ];
+float coatBulge = 0.0;
+/** One muscle: a soft swelling of the skin at rest, and how it tips the light. */
+void coatMuscle( vec3 p, vec3 centre, vec3 reach, float high, inout vec3 slope ) {
+	vec3 q = ( p - centre ) / reach; float h = high * exp( - dot( q, q ) );
+	coatBulge += h; slope -= 2.0 * h * q / reach;
+}
 varying vec4 vCoatTangent;
 varying vec2 vCoatUv;
 varying vec3 vCoatBind;
@@ -65,6 +75,35 @@ varying vec3 vCoatLie;
 varying vec3 vCoatLieView;
 varying vec4 vCoatSurface;
 varying vec4 vCoatShade;`;
+
+/**
+ * Shoulder and thigh at work, in the bind pose, before the bones move it. The
+ * long head of the triceps and the two thigh muscles bunch under load with a
+ * hollow drawn between them; the blade slides back over the ribs as its leg
+ * reaches out, and forward as it drives.
+ */
+const MUSCLE = /* glsl */`
+{
+	vec3 p = position;
+	if ( coatSurface.y < 0.5 && p.y > 0.20 && p.z < 0.30 ) {
+		float side = p.x < 0.0 ? -1.0 : 1.0; p.x *= side; vec3 slope = vec3( 0.0 );
+		if ( p.z > -0.02 ) {
+			vec2 limb = coatLimb[ side < 0.0 ? 0 : 1 ]; float blade = 0.140 - 0.030 * limb.y;
+			coatMuscle( p, vec3( 0.096, 0.435, 0.135 ), vec3( 0.050, 0.070, 0.036 ), 0.0085 * limb.x, slope );
+			coatMuscle( p, vec3( 0.090, 0.505, 0.212 ), vec3( 0.050, 0.055, 0.030 ), 0.0060 * limb.x * ( 0.6 + 0.4 * max( limb.y, 0.0 ) ), slope );
+			coatMuscle( p, vec3( 0.082, 0.585, blade ), vec3( 0.050, 0.060, 0.020 ), 0.0055, slope );
+			coatMuscle( p, vec3( 0.082, 0.585, blade - 0.040 ), vec3( 0.050, 0.055, 0.017 ), -0.0045, slope );
+		} else {
+			vec2 limb = coatLimb[ side < 0.0 ? 2 : 3 ];
+			coatMuscle( p, vec3( 0.092, 0.445, COAT_HIP + 0.058 ), vec3( 0.055, 0.080, 0.032 ), 0.0085 * limb.x, slope );
+			coatMuscle( p, vec3( 0.086, 0.415, COAT_HIP - 0.030 ), vec3( 0.050, 0.085, 0.030 ), 0.0080 * limb.x * ( 1.0 - 0.35 * limb.y ), slope );
+			coatMuscle( p, vec3( 0.090, 0.420, COAT_HIP + 0.014 ), vec3( 0.050, 0.075, 0.013 ), -0.0060 * limb.x, slope );
+			coatMuscle( p, vec3( 0.060, 0.575, COAT_HIP + 0.020 ), vec3( 0.050, 0.036, 0.045 ), 0.0055 * limb.x, slope );
+		}
+		coatBulge *= COAT_LEAN; slope *= COAT_LEAN; slope.x *= side;
+		objectNormal = normalize( objectNormal - ( slope - objectNormal * dot( slope, objectNormal ) ) );
+	}
+}`;
 
 const FRAGMENT_PARS = /* glsl */`
 varying vec3 vCoatBind;
@@ -76,6 +115,7 @@ varying vec4 vCoatTangent;
 varying vec2 vCoatUv;
 uniform sampler2D coatRelief;
 uniform sampler2D coatLocks;
+uniform sampler2D coatStrands;
 uniform sampler3D coatNoise;
 uniform vec3 coatGround;
 uniform vec3 coatPrimary;
@@ -85,6 +125,9 @@ uniform vec3 coatNose;
 uniform vec3 coatIris;
 uniform vec4 coatKind; // roan, solid, blaze, tan
 uniform float coatGloss;
+uniform vec3 coatFace;
+/** How wet the coat is, and up to what height (bind pose). */
+uniform vec2 coatWater;
 /** What the light meets at this pixel, for the sunlight below. */
 vec3 coatStrandView = vec3( 0.0, 0.0, 1.0 );
 float coatSheen = 0.0;
@@ -196,7 +239,7 @@ vec3 coatPaint( vec3 p, float hair, float broad, float far ) {
 const MOTION = /* glsl */`
 {
 	float flank = smoothstep( 0.17, 0.04, position.z ) * smoothstep( -0.24, -0.09, position.z ) * smoothstep( 0.36, 0.43, position.y );
-	transformed += normalize( objectNormal ) * flank * ( 1.0 - 0.75 * max( normal.y, 0.0 ) ) * coatBreath;
+	transformed += normalize( objectNormal ) * ( coatBulge + flank * ( 1.0 - 0.75 * max( normal.y, 0.0 ) ) * coatBreath );
 	#ifndef COAT_GSP
 		float loose = coatShade.y;
 		if ( loose > 0.0 ) {
@@ -231,8 +274,19 @@ const COLOR = /* glsl */`
 vec3 coatP = vCoatBind, coatAlong = normalize( vCoatLie );
 float coatFootprint = max( length( dFdx( coatP ) ), length( dFdy( coatP ) ) );
 float coatFar = smoothstep( 0.0038, 0.0110, coatFootprint );
+#ifdef COAT_CARDS
+	// A ribbon is only where its strands are. Far off, where they run together, it thickens to hold its fullness.
+	const float coatEye = 0.0; vec2 strand = texture2D( coatStrands, vCoatUv ).rg, dot_ = vCoatUv * vec2( 512.0, 256.0 );
+	float blur = max( 0.0, 0.5 * log2( max( dot( dFdx( dot_ ), dFdx( dot_ ) ), dot( dFdy( dot_ ), dFdy( dot_ ) ) ) ) ), solid = strand.r * ( 1.0 + 0.24 * blur );
+	diffuseColor.a = clamp( ( solid - 0.5 ) / max( fwidth( solid ), 0.0001 ) + 0.5, 0.0, 1.0 );
+	if ( diffuseColor.a < 0.02 ) discard;
+	coatLock = vec3( mix( 0.30, 1.0, smoothstep( 0.45, 0.85, strand.r ) ), mix( strand.g, 0.55, smoothstep( 1.5, 4.0, blur ) ), 1.0 );
+#else
 float coatEye = step( 0.5, vCoatSurface.y );
+#endif
+#ifndef COAT_CARDS
 if ( coatEye < 0.5 ) coatLock = texture2D( coatLocks, vCoatUv ).rgb;
+#endif
 #ifdef COAT_LITE
 	float coatBroad = texture( coatNoise, coatP * 2.6 ).r;
 #else
@@ -262,18 +316,49 @@ if ( coatEye > 0.5 ) {
 	coatColor = mix( vec3( 0.006, 0.005, 0.005 ), iris, smoothstep( 0.34, 0.38, turned ) );
 	coatColor = mix( coatColor, vec3( 0.020, 0.013, 0.010 ), smoothstep( 0.86, 1.00, turned ) );
 	coatWet = 1.0;
+	// The lids are drawn on the eye itself: the upper comes down over it, the
+	// lower rises a little to meet it. Both are curved, and edged with leather.
+	vec3 eyeOut = normalize( vec3( sign( coatP.x ) * 0.58, 0.03, 0.81 ) ), eyeUp = normalize( vec3( 0.0, 1.0, 0.0 ) - eyeOut * eyeOut.y ), eyeAt = normalize( vCoatTangent.xyz );
+	float over = dot( eyeAt, eyeUp ), along = dot( eyeAt, cross( eyeUp, eyeOut ) ), arch = 1.0 - 1.1 * along * along;
+	float upper = mix( 0.62, -0.30, coatFace.z ) * arch, lower = mix( -0.62, -0.36, coatFace.z ) * arch, soft = max( fwidth( over ), 0.004 );
+	float lid = max( smoothstep( upper - soft, upper + soft, over ), 1.0 - smoothstep( lower - soft, lower + soft, over ) ), edge = min( abs( over - upper ), abs( over - lower ) );
+	vec3 lidWarm = coatPrimary;
+	#ifdef COAT_SETTER
+		lidWarm = mix( vec3( dot( lidWarm, vec3( 0.30, 0.59, 0.11 ) ) ), lidWarm, 0.66 ) * vec3( 0.95, 1.20, 1.08 );
+	#endif
+	vec3 lidColor = mix( lidWarm * ( 0.50 + 0.24 * fibre ), coatNose * 0.55, 1.0 - smoothstep( 0.03, 0.11, edge ) );
+	coatColor = mix( coatColor, lidColor, lid ); coatWet = mix( coatWet, 0.05, lid );
+	// The upper lid shades the eye beneath it.
+	coatColor *= 1.0 - 0.45 * ( 1.0 - lid ) * smoothstep( 0.22, 0.0, upper - over );
 }
 diffuseColor.rgb = coatColor * mix( 0.42, 1.0, coatOpen );
-coatWrap = 0.22 * ( 1.0 - max( vCoatSurface.x, vCoatSurface.z ) );
-coatSheen = coatGloss * ( 1.0 - vCoatSurface.x ) * ( 1.0 - vCoatSurface.z ) * coatOpen;`;
+#ifdef COAT_CARDS
+	// Sun comes through loose hair, most of it at the thin ends.
+	coatWrap = 0.95;
+#else
+	coatWrap = 0.22 * ( 1.0 - max( vCoatSurface.x, vCoatSurface.z ) );
+#endif
+coatSheen = coatGloss * ( 1.0 - vCoatSurface.x ) * ( 1.0 - vCoatSurface.z ) * coatOpen;
+if ( coatWater.x > 0.0 && coatEye < 0.5 ) {
+	// Soaked hair clings together, darker and slick, up to the water's mark.
+	float soaked = coatWater.x * ( 1.0 - smoothstep( coatWater.y - 0.05, coatWater.y + 0.04, coatP.y + ( coatFine - 0.5 ) * 0.08 ) ) * ( 1.0 - vCoatSurface.z );
+	diffuseColor.rgb *= 1.0 - soaked * ( 0.34 + 0.22 * ( 1.0 - coatLock.b ) ); coatSheen = mix( coatSheen, 0.75, soaked * 0.7 ); coatWet = max( coatWet, 0.16 * soaked );
+}`;
 
 const NORMAL = /* glsl */`
 coatStrandView = normalize( vCoatLieView );
+#ifdef COAT_CARDS
+{
+	// Seen from behind, a lock is lit as the far side of the same soft mass.
+	vec3 facing = normalize( vViewPosition ); normal = normalize( vNormal ); normal = normalize( normal - facing * min( dot( normal, facing ), 0.0 ) * 1.7 );
+}
+#else
 if ( coatEye < 0.5 ) {
 	vec3 relief = texture2D( coatRelief, vCoatUv ).xyz * 2.0 - 1.0;
 	vec3 along = normalize( vCoatTangent.xyz ), across = cross( normalize( vNormal ), along ) * vCoatTangent.w;
 	normal = normalize( along * relief.x * COAT_RELIEF + across * relief.y * COAT_RELIEF + normalize( vNormal ) * max( relief.z, 0.05 ) );
-}`;
+}
+#endif`;
 
 /** Sky along the edge of the coat, and the sky a wet eye always holds. */
 const EDGE = /* glsl */`
@@ -284,7 +369,7 @@ const EDGE = /* glsl */`
 	totalEmissiveRadiance += diffuseColor.rgb * edge * ( 0.12 + 0.14 * saturate( dot( normal, skyward ) ) ) * vCoatShade.x * ( 1.0 - coatEye );
 	if ( coatWet > 0.0 ) {
 		vec3 bounced = reflect( - coatView, normal );
-		totalEmissiveRadiance += vec3( 0.55, 0.66, 0.78 ) * ( coatEye > 0.5 ? smoothstep( 0.955, 0.985, dot( bounced, normalize( skyward + coatView * 0.75 ) ) ) * 0.42 + 0.012 : coatWet * 0.10 * smoothstep( 0.2, 1.0, dot( bounced, skyward ) ) );
+		totalEmissiveRadiance += vec3( 0.55, 0.66, 0.78 ) * ( coatEye > 0.5 ? smoothstep( 0.955, 0.985, dot( bounced, normalize( skyward + coatView * 0.75 ) ) ) * 0.42 * smoothstep( 0.2, 0.9, coatWet ) + 0.012 : coatWet * 0.10 * smoothstep( 0.2, 1.0, dot( bounced, skyward ) ) );
 	}
 }`;
 
@@ -294,24 +379,43 @@ const HAIR: Record<Pattern, { relief: string; streak: string }> = {
   SETTER: { relief: '1.0', streak: '0.50' },
   GRIFFON: { relief: '1.0', streak: '0.35' },
 };
+/** Where the hip lies along the dog (m, bind pose), and how plainly its muscles show through its coat. */
+const BUILD: Record<Pattern, { hip: string; lean: string }> = {
+  GSP: { hip: '-0.2714', lean: '1.40' },
+  SETTER: { hip: '-0.2823', lean: '0.86' },
+  GRIFFON: { hip: '-0.2787', lean: '0.54' },
+};
 
-export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: DogSculptLevel): THREE.MeshLambertMaterial {
+/** The painted coat of a sculpted dog; with `under`, the same coat on its ribbons of long hair, moved by the same motion. */
+export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: DogSculptLevel, under?: CoatMotion): THREE.MeshLambertMaterial {
   const paint = paintFor(coatId), hair = HAIR[paint.pattern], color = (hex: number) => ({ value: new THREE.Color(hex) });
   const material = new THREE.MeshLambertMaterial({ name: 'Dog coat' });
-  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', [`COAT_${paint.pattern}`]: '', COAT_RELIEF: hair.relief, COAT_STREAK: hair.streak,
-    COAT_FRAY: detail === 'lite' ? '0.012' : '0.05', ...(detail === 'lite' ? { COAT_LITE: '' } : {}) };
-  const motion = createCoatMotion(); material.userData.motion = motion;
+  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', COAT_HIP: BUILD[paint.pattern].hip, COAT_LEAN: BUILD[paint.pattern].lean, [`COAT_${paint.pattern}`]: '', COAT_RELIEF: hair.relief, COAT_STREAK: under ? '0.80' : hair.streak,
+    COAT_FRAY: detail === 'lite' ? '0.012' : '0.05', ...(detail === 'lite' ? { COAT_LITE: '' } : {}), ...(under ? { COAT_CARDS: '' } : {}) };
+  if (under) { material.name = 'Dog hair'; material.side = THREE.DoubleSide; material.alphaToCoverage = true;
+    // Its alpha says how much of a pixel a strand covers, and must not be left in the picture: the page would shine through the hair.
+    material.blending = THREE.CustomBlending; material.blendSrc = THREE.OneFactor; material.blendDst = THREE.ZeroFactor; material.blendSrcAlpha = THREE.ZeroFactor; material.blendDstAlpha = THREE.OneFactor;
+  }
+  const motion = under ?? createCoatMotion(); material.userData.motion = motion;
   const uniforms: Record<string, THREE.IUniform> = {
-    coatBreath: motion.breath, coatSwing: motion.swing,
-    coatRelief: { value: level.relief }, coatLocks: { value: level.hair }, coatNoise: { value: coatNoise() }, coatGround: color(paint.ground), coatPrimary: color(paint.primary), coatDeep: color(paint.deep), coatAccent: color(paint.accent),
+    coatBreath: motion.breath, coatSwing: motion.swing, coatFace: motion.face, coatLimb: motion.limb, coatWater: motion.water,
+    coatRelief: { value: level.relief }, coatLocks: { value: level.hair }, coatNoise: { value: coatNoise() }, ...(under ? { coatStrands: { value: hairCardStrands() } } : {}), coatGround: color(paint.ground), coatPrimary: color(paint.primary), coatDeep: color(paint.deep), coatAccent: color(paint.accent),
     coatNose: { value: new THREE.Color(paint.nose).lerp(new THREE.Color(paint.primary), paint.pattern === 'GSP' ? .42 : .10) }, coatIris: { value: new THREE.Color(paint.eye).multiplyScalar(paint.pattern === 'GRIFFON' ? .62 : .80) }, coatKind: { value: new THREE.Vector4(paint.roan, paint.solid, paint.blaze, paint.tan) }, coatGloss: { value: paint.gloss },
   };
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
     shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>${VERTEX_PARS}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>${MUSCLE}`)
       .replace('#include <skinnormal_vertex>', `#include <skinnormal_vertex>
 vCoatTangent = vec4( normalMatrix * ( skinMatrix * vec4( coatTangent.xyz, 0.0 ) ).xyz, coatTangent.w ); vCoatUv = coatUv;
-vCoatLieView = normalMatrix * ( skinMatrix * vec4( coatLie, 0.0 ) ).xyz;
+vec3 coatWay = coatLie;
+if ( coatSurface.y > 0.5 ) {
+	// An eye has no relief: it carries its own bind normal instead, for the lids, and its gaze is turned here.
+	vCoatTangent.xyz = normal; float turn = coatFace.x, lift = coatFace.y;
+	coatWay = vec3( coatWay.x, coatWay.y * cos( lift ) + coatWay.z * sin( lift ), coatWay.z * cos( lift ) - coatWay.y * sin( lift ) );
+	coatWay = vec3( coatWay.x * cos( turn ) + coatWay.z * sin( turn ), coatWay.y, coatWay.z * cos( turn ) - coatWay.x * sin( turn ) );
+}
+vCoatLieView = normalMatrix * ( skinMatrix * vec4( coatWay, 0.0 ) ).xyz;
 vCoatBind = position; vCoatLie = coatLie; vCoatSurface = coatSurface; vCoatShade = coatShade;`)
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>${MOTION}`);
 
@@ -321,6 +425,6 @@ vCoatBind = position; vCoatLie = coatLie; vCoatSurface = coatSurface; vCoatShade
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EDGE}`);
   };
-  material.customProgramCacheKey = () => `dog-coat-v6:${paint.pattern}:${detail}`;
+  material.customProgramCacheKey = () => `dog-coat-v7:${paint.pattern}:${detail}:${under ? 'cards' : 'skin'}`;
   return material;
 }

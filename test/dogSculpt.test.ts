@@ -11,7 +11,7 @@ const file = (breed: string) => {
   return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
 };
 /** What each quality may spend on one dog, in triangles. */
-const MOST = { high: 40_000, lite: 8_000 } as const;
+const MOST = { high: 46_000, lite: 9_500 } as const;
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -21,7 +21,7 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
   it.each(['high', 'lite'] as const)('has a whole, well-formed %s skin', detail => {
     const { geometry, skin, relief, hair } = sculpt.levels[detail], vertices = geometry.getAttribute('position').count, index = geometry.index!;
     expect(sculpt.breed).toBe(breed);
-    expect(index.count / 3).toBeLessThanOrEqual(MOST[detail]);
+    expect((index.count + (sculpt.levels[detail].cards?.index!.count ?? 0)) / 3).toBeLessThanOrEqual(MOST[detail]);
     expect(skin).toBeLessThan(index.count); expect(skin % 3).toBe(0);
     for (let i = 0; i < index.count; i++) if (index.getX(i) >= vertices) throw new Error('An index runs past the vertices');
     const normal = geometry.getAttribute('normal'), tangent = geometry.getAttribute('coatTangent'), bone = geometry.getAttribute('skinIndex'), weight = geometry.getAttribute('skinWeight') as THREE.BufferAttribute;
@@ -52,6 +52,21 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
       if (other) worst = Math.max(worst, ...own.map((w, b) => Math.abs(w - other[b]))); else seen.set(key, own);
     }
     expect(worst).toBeLessThanOrEqual(6);
+  });
+
+  it.each(['high', 'lite'] as const)('lays its long hair on in whole, well-hung ribbons on the %s dog', detail => {
+    const { cards } = sculpt.levels[detail];
+    // The shorthair has none.
+    if (breed === 'gsp') { expect(cards).toBeNull(); return; }
+    const at = cards!.getAttribute('position'), uv = cards!.getAttribute('coatUv'), surface = cards!.getAttribute('coatSurface'), weight = cards!.getAttribute('skinWeight') as THREE.BufferAttribute, bone = cards!.getAttribute('skinIndex'), index = cards!.index!;
+    expect(index.count).toBeGreaterThan(detail === 'high' ? 9_000 : 1_800);
+    for (let i = 0; i < index.count; i++) if (index.getX(i) >= at.count) throw new Error('An index runs past the vertices');
+    for (let i = 0; i < at.count; i++) {
+      expect(surface.getW(i)).toBe(1); expect(at.getY(i)).toBeGreaterThan(-.005);
+      let sum = 0; for (let k = 0; k < 4; k++) { sum += weight.array[i * 4 + k]; if (bone.getComponent(i, k) >= sculpt.bones.length) throw new Error('A weight names no bone'); } if (sum !== 255) throw new Error('Weights do not come to one');
+    }
+    // Each triangle keeps to one lock of the picture.
+    for (let i = 0; i < index.count; i += 3) { const tiles = [0, 1, 2].map(k => Math.min(3, Math.floor(uv.getX(index.getX(i + k)) * 4))); expect(new Set(tiles).size).toBe(1); }
   });
 
   it.each(['high', 'lite'] as const)('has all four legs whole in the %s skin', detail => {
@@ -94,7 +109,19 @@ describe.each(MODELED_BREED_IDS)('the sculpted %s', breed => {
       if (bone.getX(i) >= dog.skeleton.bones.length) throw new Error('A bone was not renumbered');
     }
     expect(low).toBeGreaterThan(-.02); expect(low).toBeLessThan(.03);
-    expect(dog.stats.triangles).toBe(dog.skin.geometry.index!.count / 3);
+    expect(dog.stats.triangles).toBe((dog.skin.geometry.index!.count + (dog.silk?.geometry.index!.count ?? 0)) / 3);
+    expect(dog.silk !== null).toBe(breed !== 'gsp');
+    // Its long hair answers the same breath and swing as its coat.
+    if (dog.silk) expect((dog.silk.material as THREE.Material).userData.motion).toBe(dog.coatMotion);
+    // Fine metalwork is for High; the webbing lies on the coat for both.
+    expect(dog.collarStats.triangles).toBeLessThan(detail === 'high' ? 3_400 : 700); expect(dog.collarStats.materials).toBe(detail === 'high' ? 2 : 1);
+    const band = dog.collar.geometry.getAttribute('position');
+    dog.collar.geometry.computeBoundingSphere(); const { center, radius } = dog.collar.geometry.boundingSphere!, neck: THREE.Triangle[] = [], corners = dog.skin.geometry.index!, corner = (k: number) => new THREE.Vector3().fromBufferAttribute(position, corners.getX(k));
+    for (let i = 0; i < corners.count; i += 3) if (corner(i).distanceTo(center) < radius + .05) neck.push(new THREE.Triangle(corner(i), corner(i + 1), corner(i + 2)));
+    const on = new THREE.Vector3(); let widest = 0;
+    for (let i = 0; i < band.count; i += 3) { p.fromBufferAttribute(band, i); let near = Infinity; for (const triangle of neck) near = Math.min(near, triangle.closestPointToPoint(p, on).distanceTo(p)); widest = Math.max(widest, near); }
+    // It rests on the ends of a griffon's wire.
+    expect(widest).toBeLessThan(breed === 'griffon' ? .022 : .012);
     // Another dog of the breed still finds the shared file as it was written.
     expect((sculpt.levels[detail].geometry.getAttribute('skinIndex').array as Uint8Array).reduce((a, b) => Math.max(a, b), 0)).toBeLessThan(sculpt.bones.length);
     dog.dispose();

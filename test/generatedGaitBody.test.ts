@@ -23,8 +23,9 @@ describe('the trunk over the stride', () => {
     expect(range('gallop', 'loin')).toBeGreaterThan(.3);
     expect(range('gallop', 'pitch')).toBeGreaterThan(.1);
     expect(range('canter', 'pitch')).toBeGreaterThan(.12);
-    expect(range('trot', 'pitch')).toBeLessThan(.03);
-    expect(range('trot', 'loin')).toBeLessThan(.05);
+    // A trot springs and swings through the loin, but its back stays far the leveller.
+    expect(range('trot', 'pitch')).toBeLessThan(.04); expect(range('trot', 'pitch')).toBeLessThan(range('canter', 'pitch') / 3);
+    expect(range('trot', 'loin')).toBeGreaterThan(.08); expect(range('trot', 'loin')).toBeLessThan(range('gallop', 'loin') / 2.5);
     // A trot lifts in each diagonal's short suspension; a walk barely rises.
     expect(range('trot', 'heave')).toBeGreaterThan(range('walk', 'heave'));
   });

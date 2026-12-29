@@ -413,6 +413,14 @@ body.touch-controls-active.touch-gun-held #touch-controls [data-action="reload"]
 /* A dog's milestone: its first point, its last season. */
 #dog-callout.milestone { padding:10px 20px; border:1px solid #e3c38a73; background:#3a2e17e8; color:#f6e6bd; font:400 21px/1.3 Georgia,serif; letter-spacing:.01em; }
 body.capture #dog-callout,body.field-paused #dog-callout { display:none; }
+/* A word for the dog, offered when it stands close and has nothing on. */
+/* Low enough to leave the dog's face in view: it is what the word is for. */
+#dog-praise { position:fixed; bottom:max(26px,env(safe-area-inset-bottom)); left:50%; transform:translateX(-50%); z-index:3; display:inline-flex; align-items:center; gap:9px; min-height:40px; padding:7px 15px; border:1px solid #f2ecd82e; border-radius:20px; background:#15241cc4; color:#f2ecd8; font-size:14px; box-shadow:0 4px 18px #0004; cursor:pointer; }
+#dog-praise[hidden],body.capture #dog-praise,body.field-paused #dog-praise { display:none; }
+body.touch-controls-active #dog-praise { min-height:48px; padding:10px 20px; background:#263d30e0; touch-action:manipulation; }
+body.touch-controls-active #dog-praise { bottom:max(74px,calc(env(safe-area-inset-bottom) + 62px)); left:calc((100vw - 252px) / 2); }
+@media (orientation:portrait) { body.touch-controls-active #dog-praise { bottom:max(256px,calc(env(safe-area-inset-bottom) + 238px)); left:50%; } }
+body.touch-controls-active #dog-praise kbd { display:none; }
 /* Touch: the controls hold the lower right. Centre the line in the free
    lower left in landscape; stack it above the controls in portrait. */
 body.touch-controls-active #dog-callout { bottom:max(18px,env(safe-area-inset-bottom)); left:calc((100vw - 252px) / 2); max-width:calc(100vw - 276px); }

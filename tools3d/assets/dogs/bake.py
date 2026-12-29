@@ -290,7 +290,7 @@ def build(dog, highs, faces, size):
     """(whole low dog, pictures) for one quality."""
     lows, fields = {}, {}
     for name in ('body', 'hair', 'head', 'jaw'):
-        if not faces[name] or name == 'hair' and dog.gsp: continue
+        if name == 'hair' and not len(dog.locks['body'].path): continue
         V, polys, field = low_piece(dog, name, faces[name]); I = triangles(V, polys); I = D.face_out(V, I, D.gradient(field, V, .0015)); V, I = D.compact(V, I); lows[name] = mesh_of('low-' + name, V, I, facing(V, I, field)); fields[name] = field
         print('dog', dog.breed, 'low', name, len(V), 'half vertices', len(polys), 'faces', sum(len(f) == 4 for f in polys), 'quads', flush=True)
     atlas(lows); pictures = bake(lows, highs, size); parts = []
@@ -305,7 +305,7 @@ def build(dog, highs, faces, size):
         for sign in (1, -1):
             flip = A(sign, 1, 1); P, M = V * flip, N * flip; J = I if sign > 0 else I[:, ::-1]; T = tangent * A(sign, 1, 1, sign)
             if name == 'jaw':
-                d, tongue, teeth = dog.jaw_field(P, True)[1]; p = to_head(P); below = dog.lip_line(p, .0012) - p[:, 1]; hairy = step(.004, .009, below) if dog.griffon else 0; wet = np.maximum(tongue < d + .0008, step(.0020, .0006, below) * (np.abs(d) < .003) * step(dog.z(.140), dog.z(.126), p[:, 2])).astype(F); tooth = (teeth < np.minimum(d, tongue) + .0004).astype(F); lip = step(.0075, .0030, below) * (1 - wet) * .7
+                d, tongue, teeth = dog.jaw_field(P, True)[1]; p = to_head(P); below = dog.lip_line(p, .0012) - p[:, 1]; hairy = step(.004, .009, below) if dog.griffon else 0; wet = np.maximum(tongue < d + .0008, step(.0020, .0006, below) * (np.abs(d) < .003) * step(dog.z(.153), dog.z(.145), p[:, 2])).astype(F); tooth = (teeth < np.minimum(d, tongue) + .0004).astype(F); lip = step(.0075, .0030, below) * (1 - wet) * .7
                 parts.append(D.Part(P, M, J, D.rigid(len(P), 'jaw'), unit(np.tile(A(0, -.6, -1), (len(P), 1))), bare=np.maximum(lip, tooth), mouth=np.maximum(wet, tooth), length=hairy, uv=uv, tangent=T))
             else:
                 found = dog.body_field(P, True)[1]; bare, mouth, _, ear = dog.surface(P, M, found); hang = np.full(len(P), float(name == 'hair'), F) if name != 'head' or not len(dog.locks[name].path) else step(.0060, .0005, dog.locks[name].field(mirror(P)))
