@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE]
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'three', 'assets')
-SPECIES = ('ringneck', 'ringneck:hen', 'bobwhite', 'chukar', 'hun')
+SPECIES = ('ringneck', 'ringneck:hen', 'bobwhite', 'chukar', 'hun', 'sharptail', 'prairie-chicken')
 SIZE = {'high': 2048, 'lite': 1024}
 
 
@@ -63,7 +63,7 @@ def halve(a):
 
 
 def build(species):
-    start = time.time(); bird = importlib.import_module(species.replace(':', '_')).Bird(); blocks, levels = Blocks(), []
+    start = time.time(); bird = importlib.import_module(species.replace(':', '_').replace('-', '_')).Bird(); blocks, levels = Blocks(), []
     colour, relief = bird.paint(); print('bird', species, 'painted', bird.laid, 'feathers', f'{time.time() - start:.0f}s', flush=True)
     for quality in ('high', 'lite'):
         parts = bird.parts(quality); c, r = (colour, relief) if quality == 'high' else (halve(colour), halve(relief))

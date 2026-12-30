@@ -52,6 +52,8 @@ class Bird:
     MESH = dict(high=(78, 40), lite=(34, 18))
     # Rows of feathers an even way apart over a steep breast; and a hanging wing kept off the body it hangs from.
     EVEN, HUG = False, False
+    # The eye's size against the pheasant's.
+    ORB = 1.
     # How the folded wing sits on the flank: its height drawn in by so much, and lifted by so much.
     FOLD = (1., 0.)
     # Whose colour the eyelids wear, as a place on the coat; and the legs beside the cock's.
@@ -269,10 +271,10 @@ class Bird:
         mesh.grid(both(P), self.uv('bill', np.broadcast_to(u, P.shape[:2]), np.broadcast_to(round_, P.shape[:2])).reshape(-1, 2), 1., closed=True, flip=True)
 
     def eyes(self, mesh, both, high):
-        r = .0033; out = unit(A(.96, .10, .24)); up = unit(A(0, 1, 0) - out * out[1]); P, disc = polar(self.eye - out * r * .60, np.cross(up, out), up, out, r, 6 if high else 3, 16 if high else 8, 1.45)
+        k = self.ORB; r = .0033 * k; wide, over, under = .00345 * k, .00175 * k, .00270 * k; out = unit(A(.96, .10, .24)); up = unit(A(0, 1, 0) - out * out[1]); P, disc = polar(self.eye - out * r * .60, np.cross(up, out), up, out, r, 6 if high else 3, 16 if high else 8, 1.45)
         a = np.linspace(0, 2 * np.pi, (15 if high else 9)); k = np.linspace(0, 2 * np.pi, 6 if high else 4); across = np.cross(up, out)
         # The lids: a soft rim round the eye, lower over the top of it than under.
-        ring = self.eye - out * .0002 + across * (np.cos(a) * .00345)[:, None] + up * (np.where(np.sin(a) > 0, .00175, .00270) * np.sin(a) + .0001)[:, None]; way = unit(across * np.cos(a)[:, None] + up * np.sin(a)[:, None]); fat = (.00062 + .00055 * np.clip(np.sin(a), 0, 1))[:, None, None]
+        ring = self.eye - out * .0002 + across * (np.cos(a) * wide)[:, None] + up * (np.where(np.sin(a) > 0, over, under) * np.sin(a) + .0001)[:, None]; way = unit(across * np.cos(a)[:, None] + up * np.sin(a)[:, None]); fat = (.00062 + .00055 * np.clip(np.sin(a), 0, 1))[:, None, None]
         lid = ring[:, None] + (way[:, None] * np.cos(k)[None, :, None] + out * np.sin(k)[None, :, None]) * fat
         for side in (1, -1): mesh.grid(both((lid * A(side, 1, 1)).astype(F)), np.tile(self.uv('body', *self.LID), (lid.shape[0] * lid.shape[1], 1)), np.broadcast_to((.45 + .35 * np.clip(np.sin(k), 0, 1))[None, :, None], lid.shape).astype(F), flip=side > 0)
         for side in (1, -1): mesh.grid(both((P * A(side, 1, 1)).astype(F)), self.uv('eye', .5 + disc[..., 0] * .5, .5 + disc[..., 1] * .5).reshape(-1, 2), 1., flip=side < 0)

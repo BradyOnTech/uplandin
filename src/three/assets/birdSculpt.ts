@@ -4,6 +4,8 @@ import ringneckHenUrl from './bird-ringneck-hen.bin?url';
 import bobwhiteUrl from './bird-bobwhite.bin?url';
 import chukarUrl from './bird-chukar.bin?url';
 import hunUrl from './bird-hun.bin?url';
+import sharptailUrl from './bird-sharptail.bin?url';
+import prairieChickenUrl from './bird-prairie-chicken.bin?url';
 
 /**
  * The sculpted gamebirds (tools3d/assets/birds/build_birds.py): the same parts
@@ -12,7 +14,7 @@ import hunUrl from './bird-hun.bin?url';
  * field waits a moment for them; if they never arrive, the bird keeps the body
  * gamebird.ts gave it.
  */
-export type SculptedBirdId = 'ringneck' | 'ringneck:hen' | 'bobwhite' | 'chukar' | 'hun';
+export type SculptedBirdId = 'ringneck' | 'ringneck:hen' | 'bobwhite' | 'chukar' | 'hun' | 'sharptail' | 'prairie-chicken';
 export type SculptDetail = 'high' | 'lite';
 type PartName = 'body' | 'wing' | 'tail' | 'legs' | 'legL' | 'legR';
 interface PartHeader {
@@ -83,13 +85,14 @@ function develop(level: BirdSculptLevel): Promise<boolean> {
   return Promise.all([decode(level.colour), decode(level.relief)]).then(() => true, () => false);
 }
 
-const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl, 'ringneck:hen': ringneckHenUrl, bobwhite: bobwhiteUrl, chukar: chukarUrl, hun: hunUrl };
+const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl, 'ringneck:hen': ringneckHenUrl, bobwhite: bobwhiteUrl, chukar: chukarUrl, hun: hunUrl, sharptail: sharptailUrl, 'prairie-chicken': prairieChickenUrl };
 /** Where a sculpt's tail and legs hang from the body (y, z), model metres. */
 export interface BirdMounts { tail: readonly [number, number]; hips: readonly [number, number] }
 const PHEASANT_MOUNTS: BirdMounts = { tail: [.004, -.085], hips: [-.021, -.012] };
 export const SCULPT_MOUNTS: Readonly<Record<SculptedBirdId, BirdMounts>> = {
   ringneck: PHEASANT_MOUNTS, 'ringneck:hen': PHEASANT_MOUNTS, bobwhite: { tail: [.006, -.072], hips: [-.029, -.010] },
   chukar: { tail: [.0068, -.0815], hips: [-.0325, -.0115] }, hun: { tail: [.0067, -.0806], hips: [-.0325, -.0112] },
+  sharptail: { tail: [.0073, -.0878], hips: [-.0345, -.0122] }, 'prairie-chicken': { tail: [.0073, -.0878], hips: [-.0345, -.0122] },
 };
 export const isSculptedBird = (id: string): id is SculptedBirdId => id in URLS;
 const pending = new Map<SculptedBirdId, Promise<BirdSculpt | null>>();
