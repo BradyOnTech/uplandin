@@ -430,9 +430,9 @@ engine.start(fieldInterface.loading).then((started) => {
       };
     },
   };
-  // The dog is dressed before the field opens; then two settle frames, so
+  // The dog and the ground's birds are dressed before the field opens; then two settle frames, so
   // shadows and fog are warm before any capture.
-  void Promise.all(dogSystems.map(system => system.dressed)).then(() => readyFirstPicture(engine.ctx.renderer, engine.ctx.scene, engine.ctx.camera,
+  void Promise.all([...dogSystems.map(system => system.dressed), engine.ctx.get<BirdsSystem>('birds').dressed]).then(() => readyFirstPicture(engine.ctx.renderer, engine.ctx.scene, engine.ctx.camera,
     screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null)).then(() => requestAnimationFrame(() => requestAnimationFrame(() => {
     engine.renderOnce();
     fieldInterface.ready();

@@ -46,6 +46,19 @@ export function pheasantTailFan(airMs:number,gliding:boolean):number {
   return gliding ? .3 : .1+.85*Math.exp(-Math.max(0,airMs)/800);
 }
 
+/** How far the head comes down to level as the body climbs, as a share of the limp neck's bend.
+ * The bird looks where it is going, not up its own back. */
+export function pheasantHeadLevel(pitchUp:number):number {
+  return .52*THREE.MathUtils.clamp(pitchUp/1.1,0,1);
+}
+
+/** How far the hand bends up under the bird's weight: hard on the downstroke, a little on set wings. */
+export function pheasantWingLoad(seconds:number,hz:number,phaseOffset:number,gliding:boolean):number {
+  if (gliding) return .22;
+  const drive=THREE.MathUtils.smoothstep(-Math.cos(pheasantWingPhase(seconds,hz,phaseOffset)),.05,.95);
+  return drive*(.55+.45*Math.exp(-Math.max(0,seconds)/.55));
+}
+
 /** Same launch cadence as flight, with a narrow recovery and broad drive.
  * Values depend only on the flight clock, so pause and capture agree. */
 export function pheasantWingbeat(seconds:number,hz:number,climb:number,phaseOffset=0):{angle:number;recovery:number} {
