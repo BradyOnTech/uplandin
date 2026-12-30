@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "e506634",
+      "notes": [
+        "The bobwhite quail is remade from photos of real birds, with its white brow and bib, short crest and scalloped breast",
+        "Quail now hold their heads level as they climb, and hang limp in the dog's mouth"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "84d6d16",
       "notes": [
         "The hen pheasant is remade from photos of real birds, with every feather laid on one by one",
