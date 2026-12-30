@@ -2,6 +2,15 @@
   "about": "What changed in each release, newest first. Before pushing to main, run npm run release-notes: it adds the subjects of the player-facing commits since the last release. Edit the lines freely, then commit this file with the release.",
   "releases": [
     {
+      "date": "2026-12-30",
+      "through": "8eac9a6",
+      "notes": [
+        "The rooster pheasant is remade from photos of real birds, with every feather laid on one by one",
+        "He climbs with his head level and his wingtips bending on each beat, and his neck shines green and blue as he turns",
+        "He flies the same and is no easier or harder to hit"
+      ]
+    },
+    {
       "date": "2026-12-29",
       "through": "c3bd6f6",
       "notes": [
