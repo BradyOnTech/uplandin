@@ -44,7 +44,8 @@ export function parseTraining(search: string): TrainingConfig | null {
     seed: Number.isSafeInteger(seed) && seed >= 0 && seed <= 0xffffffff ? seed : 9107 };
 }
 
-export const TRAINING_WEEKLY_SKILL_XP = 16;
+/** Practice brings a dog on, but its seasons in the field make it. */
+export const TRAINING_WEEKLY_SKILL_XP = 10;
 export const TRAINING_WEEKLY_DOG_XP = 8;
 export const TRAINING_RECORD_KEY = 'uplandin.training.records.v1';
 export interface TrainingRoundResult { drill: TrainingDrill; score: number; seconds: number; completed: boolean; note: string }

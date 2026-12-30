@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE]
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'three', 'assets')
-SPECIES = ('ringneck',)
+SPECIES = ('ringneck', 'ringneck:hen')
 SIZE = {'high': 2048, 'lite': 1024}
 
 
@@ -72,7 +72,7 @@ def build(species):
         for key, pixels, q in (('colour', c, 84), ('relief', r, 82)):
             data = picture(pixels, q, f'{species.replace(":", "_")}-{quality}-{key}'); found[key] = [blocks.add(data), len(data)]
         levels.append(found)
-    text = json.dumps({'species': species, 'span': bird.SPAN, 'levels': levels}, separators=(',', ':')).encode(); text += b' ' * (-(len(text) + 8) % 4)
+    text = json.dumps({'species': species, 'span': round(bird.SPAN * bird.SCALE, 6), 'levels': levels}, separators=(',', ':')).encode(); text += b' ' * (-(len(text) + 8) % 4)
     path = os.path.join(OUT, f'bird-{species.replace(":", "-")}.bin')
     with open(path, 'wb') as f: f.write(b'UPBD' + struct.pack('<I', len(text)) + text + bytes(blocks.data))
     print('bird', species, 'written', os.path.getsize(path), f'{time.time() - start:.0f}s', flush=True)

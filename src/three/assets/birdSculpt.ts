@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import ringneckUrl from './bird-ringneck.bin?url';
+import ringneckHenUrl from './bird-ringneck-hen.bin?url';
 
 /**
  * The sculpted gamebirds (tools3d/assets/birds/build_birds.py): the same parts
@@ -8,7 +9,7 @@ import ringneckUrl from './bird-ringneck.bin?url';
  * field waits a moment for them; if they never arrive, the bird keeps the body
  * gamebird.ts gave it.
  */
-export type SculptedBirdId = 'ringneck';
+export type SculptedBirdId = 'ringneck' | 'ringneck:hen';
 export type SculptDetail = 'high' | 'lite';
 type PartName = 'body' | 'wing' | 'tail' | 'legs' | 'legL' | 'legR';
 interface PartHeader {
@@ -79,7 +80,7 @@ function develop(level: BirdSculptLevel): Promise<boolean> {
   return Promise.all([decode(level.colour), decode(level.relief)]).then(() => true, () => false);
 }
 
-const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl };
+const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl, 'ringneck:hen': ringneckHenUrl };
 export const isSculptedBird = (id: string): id is SculptedBirdId => id in URLS;
 const pending = new Map<SculptedBirdId, Promise<BirdSculpt | null>>();
 

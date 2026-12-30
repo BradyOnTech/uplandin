@@ -3,7 +3,7 @@ import { getArea } from '../src/game/areas';
 import type { Bird } from '../src/game/birds';
 import { getBreed } from '../src/game/breeds';
 import { Dog, type DogEnv } from '../src/game/dog';
-import { developDog, developmentForLevel } from '../src/game/dogDevelopment';
+import { developDog, developmentForLevel, SKILL_XP_CAP } from '../src/game/dogDevelopment';
 import { searchCharacter, searchFatigue } from '../src/game/dogSearch';
 import { DOG_RANGES } from '../src/game/dogRange';
 import { mulberry32 } from '../src/game/math';
@@ -85,7 +85,7 @@ describe('dog search character', () => {
     const breed = getBreed('gsp');
     const fresh = searchCharacter({ breed, level: 1, development: developmentForLevel(1) });
     const handled = searchCharacter({
-      breed, level: 1, development: developDog(developmentForLevel(1), { handling: 180 }).development,
+      breed, level: 1, development: developDog(developmentForLevel(1), { handling: SKILL_XP_CAP }).development,
     });
     expect(handled.independence).toBeGreaterThan(fresh.independence);
     expect(handled.castWidth).toBeGreaterThan(fresh.castWidth);

@@ -8,7 +8,7 @@ import { build3DPreparationHref, createThreeHuntSetup } from '../src/game/gamepl
 import { HuntSimulation } from '../src/game/huntSimulation';
 import { dist, mulberry32 } from '../src/game/math';
 import { createHunt, emptyDogWork } from '../src/game/state';
-import { parseTraining, readTrainingRecord, recordTraining, settleTraining, TRAINING_DRILLS, trainingBudget, trainingRecordId, TrainingSession, trainingStage, type TrainingConfig, type TrainingDrill, type TrainingResult } from '../src/game/training';
+import { parseTraining, readTrainingRecord, recordTraining, settleTraining, TRAINING_DRILLS, TRAINING_WEEKLY_SKILL_XP, trainingBudget, trainingRecordId, TrainingSession, trainingStage, type TrainingConfig, type TrainingDrill, type TrainingResult } from '../src/game/training';
 import { PROPERTY_PX_TO_M } from '../src/game/worldUnits';
 
 const area = getArea('quail-fields');
@@ -23,7 +23,7 @@ describe('training rewards and isolation', () => {
   it('limits all drills together per dog and career week, with idempotent settlement', () => {
     const { career, dog } = addDogToKennel(emptyCareer(), 'Sage', 'gsp');
     const first = settleTraining(career, dog.id, result(), career.date);
-    expect(DOG_SKILLS.reduce((n, key) => n + first.gained[key], 0)).toBeCloseTo(16);
+    expect(DOG_SKILLS.reduce((n, key) => n + first.gained[key], 0)).toBeCloseTo(TRAINING_WEEKLY_SKILL_XP);
     expect(first.career.hunts).toBe(0); expect(first.career.hunter).toEqual(career.hunter);
     expect(awaitsFirstPoint(first.career.kennel[0])).toBe(true);
     expect(first.career.date).toEqual(career.date); expect(first.career.kennel[0].firstPoint).toBeUndefined();
@@ -31,7 +31,7 @@ describe('training rewards and isolation', () => {
     const repeat = settleTraining(first.career, dog.id, result('career', 'two'), career.date);
     expect(repeat.dogXp).toBe(0); expect(repeat.gained.scent).toBe(0);
     const nextWeek = advanceCareerWeeks(repeat.career, 1);
-    expect(trainingBudget(nextWeek.kennel[0], nextWeek.date).skillXp).toBe(16);
+    expect(trainingBudget(nextWeek.kennel[0], nextWeek.date).skillXp).toBe(TRAINING_WEEKLY_SKILL_XP);
     expect(settleTraining(nextWeek, dog.id, result('career', 'three'), nextWeek.date).gained.scent).toBeGreaterThan(0);
   });
   it('rejects career rewards for quick sessions, retired dogs, and stale calendar sessions', () => {

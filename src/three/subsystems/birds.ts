@@ -668,7 +668,7 @@ export class BirdsSystem implements Subsystem {
     }
     // Their sculpted bodies follow; the field opens once they are on, or without them.
     if (typeof fetch === 'function') {
-      const wanted = [...new Set(this.hunt.areaConfig().speciesMix.map(({ speciesId }) => speciesId))].filter(isSculptedBird);
+      const wanted = [...new Set(this.hunt.areaConfig().speciesMix.flatMap(({ speciesId }) => [speciesId, `${speciesId}:hen`]))].filter(isSculptedBird);
       const worn = wanted.map(id => loadBirdSculpt(id, this.detail).then(sculpt => { if (sculpt && !signal.aborted) this.wearSculpt(id, sculpt); }));
       const late = new Promise<void>(done => setTimeout(done, SCULPT_LIMIT_MS));
       if (worn.length) this.dressed = Promise.race([Promise.all(worn).then(() => undefined), late]).catch(() => undefined);

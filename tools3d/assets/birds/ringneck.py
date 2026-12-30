@@ -1,4 +1,4 @@
-"""The ring-necked pheasant, cock."""
+"""The ring-necked pheasant, cock: and the frame his hen is built on (ringneck_hen.py)."""
 import numpy as np
 from form import A, F, Mesh, Skin, lump, mix, outline, polar, round_loop, smin, spline, step, unit
 from plumage import Atlas, Sheet, Vane, band, flat, ink, loose, noise, noise2, quill, tint
@@ -29,6 +29,19 @@ def full(c, like): return np.tile(np.asarray(c, F), like.shape + (1,)).astype(F)
 class Bird:
     SPAN, CHORD, SECONDARY, SHOULDER, SPUR = .236, 1.14, .088, (.0339, .0168, .03696), True
     TAIL = dict(long=(.345, .318, .270, .216, .168, .130, .102, .082, .068), wide=.0112, gap=.0024, closed=.020, open=.098, roof=.75, bow=.045)
+    # The whole bird beside the cock's size; the measurements here are all taken at his.
+    SCALE = 1.
+    NECK = [(.078, .0262, .0205), (.092, .0335, .0165), (.106, .0397, .0144), (.120, .0446, .0142), (.131, .0476, .0152)]
+    # Bill (length, thickness), and the colours of the face under its feathers, the thigh, the bill, the scales and the eye.
+    # How proud the feathers of the neck and of the body stand, and how ragged the neck's are.
+    PROUD, DOWNY = (.040, .050), 0.
+    # The feathers that stand free: where on the coat each takes its colours from (z, up), and how ragged it is.
+    LOOSE = (('mantle', 0., .7, 61, .25), ('flank', -.01, -.1, 62, .30), ('breast', .035, -.3, 63, .2), ('rump', -.075, .85, 64, .75), ('rust', -.080, .30, 65, .9), ('dark', -.02, -.95, 66, .6))
+    LOOSE_H = {}
+    # What shows wherever two feathers do not quite meet.
+    BASE = (.12, .09, .07)
+    BEAK, FACE, THIGH = (1., 1.), GREEN * .7, (ink(0x7d5230), SOOT, ink(0xa9793f))
+    HORN = dict(bill=(0xb5ab8c, 0x7f7a66, 0xddd3b4), shank=(0x8c8272, 0x6f675c), toe=(0x8a8070, 0x6c6458), iris=(0xb8792c, 0xdcae5a, 0x6a3512))
 
     # --- the form
     def along(self, s): return spline(s, (0, .10, .30, .50, .60, .80, 1), (-.112, -.090, -.030, .040, .076, .122, .1605))
@@ -46,15 +59,17 @@ class Bird:
         trunk = smin(trunk, lump(P, (.031, .012, .034), (.0105, .0130, .022)), .009)            # shoulders
         trunk = smin(trunk, lump(P, (.021, -.016, -.026), (.0165, .0190, .038), -.38), .016)    # thighs
         trunk = smin(trunk, lump(P, (0, .012, -.066), (.0215, .0170, .034)), .012)              # rump
-        neck = np.full(z.shape, 1e3, F); path = [(.078, .0262, .0205), (.092, .0335, .0165), (.106, .0397, .0144), (.120, .0446, .0142), (.131, .0476, .0152)]
+        neck = np.full(z.shape, 1e3, F); path = self.NECK
         for (z0, y0, r0), (z1, y1, r1) in zip(path, path[1:]):
             bz, by = z1 - z0, y1 - y0; t = np.clip(((z - z0) * bz + (y - y0) * by) / (bz * bz + by * by), 0, 1)
             neck = np.minimum(neck, np.sqrt((x * 1.04) ** 2 + (y - y0 - by * t) ** 2 + (z - z0 - bz * t) ** 2) - (r0 + (r1 - r0) * t))
+        return smin(smin(trunk, neck, .012), self.skull(P), .007)
+
+    def skull(self, P):
         head = lump(P, (0, .0505, .1385), (.0150, .0128, .0185), .06); head = smin(head, lump(P, (0, .0490, .1500), (.0088, .0082, .0135), .16), .006)
         head = smin(head, lump(P, (.0058, .0600, .1385), (.0048, .0030, .0120), .05), .0035)    # brows either side of a flat crown
         cheek = lump(P, (.0098, .0475, .1405), (.0050, .0088, .0098)); lobe = lump(P, (.0112, .0392, .1435), (.0034, .0098, .0078), .10); head = smin(smin(head, cheek, .004), lobe, .0024)
-        head = -smin(-head, lump(P, (.0172, EYE[1], EYE[0]), (.0030, .0036, .0042)), .0018)     # the eye's socket
-        return smin(smin(trunk, neck, .012), head, .007)
+        return -smin(-head, lump(P, (.0172, EYE[1], EYE[0]), (.0030, .0036, .0042)), .0018)     # the eye's socket
 
     def __init__(self):
         self.skin = Skin(self); self.atlas = Atlas(SIZE); self.laid = 0
@@ -99,7 +114,7 @@ class Bird:
     def coat(self):
         """Every feather of the body, tail first."""
         cell = CELLS['body']; w, h = cell[2:]; s = np.tile((np.arange(w) + .5) / w, (h, 1)); t = np.repeat(((np.arange(h) + .5) / h)[:, None], w, 1); P = self.skin.at(s.ravel(), t.ravel()).reshape(h, w, 3)
-        sheet = Sheet(cell, P, wrap=True, base=(.12, .09, .07)); ahead = step(.140, .150, P[..., 2]); sheet.colour = tint(sheet.colour, GREEN * .7, ahead); rng = np.random.default_rng(4); fine = np.linspace(0, 1, 4001); zs = self.along(fine); turns = np.linspace(0, 1, 257); place = lambda z: float(np.interp(z, zs, fine)); found = []; at = -.110; row = 0
+        sheet = Sheet(cell, P, wrap=True, base=self.BASE); ahead = step(.140, .150, P[..., 2]); sheet.colour = tint(sheet.colour, self.FACE, ahead); rng = np.random.default_rng(4); fine = np.linspace(0, 1, 4001); zs = self.along(fine); turns = np.linspace(0, 1, 257); place = lambda z: float(np.interp(z, zs, fine)); found = []; at = -.110; row = 0
         while at < .1602:
             ring = self.skin.at(np.full(257, place(at)), turns); run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]); long0 = self.size(at, 0.); count = max(5, int(round(run[-1] / (long0 * .56)))); _, level, top, bottom = [float(v) for v in self.skin.section(at)]
             for i in range(count):
@@ -110,7 +125,7 @@ class Bird:
         for z, up, long, s1, t0, p, a, b, n, seed in sorted(found, key=lambda f: f[0]):
             # Feathers sweep back, and down round the flanks towards the tail.
             fall = .22 * (1 - abs(up)) * float(step(.05, -.02, z)); down = unit(np.cross(n, np.cross(A(0, -1, 0), n))); dir = unit(-a + down * fall); neck = z > .0845; soft = float(step(-.030, -.070, z)) * .55 + float(step(-.5, -.9, up)) * .3 + .10
-            sheet.lay(t0 * h, s1 * w, dir, unit(np.cross(n, dir)), long, long * (.40 if neck else .47), self.contour, thick=.040 if neck else .050, hairy=soft, seed=float(seed), facts=dict(z=z, up=up))
+            sheet.lay(t0 * h, s1 * w, dir, unit(np.cross(n, dir)), long, long * (.40 if neck else .47), self.contour, thick=self.PROUD[0] if neck else self.PROUD[1], hairy=soft + (self.DOWNY if neck else 0), seed=float(seed), facts=dict(z=z, up=up))
         self.face(sheet); self.laid += sheet.laid; self.atlas.put(sheet, strength=1.15)
 
     def face(self, sheet):
@@ -172,19 +187,23 @@ class Bird:
             return paint
         put('tail0', quill(C['tail0'], .345, .0112, tail(27, 0), 51, slant=1.0, worn=.5)); put('tail1', quill(C['tail1'], .300, .0108, tail(24, .4), 53, slant=1.0, worn=.5)); put('tail2', quill(C['tail2'], .140, .0098, tail(12, .7), 55, slant=1.0))
 
-        # Loose feathers, coloured as their neighbours in the coat are.
-        for name, z, up, seed, hairy in (('mantle', 0., .7, 61, .25), ('flank', -.01, -.1, 62, .30), ('breast', .035, -.3, 63, .2), ('rump', -.075, .85, 64, .75), ('rust', -.080, .30, 65, .9), ('dark', -.02, -.95, 66, .6)):
-            put(name, loose(C[name], .024, .0095, (lambda z, up: lambda q: self.like(q, z, up))(z, up), seed, hairy))
         put('tuft', loose(C['tuft'], .020, .0036, lambda q: (tint(tint(full(GREEN, q.u), TEAL, q.strand * .5), BLACK, .45 + step(.6, 0, q.v) * .4), .40), 67, .35))
-        put('vent', loose(C['vent'], .026, .0095, lambda q: (tint(full(RUST, q.u), SOOT, step(.6, .2, q.v) * .5), .22), 68, .9)); self.thigh(); self.horn(); return self.atlas.colour, self.atlas.relief
+        put('vent', loose(C['vent'], .026, .0095, lambda q: (tint(full(RUST, q.u), SOOT, step(.6, .2, q.v) * .5), .22), 68, .9)); return self.finish()
 
-    def like(self, q, z, up):
+    def finish(self):
+        """Loose feathers, coloured as their neighbours in the coat are; then thigh, bill, scales and eye."""
+        C = CELLS
+        for name, z, up, seed, hairy in self.LOOSE:
+            self.atlas.set(C[name], *loose(C[name], .024, .0095, (lambda z, up, h: lambda q: self.like(q, z, up, h))(z, up, self.LOOSE_H.get(name, .4)), seed, hairy))
+        self.thigh(); self.horn(); return self.atlas.colour, self.atlas.relief
+
+    def like(self, q, z, up, h):
         """The coat's own colours at a place, on a feather standing free."""
-        shape = q.u.shape; c, g = self.contour(Vane(u=q.u.ravel(), v=q.v.ravel(), e=q.e.ravel(), strand=q.strand.ravel(), z=z, up=up, h=.4, h2=.5, long=q.long)); return c.reshape(shape + (3,)), g.reshape(shape)
+        shape = q.u.shape; c, g = self.contour(Vane(u=q.u.ravel(), v=q.v.ravel(), e=q.e.ravel(), strand=q.strand.ravel(), z=z, up=up, h=h, h2=.5, long=q.long)); return c.reshape(shape + (3,)), g.reshape(shape)
 
     def thigh(self):
         """Along this cell is down the leg, so its feathers lie along it."""
-        paint = lambda q: (tint(full(mix(ink(0x7d5230), SOOT, .35 + q.h * .4), q.u), ink(0xa9793f), step(.55, .95, q.e) * .5), np.full(len(q.u), .2, F)); w, h = CELLS['thigh'][2:]; sheet = Sheet(CELLS['thigh'], flat(CELLS['thigh'], .034, .050)); rng = np.random.default_rng(5); n = 0
+        one, two, hem = self.THIGH; paint = lambda q: (tint(full(mix(one, two, .35 + q.h * .4), q.u), hem, step(.55, .95, q.e) * .5), np.full(len(q.u), .2, F)); w, h = CELLS['thigh'][2:]; sheet = Sheet(CELLS['thigh'], flat(CELLS['thigh'], .034, .050)); rng = np.random.default_rng(5); n = 0
         for col in range(12, -2, -1):
             for i in range(9): n += 1; sheet.lay((i + (col % 2) * .5 + rng.uniform(-.12, .12)) / 8.5 * h, max(0, col / 12 * w), A(1, 0, 0), A(0, 1, 0), .0095, .0036, paint, hairy=.6, seed=float(n))
         self.laid += sheet.laid; self.atlas.put(sheet)
@@ -196,14 +215,14 @@ class Bird:
 
         def grid(name): w, h = CELLS[name][2:]; return np.tile((np.arange(w) + .5) / w, (h, 1)).astype(F), np.repeat(((np.arange(h) + .5) / h)[:, None], w, 1).astype(F)
         # Bill: v runs round it from below; the gape is a little under halfway up each side.
-        u, v = grid('bill'); side = 1 - np.abs(v - .5) * 2; grain = noise2(u * 26, v * 70, 2); c = tint(full(ink(0xb5ab8c), u), ink(0x7f7a66), step(.30, 0, u) * .7); c = tint(c, ink(0xddd3b4), step(.45, .95, u) * .6) * (.90 + .2 * grain)[..., None]
+        u, v = grid('bill'); side = 1 - np.abs(v - .5) * 2; grain = noise2(u * 26, v * 70, 2); bill = [ink(k) for k in self.HORN['bill']]; c = tint(full(bill[0], u), bill[1], step(.30, 0, u) * .7); c = tint(c, bill[2], step(.45, .95, u) * .6) * (.90 + .2 * grain)[..., None]
         gape = np.exp(-((side - .44 - .06 * u) / .022) ** 2) * step(1, .86, u); nose = np.exp(-(((u - .235) / .062) ** 2 + ((side - .70) / .035) ** 2)); flap = np.exp(-(((u - .20) / .11) ** 2 + ((side - .77) / .07) ** 2))
         c = tint(tint(c, ink(0x3a2c22), gape * .9), ink(0x2c211a), step(.45, .75, nose) * .95); place('bill', c, -gape * .0006 - nose * .0007 + flap * .0006 + grain * .00005, .024, .036, .40)
         # Shank: broad plates down the front, small scales behind. Toes: a plate to each joint's width.
         near = lambda f: np.minimum(f % 1, 1 - f % 1); u, v = grid('shank'); front = step(.30, .16, near(v - .25)); small = np.minimum(near(u * 34), near(v * 11 + (np.floor(u * 34) % 2) * .5)); cut = mix(step(.22, .02, small), step(.10, .01, near(u * 15)), front)
-        place('shank', tint(mix(ink(0x8c8272), ink(0x6f675c), noise2(u * 8, v * 5, 4)[..., None]), ink(0x3d352d), cut * .75), -cut * .00022, .028, .015, .28)
-        u, v = grid('toe'); cut = step(.14, .01, near(u * 17)); place('toe', tint(mix(ink(0x8a8070), ink(0x6c6458), noise2(u * 9, v * 4, 6)[..., None]), ink(0x3b332c), cut * .7), -cut * .00016, .018, .010, .28)
-        u, v = grid('eye'); r = np.hypot(u - .5, v - .5) * 2; a = np.arctan2(v - .5, u - .5); ray = noise(a * 14 + 40, 3) * .6 + noise(a * 37 + 90, 5) * .4; c = tint(full(ink(0xb8792c), u), ink(0xdcae5a), band(r, .58, .07, .12) * .60 * (.6 + .4 * ray)); c = tint(c, ink(0x6a3512), step(.72, .88, r) * .85)
+        place('shank', tint(mix(*[ink(k) for k in self.HORN['shank']], noise2(u * 8, v * 5, 4)[..., None]), ink(0x3d352d), cut * .75), -cut * .00022, .028, .015, .28)
+        u, v = grid('toe'); cut = step(.14, .01, near(u * 17)); place('toe', tint(mix(*[ink(k) for k in self.HORN['toe']], noise2(u * 9, v * 4, 6)[..., None]), ink(0x3b332c), cut * .7), -cut * .00016, .018, .010, .28)
+        u, v = grid('eye'); r = np.hypot(u - .5, v - .5) * 2; a = np.arctan2(v - .5, u - .5); ray = noise(a * 14 + 40, 3) * .6 + noise(a * 37 + 90, 5) * .4; iris = [ink(k) for k in self.HORN['iris']]; c = tint(full(iris[0], u), iris[1], band(r, .58, .07, .12) * .60 * (.6 + .4 * ray)); c = tint(c, iris[2], step(.72, .88, r) * .85)
         c = tint(tint(c, ink(0x070504), step(.45, .41, r)), ink(0x1a100c), step(.92, .98, r)); place('eye', c, np.zeros_like(u), 1, 1, .50)
 
     # --- the parts
@@ -222,8 +241,8 @@ class Bird:
         P[:, -1] = P[:, 0]; mesh.grid(both(P), UV.reshape(-1, 2), 1., closed=True); self.beak(mesh, both, high); self.eyes(mesh, both, high); self.stray(mesh, both, high); return mesh
 
     def beak(self, mesh, both, high):
-        rows, cols = (12, 14) if high else (5, 8); u = np.linspace(0, 1, rows + 1)[:, None]; a = np.linspace(0, 2 * np.pi, cols + 1)[None] - np.pi / 2; s, c = np.sin(a), np.cos(a); w = .0072 * (1 - u ** 1.5) ** .72; up = .0074 * (1 - u ** 2.0) ** .70; down = .0062 * (1 - u ** 1.25) ** .85
-        P = np.stack(np.broadcast_arrays(np.sign(c) * np.abs(c) ** 1.15 * w, .0484 - .0050 * u ** 2.4 + np.where(s > 0, s * up, s * down), .1510 + .0222 * u), -1).astype(F); round_ = np.linspace(0, 1, cols + 1)[None]
+        rows, cols = (12, 14) if high else (5, 8); u = np.linspace(0, 1, rows + 1)[:, None]; a = np.linspace(0, 2 * np.pi, cols + 1)[None] - np.pi / 2; s, c = np.sin(a), np.cos(a); long, fat = self.BEAK; w = .0072 * fat * (1 - u ** 1.5) ** .72; up = .0074 * fat * (1 - u ** 2.0) ** .70; down = .0062 * fat * (1 - u ** 1.25) ** .85
+        P = np.stack(np.broadcast_arrays(np.sign(c) * np.abs(c) ** 1.15 * w, .0484 - .0050 * u ** 2.4 + np.where(s > 0, s * up, s * down), .1510 + .0222 * long * u), -1).astype(F); round_ = np.linspace(0, 1, cols + 1)[None]
         mesh.grid(both(P), self.uv('bill', np.broadcast_to(u, P.shape[:2]), np.broadcast_to(round_, P.shape[:2])).reshape(-1, 2), 1., closed=True, flip=True)
 
     def eyes(self, mesh, both, high):
@@ -263,7 +282,10 @@ class Bird:
                     f = (i + .5 * layer) / (n - 1) * 2 - 1; round_ = f * 1.45; s, c = np.sin(round_), np.cos(round_); name = 'rust' if cell == 'rump' and abs(f) > .45 else cell; L = (.052 - .014 * f * f) * (1 - .25 * layer) * rng.uniform(.88, 1.1); W = .0088
                     root = A(s * .0165, .006 + over * c * .0125, -.084 - .010 * (1 - layer)) if over > 0 else A(s * .0120, .008 - c * .0095, -.074 - .010 * (1 - layer)); normal = unit(A(s, over * c * 1.2, 0)); dir = unit(A(-s * .13 + rng.uniform(-.05, .05), -over * c * .12, -1)); across = unit(np.cross(normal, dir)); out = np.cross(dir, across)
                     q = root + dir * (X * L)[..., None] + across * (Y * W * taper)[..., None] + out * (-np.abs(Y) * W * .30 + .0016 * layer)[..., None]; mesh.grid(both(q.astype(F)), self.uv(name, X, .5 + Y * .5 * taper).reshape(-1, 2), float(rng.uniform(.86, 1.06)))
-        # The ear tufts.
+        self.tufts(mesh, both, high)
+
+    def tufts(self, mesh, both, high):
+        """The horns of feather over a cock's ears."""
         X, Y = np.meshgrid(A(0, .5, 1), A(-1, 0, 1), indexing='ij')
         for sign in (1, -1):
             for k in range(5 if high else 2):
@@ -271,4 +293,7 @@ class Bird:
                 for face in (True, False): mesh.grid(both(q.astype(F)), self.uv('tuft', X, .5 + Y * .5).reshape(-1, 2), 1., flip=face)
 
     def parts(self, quality):
-        return {'body': self.body(quality), 'wing': wings.wing(self, quality), 'tail': wings.tail(self, quality), 'legs': wings.legs(self, quality), 'legL': wings.legs(self, quality, (-1,)), 'legR': wings.legs(self, quality, (1,))}
+        parts = {'body': self.body(quality), 'wing': wings.wing(self, quality), 'tail': wings.tail(self, quality), 'legs': wings.legs(self, quality), 'legL': wings.legs(self, quality, (-1,)), 'legR': wings.legs(self, quality, (1,))}
+        if self.SCALE != 1:
+            for part in parts.values(): part.poses = [p * F(self.SCALE) for p in part.poses]
+        return parts

@@ -5,19 +5,28 @@ import { isSculptedBird, parseBirdSculpt, SCULPT_NORMAL_GLSL } from '../src/thre
 import { buildGamebird, WING_MORPHS } from '../src/three/assets/gamebird';
 import { pheasantHeadLevel, pheasantWingLoad } from '../src/three/assets/pheasant';
 
-const bytes = readFileSync(new URL('../src/three/assets/bird-ringneck.bin', import.meta.url));
-const sculpt = parseBirdSculpt(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+const sculptOf = (file: string) => { const bytes = readFileSync(new URL(`../src/three/assets/bird-${file}.bin`, import.meta.url)); return parseBirdSculpt(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer); };
+const cock = sculptOf('ringneck'), hen = sculptOf('ringneck-hen');
 const at = (g: THREE.BufferGeometry, name = '') => (name ? g.morphAttributes.position!.find(m => m.name === name) : g.getAttribute('position')) as THREE.BufferAttribute;
 const extent = (a: THREE.BufferAttribute, axis: 0 | 1 | 2) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < a.count; i++) { const v = a.getComponent(i, axis); lo = Math.min(lo, v); hi = Math.max(hi, v); } return { lo, hi }; };
 /** Shoulder pivot (birds.ts, the pheasant's shape). */
 const SHOULDER = [.0339, .0168, .03696] as const;
 
-describe('the sculpted rooster', () => {
-  it('knows which birds have a sculpt, and refuses another file', () => {
-    expect(isSculptedBird('ringneck')).toBe(true); expect(isSculptedBird('ringneck:hen')).toBe(false); expect(isSculptedBird('bobwhite')).toBe(false);
+describe('the sculpted birds', () => {
+  it('are known by name, and refuse another file', () => {
+    expect(isSculptedBird('ringneck')).toBe(true); expect(isSculptedBird('ringneck:hen')).toBe(true); expect(cock.species).toBe('ringneck'); expect(hen.species).toBe('ringneck:hen'); expect(isSculptedBird('bobwhite')).toBe(false);
     expect(() => parseBirdSculpt(new ArrayBuffer(16))).toThrow('Not a bird file');
   });
 
+  it('tell the hen from the cock at a glance: smaller, and with a much shorter tail', () => {
+    const c = cock.levels.high, h = hen.levels.high, long = (g: THREE.BufferGeometry) => g.boundingBox!.max.z - g.boundingBox!.min.z;
+    expect(long(h.tail)).toBeLessThan(long(c.tail) * .65); expect(long(h.tail)).toBeGreaterThan(long(c.tail) * .45);
+    expect(long(h.body)).toBeLessThan(long(c.body)); expect(long(h.body)).toBeGreaterThan(long(c.body) * .88);
+    expect(h.wingR.boundingBox!.max.x).toBeLessThan(c.wingR.boundingBox!.max.x * .95);
+  });
+});
+
+describe.each([['rooster', cock, 'ringneck'], ['hen', hen, 'ringneck:hen']] as const)('the sculpted %s', (_, sculpt, id) => {
   it.each([['high', 16500], ['lite', 4600]] as const)('is sound in every pose and within budget at %s', (quality, budget) => {
     const { colour, relief, ...level } = sculpt.levels[quality], drawn = [level.body, level.wingL, level.wingR, level.tail, level.legs];
     expect(drawn.reduce((n, g) => n + g.index!.count / 3, 0)).toBeLessThan(budget);
@@ -30,7 +39,7 @@ describe('the sculpted rooster', () => {
   });
 
   it('carries every pose the plain bird does, in the same places, and one more', () => {
-    const plain = buildGamebird('ringneck'), { body, wingL, wingR, tail } = sculpt.levels.high;
+    const plain = buildGamebird(id), { body, wingL, wingR, tail } = sculpt.levels.high;
     expect(wingR.morphAttributes.position!.map(m => m.name)).toEqual([...WING_MORPHS, 'drive']);
     expect(body.morphAttributes.position!.map(m => m.name)).toEqual(plain.body.morphAttributes.position!.map(m => m.name));
     expect(tail.morphAttributes.position!.map(m => m.name)).toEqual(['fan']);

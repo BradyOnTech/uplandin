@@ -92,7 +92,7 @@ describe('the flushing dog', () => {
     expect(report.stats.map(stat => [stat.label, stat.value])).toEqual([['Flushes', 3], ['Sent in', 2], ['Retrieves', 1]]);
     expect(report.notes.join(' ')).not.toMatch(/No points/);
     expect(dogFinds(work)).toBe(3);
-    expect(developmentFromHunt(work)).toMatchObject({ scent: 6, steadiness: 6 });
+    expect(developmentFromHunt(work)).toMatchObject({ scent: 7.5, steadiness: 6 });
     expect(dogReport('Pip', { ...emptyDogWork(), flushes: 0 }).notes[0]).toMatch(/Nothing in the cover/);
   });
 

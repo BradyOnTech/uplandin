@@ -4,7 +4,10 @@ import type { DogWork } from './state';
 export const DOG_SKILLS = ['scent', 'steadiness', 'retrieving', 'handling', 'conditioning'] as const;
 export type DogSkill = typeof DOG_SKILLS[number];
 export type DogDevelopment = Record<DogSkill, number>;
-export const SKILL_XP_CAP = 180;
+/** A skill's whole ladder: about four seasons of good hunts, so a dog's best years begin around its fourth. */
+export const SKILL_XP_CAP = 600;
+/** How early the learning comes: below 1 a young dog gains quickest, but it is still green all its first season. */
+const LEARNING_CURVE = .7;
 export const SKILL_LABELS: Record<DogSkill, string> = {
   scent: 'Scent work', steadiness: 'Steadiness', retrieving: 'Retrieving', handling: 'Handling', conditioning: 'Conditioning',
 };
@@ -13,7 +16,7 @@ export const SKILL_LABELS: Record<DogSkill, string> = {
  * a place on that curve; general experience never fills an unrelated skill. */
 export function developmentForLevel(level: number): DogDevelopment {
   const fraction = Math.max(0, Math.min(1, (level - 1) / 9));
-  return Object.fromEntries(DOG_SKILLS.map(key => [key, SKILL_XP_CAP * fraction * fraction])) as DogDevelopment;
+  return Object.fromEntries(DOG_SKILLS.map(key => [key, SKILL_XP_CAP * Math.pow(fraction, 1 / LEARNING_CURVE)])) as DogDevelopment;
 }
 
 export function readDevelopment(value: unknown, legacyLevel = 1): DogDevelopment {
@@ -27,7 +30,7 @@ export function readDevelopment(value: unknown, legacyLevel = 1): DogDevelopment
 }
 
 export function skillLevel(development: DogDevelopment | undefined, skill: DogSkill, legacyLevel: number): number {
-  return development ? 1 + 9 * Math.sqrt(Math.max(0, Math.min(SKILL_XP_CAP, development[skill])) / SKILL_XP_CAP) : legacyLevel;
+  return development ? 1 + 9 * Math.pow(Math.max(0, Math.min(SKILL_XP_CAP, development[skill])) / SKILL_XP_CAP, LEARNING_CURVE) : legacyLevel;
 }
 
 export function skillFraction(development: DogDevelopment, skill: DogSkill): number {
@@ -65,11 +68,11 @@ export function developmentFromHunt(work: DogWork): Partial<DogDevelopment> {
   const clean = Math.max(0, work.pointFlushes - (work.creeps ?? 0) - (work.breaks ?? 0));
   const minutes = Math.min(30, (work.activeWorkMs ?? 0) / 60000);
   return {
-    scent: points * 2 + (work.deadFinds ?? 0) * 2 + (work.relocations ?? 0) * 3,
+    scent: points * 2.5 + (work.deadFinds ?? 0) * 2 + (work.relocations ?? 0) * 3,
     steadiness: clean * 3 + (work.sentIn ?? 0) * 3 + (work.backs ?? 0) * 3 + Math.min(2, work.whoas ?? 0) * .5,
     retrieving: work.retrieves * 4 + (work.deadFinds ?? 0),
-    handling: Math.min(3, (work.commands ?? 0) * .25) + Math.min(2, minutes * .2),
-    conditioning: minutes * .6,
+    handling: Math.min(6, (work.commands ?? 0) * .5) + Math.min(5, minutes * .3),
+    conditioning: minutes * .7,
   };
 }
 
