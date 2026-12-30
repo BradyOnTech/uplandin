@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "84d6d16",
+      "notes": [
+        "The hen pheasant is remade from photos of real birds, with every feather laid on one by one",
+        "Career dogs learn more slowly: green in their first season, at their best around their fourth",
+        "A dog's five skills now come on together, and weekly training counts for a little less",
+        "Dogs you already have will show lower skills on the longer ladder"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "0eda187",
       "notes": [
         "A new career dog comes home as a puppy, in every breed and coat",
