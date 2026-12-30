@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "0eda187",
+      "notes": [
+        "A new career dog comes home as a puppy, in every breed and coat",
+        "It grows up over its first season, week by week, and keeps its own markings",
+        "The menus picture your dog at the age it is",
+        "Dogs learn and hunt exactly as they did before"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "8eac9a6",
       "notes": [
         "The rooster pheasant is remade from photos of real birds, with every feather laid on one by one",
