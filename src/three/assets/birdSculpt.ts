@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import ringneckUrl from './bird-ringneck.bin?url';
 import ringneckHenUrl from './bird-ringneck-hen.bin?url';
+import bobwhiteUrl from './bird-bobwhite.bin?url';
 
 /**
  * The sculpted gamebirds (tools3d/assets/birds/build_birds.py): the same parts
@@ -9,7 +10,7 @@ import ringneckHenUrl from './bird-ringneck-hen.bin?url';
  * field waits a moment for them; if they never arrive, the bird keeps the body
  * gamebird.ts gave it.
  */
-export type SculptedBirdId = 'ringneck' | 'ringneck:hen';
+export type SculptedBirdId = 'ringneck' | 'ringneck:hen' | 'bobwhite';
 export type SculptDetail = 'high' | 'lite';
 type PartName = 'body' | 'wing' | 'tail' | 'legs' | 'legL' | 'legR';
 interface PartHeader {
@@ -80,7 +81,13 @@ function develop(level: BirdSculptLevel): Promise<boolean> {
   return Promise.all([decode(level.colour), decode(level.relief)]).then(() => true, () => false);
 }
 
-const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl, 'ringneck:hen': ringneckHenUrl };
+const URLS: Record<SculptedBirdId, string> = { ringneck: ringneckUrl, 'ringneck:hen': ringneckHenUrl, bobwhite: bobwhiteUrl };
+/** Where a sculpt's tail and legs hang from the body (y, z), model metres. */
+export interface BirdMounts { tail: readonly [number, number]; hips: readonly [number, number] }
+const PHEASANT_MOUNTS: BirdMounts = { tail: [.004, -.085], hips: [-.021, -.012] };
+export const SCULPT_MOUNTS: Readonly<Record<SculptedBirdId, BirdMounts>> = {
+  ringneck: PHEASANT_MOUNTS, 'ringneck:hen': PHEASANT_MOUNTS, bobwhite: { tail: [.006, -.072], hips: [-.029, -.010] },
+};
 export const isSculptedBird = (id: string): id is SculptedBirdId => id in URLS;
 const pending = new Map<SculptedBirdId, Promise<BirdSculpt | null>>();
 

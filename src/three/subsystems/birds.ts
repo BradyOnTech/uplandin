@@ -3,11 +3,11 @@ import { isFalconryPractice, FALCONRY_PRACTICE } from '../../game/falconryPracti
 import { huntStreamSeed, parseHuntSeed } from '../../game/huntSeed';
 import { birdFlightExpired } from '../../game/birdFlightLifetime';
 import { fallLine, lineFamilyFor, PASS_CLEAR_M, planFlightLine, skyBehind, stepFlightLine, type FlightLine } from '../../game/flightLine';
-import { buildPheasantLegs, pheasantHeadLevel, pheasantLegTuck, pheasantTailFan, pheasantWingbeat, pheasantWingLoad } from '../assets/pheasant';
+import { buildPheasantLegs, pheasantHeadLevel, pheasantLegTuck, pheasantTailFan, pheasantWingbeat, pheasantWingLoad, wingLoad } from '../assets/pheasant';
 import { buildGamebird, gamebirdTexture, isGamebird, type GamebirdDetail, type GamebirdId } from '../assets/gamebird';
-import { isSculptedBird, loadBirdSculpt, SCULPT_NORMAL_GLSL, type BirdSculptLevel, type SculptedBirdId } from '../assets/birdSculpt';
+import { isSculptedBird, loadBirdSculpt, SCULPT_MOUNTS, SCULPT_NORMAL_GLSL, type BirdMounts, type BirdSculptLevel, type SculptedBirdId } from '../assets/birdSculpt';
 import { addTailFanMorph, addWingRecoveryMorph } from '../assets/birdMorphs';
-import { BANK_ROLL_COUPLING, burstLiftRad, flightTailFan, GLIDE_DIHEDRAL, measureFieldBirdWingbeat, wingTwist, type FieldWingBeat } from '../birdFlightMotion';
+import { BANK_ROLL_COUPLING, burstLiftRad, fieldBirdWingPhase, flightTailFan, GLIDE_DIHEDRAL, measureFieldBirdWingbeat, wingTwist, type FieldWingBeat } from '../birdFlightMotion';
 import { pheasantWingPhase } from '../pheasantWingMotion';
 import { buildBirdLegs } from '../assets/birdLegs';
 import { quailLaunchDelay } from '../quailPresentation';
@@ -120,6 +120,8 @@ const LEG_HIPS: Readonly<Record<string, readonly [number, number]>> = {
   ringneck: [-.021, -.012], pheasant: [-.021, -.012], quail: [-.018, -.008], partridge: [-.02, -.01],
   chukar: [-.02, -.01], grouse: [-.022, -.012], woodcock: [-.016, -.006],
 };
+/** Where the pheasant's own tail, a mesh apart, meets its body. */
+const TAIL_MOUNT = [.004, -.085] as const;
 /** Every species but the ringneck keeps its legs tucked out of sight from
  * here on in flight (the jump's hang has tucked by then). */
 const LEGS_TUCKED_MS = 700;
@@ -377,6 +379,8 @@ interface Slot {
   wingL: THREE.Group;
   wingR: THREE.Group;
   tailMesh?: THREE.Mesh;
+  /** Built as the pheasant is: its neck goes limp and holds level, its hand bends under load, its legs show at rest. */
+  sculpted?: boolean;
   /** Pheasant legs: hanging on the jump, tucked aft in flight. */
   legMesh?: THREE.Mesh;
   /** A runner's far leg, so its legs can stride in turn. */
@@ -393,6 +397,8 @@ interface BirdGeometrySet {
   legR?: THREE.BufferGeometry;
   /** The legs are part of the sculpt and wear its coat. */
   sculpted?: boolean;
+  /** Where a separate tail, and a sculpt's legs, hang from the body. */
+  mounts?: BirdMounts;
   body: THREE.BufferGeometry;
   wingL: THREE.BufferGeometry;
   wingR: THREE.BufferGeometry;
@@ -864,7 +870,7 @@ export class BirdsSystem implements Subsystem {
     if (!plain || plain.sculpted) return;
     // The file stays with the visit (birdSculpt.ts); only what the graphics card holds goes with the hunt.
     const { body, wingL, wingR, tail, legs, legL, legR, colour, relief } = sculpt;
-    const set: BirdGeometrySet = { ...plain, body, wingL, wingR, tail, legs, legL, legR, sculpted: true };
+    const set: BirdGeometrySet = { ...plain, body, wingL, wingR, tail, legs, legL, legR, sculpted: true, mounts: SCULPT_MOUNTS[key] };
     const coat = this.detail === 'high'
       ? this.toned(new THREE.MeshStandardMaterial({ vertexColors: true, map: colour, normalMap: relief }), SCULPT_NORMAL_GLSL)
       : this.birdMaterial({ map: colour });
@@ -972,9 +978,10 @@ export class BirdsSystem implements Subsystem {
     if (geometry.tail) {
       if (!slot.tailMesh) {
         slot.tailMesh = new THREE.Mesh(geometry.tail, this.mat!);
-        slot.tailMesh.position.set(0,.004,-.085);
         slot.root.add(slot.tailMesh);
       }
+      const mount = geometry.mounts?.tail ?? TAIL_MOUNT;
+      slot.tailMesh.position.set(0, mount[0], mount[1]);
       slot.tailMesh.geometry = geometry.tail;
       slot.tailMesh.updateMorphTargets();
       slot.tailMesh.visible = true;
@@ -986,7 +993,7 @@ export class BirdsSystem implements Subsystem {
         slot.root.add(slot.legMesh);
       }
       // Hips just inside the belly, a little aft of the middle.
-      const hips = LEG_HIPS[species.id === 'ringneck' ? 'ringneck' : birdFamilyFor(species.id)] ?? LEG_HIPS.quail;
+      const hips = geometry.mounts?.hips ?? LEG_HIPS[species.id === 'ringneck' ? 'ringneck' : birdFamilyFor(species.id)] ?? LEG_HIPS.quail;
       slot.legMesh.position.set(0, hips[0], hips[1]);
       slot.legMesh.geometry = geometry.legs;
       slot.legMesh.visible = true;
@@ -1007,6 +1014,7 @@ export class BirdsSystem implements Subsystem {
     for (const leg of [slot.legMesh, slot.legMeshR]) if (leg) leg.material = geometry.sculpted ? coat : this.mat!;
     slot.species = species;
     slot.sex = sex;
+    slot.sculpted = species.id === 'ringneck' || !!geometry.sculpted;
     slot.body.geometry = geometry.body;
     slot.body.updateMorphTargets();
     slot.wingLMesh.geometry = geometry.wingL;
@@ -2208,11 +2216,11 @@ export class BirdsSystem implements Subsystem {
     root.add(body, wingL, wingR);
     let tailMesh: THREE.Mesh | undefined;
     if (geometry.tail) {
-      tailMesh = new THREE.Mesh(geometry.tail, coat); tailMesh.position.set(0, .004, -.085);
+      tailMesh = new THREE.Mesh(geometry.tail, coat); tailMesh.position.set(0, ...(geometry.mounts?.tail ?? TAIL_MOUNT));
       tailMesh.updateMorphTargets(); root.add(tailMesh);
     }
     if (geometry.sculpted && geometry.legs) {
-      const legs = new THREE.Mesh(geometry.legs, coat); legs.position.set(0, LEG_HIPS.ringneck[0], LEG_HIPS.ringneck[1]); legs.rotation.x = 1.3; root.add(legs);
+      const legs = new THREE.Mesh(geometry.legs, coat); legs.position.set(0, ...(geometry.mounts?.hips ?? LEG_HIPS.ringneck)); legs.rotation.x = 1.3; root.add(legs);
     }
     for (const mesh of [body, wingLMesh, wingRMesh]) mesh.updateMorphTargets();
     // As a downed bird lies in the grass: the limp shape, wings folded.
@@ -2815,9 +2823,9 @@ export class BirdsSystem implements Subsystem {
       s.root.visible = visible;
       if (!visible) continue;
       s.body.scale.set(1, 1, 1);
-      if (s.species.id === 'ringneck' && s.body.morphTargetInfluences) {
-        s.body.morphTargetInfluences[0] = s.status === 'grounded' ? s.running ? 0 : 1
-          : s.status === 'falling' ? THREE.MathUtils.smoothstep(s.airMs - (s.fallPose?.startMs ?? s.airMs), 0, 300) : 0;
+      if (s.sculpted) {
+        this.setMorph(s.body, 'relaxed-neck', s.status === 'grounded' ? s.running ? 0 : 1
+          : s.status === 'falling' ? THREE.MathUtils.smoothstep(s.airMs - (s.fallPose?.startMs ?? s.airMs), 0, 300) : 0);
       }
       if (s.status === 'grounded' && s.inHand) {
         // Taken from the dog's mouth: cradled in the glove, wings folded,
@@ -2829,7 +2837,7 @@ export class BirdsSystem implements Subsystem {
         this.foldWings(s);
         this.setMorph(s.body, 'tail-fan', 0);
         poseCarriedBird(s, 1, s.carryPose?.elapsed ?? 1, false);
-        if (s.legMesh) { s.legMesh.rotation.x = 1.45; s.legMesh.visible = s.species.id === 'ringneck'; }
+        if (s.legMesh) { s.legMesh.rotation.x = 1.45; s.legMesh.visible = !!s.sculpted; }
         if (s.tailMesh?.morphTargetInfluences) s.tailMesh.morphTargetInfluences[0] = 0;
         continue;
       }
@@ -2869,7 +2877,7 @@ export class BirdsSystem implements Subsystem {
           this.foldWings(s);
           this.setMorph(s.body, 'tail-fan', 0);
           poseCarriedBird(s, presence, s.carryPose.elapsed, dog.gait !== 'still');
-          if (s.legMesh) { s.legMesh.rotation.x = 1.3; s.legMesh.visible = s.species.id === 'ringneck'; }
+          if (s.legMesh) { s.legMesh.rotation.x = 1.3; s.legMesh.visible = !!s.sculpted; }
           if (s.tailMesh?.morphTargetInfluences) s.tailMesh.morphTargetInfluences[0] = 0;
           continue;
         }
@@ -2976,7 +2984,7 @@ export class BirdsSystem implements Subsystem {
       s.root.rotation.order = 'YXZ';
       const nose = pitch * 0.85 + burstLiftRad(seconds, s.gliding);
       s.root.rotation.set(-nose, yaw, bank);
-      if (s.species.id === 'ringneck') this.setMorph(s.body, 'relaxed-neck', pheasantHeadLevel(nose));
+      if (s.sculpted) this.setMorph(s.body, 'relaxed-neck', pheasantHeadLevel(nose));
       let angle: number, recovery: number, twist: number;
       if (s.species.id === 'sharptail' && !(holding && s.reaction?.kind === 'sail')) {
         // Render on the interpolated clock, not held 30Hz simulation poses.
@@ -3014,7 +3022,9 @@ export class BirdsSystem implements Subsystem {
       s.wingL.rotation.set(twist, 0, -angle + roll, 'ZXY');
       s.wingR.rotation.set(twist, 0, angle + roll, 'ZXY');
       this.setFold(s, 0, 0);
-      const load = s.species.id === 'ringneck' ? pheasantWingLoad(seconds, shownWingHz(s.species.flight.flapRate ?? 14), s.wobblePh * .35, s.gliding) : 0;
+      const beatHz = shownWingHz(s.species.flight.flapRate ?? 14);
+      const load = !s.sculpted ? 0 : s.species.id === 'ringneck' ? pheasantWingLoad(seconds, beatHz, s.wobblePh * .35, s.gliding)
+        : wingLoad(fieldBirdWingPhase(seconds, beatHz, s.wobblePh * .35), seconds, s.gliding);
       this.setMorph(s.wingLMesh, 'drive', load); this.setMorph(s.wingRMesh, 'drive', load);
       if (s.wingLMesh.morphTargetInfluences) s.wingLMesh.morphTargetInfluences[0] = recovery;
       if (s.wingRMesh.morphTargetInfluences) s.wingRMesh.morphTargetInfluences[0] = recovery;

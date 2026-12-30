@@ -96,7 +96,12 @@ def wing(bird, quality):
         """The downstroke: the hand bends up under the bird's weight."""
         q = p.copy(); f = np.clip(p[..., 0] / S - .22, 0, 1); q[..., 1] += S * .62 * f ** 2; q[..., 0] -= S * .22 * f ** 2.6; q[..., 2] += S * .10 * f ** 2; return q
 
-    settler = lambda lift: lambda p, pose: rest(p, lift) if pose == 2 else load(p) if pose == 4 else p
+    def hug(p, lift):
+        """A hanging wing lies against the body, never through it."""
+        z = p[..., 2] + sz; wide, level, top, bottom = skin.section(z); q = p.copy(); q[..., 1] = np.minimum(p[..., 1], level + (top - level) * .72 - sy); h = q[..., 1] + sy - level
+        d = np.clip(h / np.maximum(np.where(h > 0, top - level, level - bottom), .004), -1, 1); q[..., 0] = np.maximum(p[..., 0], wide * np.sqrt(1 - d * d) + .0008 + lift - sx); return q
+
+    settler = lambda lift: lambda p, pose: rest(p, lift) if pose == 2 else load(p) if pose == 4 else hug(p, lift) if pose == 3 and bird.HUG else p
 
     # The arm, and the small coverts lying over it, closed along the leading edge.
     cols, rows = (18, 6) if quality == 'high' else (8, 3); depth = lambda s: C * (mix(.052, .050, s / SPLIT) if s < SPLIT else mix(.050, .020, st(s)))
@@ -110,7 +115,7 @@ def wing(bird, quality):
                     if pose == 2:
                         lift = mix(-.0034, .0036, float(step(0, .42, d) * step(-.10, .16, s))) + belly * .0016 - (.0018 * float(step(0, .3, d)) if s > SPLIT else 0) if face > 0 else -.0006; p = rest(p[None], lift)[0]
                     else: p = p + ups[pose] * ((belly * .0070 + d * .0030) if face > 0 else (-belly * .0014 - d * .0026))
-                    lay[pose][r, c] = load(p[None])[0] if pose == 4 else p
+                    lay[pose][r, c] = load(p[None])[0] if pose == 4 else hug(p[None], .0030 if face > 0 else .0004)[0] if pose == 3 and bird.HUG else p
         mesh.grid(lay, uv.reshape(-1, 2), 1., flip=face > 0)
 
     broad = C * (S / .158) ** .5; tone = lambda i, j: .93 + ((i * 37 + j * 17) % 11) / 90; cell = lambda name: lambda a, b: bird.uv(name, a, b); under = cell('under')

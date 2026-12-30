@@ -216,7 +216,7 @@ describe('continuous Quail coveys', () => {
     const f=fixture();f.add(1,1,4,0);f.birds[0].speciesId='ringneck';
     f.runtime.tickBirds(1000/30);
     const slot=f.runtime.slots[0];
-    Object.assign(slot,{body:new THREE.Mesh(buildGamebird('ringneck').body),airMs:7000,y:3,wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1});
+    Object.assign(slot,{body:new THREE.Mesh(buildGamebird('ringneck').body),airMs:7000,y:3,wingL:new THREE.Group(),wingR:new THREE.Group(),visualScale:1,sculpted:true});
     slot.root.rotation.set(-.3,.8,.1,'YXZ');const hit=slot.root.quaternion.clone();
     f.birds[0].state='downed';f.runtime.downBird(1);
     const render=()=> (f.runtime as unknown as {update(ctx:unknown,dt:number):void}).update({},0);

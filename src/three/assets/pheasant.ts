@@ -54,8 +54,13 @@ export function pheasantHeadLevel(pitchUp:number):number {
 
 /** How far the hand bends up under the bird's weight: hard on the downstroke, a little on set wings. */
 export function pheasantWingLoad(seconds:number,hz:number,phaseOffset:number,gliding:boolean):number {
+  return wingLoad(pheasantWingPhase(seconds,hz,phaseOffset),seconds,gliding);
+}
+
+/** The same for any bird, from the phase of its own beat. */
+export function wingLoad(phase:number,seconds:number,gliding:boolean):number {
   if (gliding) return .22;
-  const drive=THREE.MathUtils.smoothstep(-Math.cos(pheasantWingPhase(seconds,hz,phaseOffset)),.05,.95);
+  const drive=THREE.MathUtils.smoothstep(-Math.cos(phase),.05,.95);
   return drive*(.55+.45*Math.exp(-Math.max(0,seconds)/.55));
 }
 
