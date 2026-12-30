@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "57d774a",
+      "notes": [
+        "The sharptail is remade from photos of real birds, with its scalloped breast, spotted wings and long pointed tail edged in white",
+        "The prairie chicken is remade too, barred from neck to tail, with dark plumes laid down its neck and a short black tail"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "2a7e5f7",
       "notes": [
         "The Hungarian partridge is remade from photos of real birds, with its orange face, barred flanks and the dark horseshoe on its belly",
