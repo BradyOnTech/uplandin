@@ -18,6 +18,7 @@ import { clearDogShade, ownShade, writeDogShade } from '../dogShade';
 import { arrivedDogSculpt, loadDogSculpt } from '../dogs/dogSculpt';
 import { onCameraComfortChange, reducedMotionActive } from '../cameraComfort';
 import { GeneratedSpray } from '../dogs/generatedSpray';
+import { youthOf } from '../dogs/dogYouth';
 import { POINT_RANGE } from '../../game/dog';
 
 /** How long a dog may keep a hunt waiting for its sculpted body. */
@@ -45,7 +46,9 @@ export const PRAISE_M = 2.6;
  * authority over breed behavior, movement and bird ownership. */
 export class GeneratedDogSystem implements Subsystem {
   readonly id:string;
-  constructor(private readonly coatId:GeneratedCoatId='liver-white',private readonly slot=0,private readonly look:GeneratedLook='smooth'){this.id=dogRendererId(slot);}
+  constructor(private readonly coatId:GeneratedCoatId='liver-white',private readonly slot=0,private readonly look:GeneratedLook='smooth',
+    /** How far it has grown: 0 a pup of ten weeks, 1 a grown dog (dogYouth.ts). */
+    private readonly grown=1){this.id=dogRendererId(slot);}
   private motion?:GeneratedFieldMotion;
   /**
    * A small dog is the same rig made small. It is posed at the rig's own size,
@@ -115,9 +118,9 @@ export class GeneratedDogSystem implements Subsystem {
     // Paws plant on the terrain as it is drawn; the trunk reads the smooth heightfield.
     const drawn=terrain.surfaceHeightAt?(x:number,z:number)=>terrain.surfaceHeightAt!(x,z):undefined;
     const reduced=reducedMotionActive();
-    const size=this.size=GENERATED_SIZE[generatedBreedForCoat(this.coatId)];
+    const size=this.size=GENERATED_SIZE[generatedBreedForCoat(this.coatId)]*(youthOf(this.grown)?.size??1);
     const fit=(read:(x:number,z:number)=>number)=>size===1?read:(x:number,z:number)=>read(x*size,z*size)/size;
-    this.motion=new GeneratedFieldMotion(ctx.quality,fit((x,z)=>terrain.heightAt(x,z)),fit((x,z)=>water.depthAtWorld(x,z)),this.coatId,this.look,drawn&&fit(drawn),reduced);
+    this.motion=new GeneratedFieldMotion(ctx.quality,fit((x,z)=>terrain.heightAt(x,z)),fit((x,z)=>water.depthAtWorld(x,z)),this.coatId,this.look,drawn&&fit(drawn),reduced,this.grown);
     if(size===1)ctx.scene.add(this.motion.asset.root);
     else{this.frame=new THREE.Group();this.frame.name='dog-size';this.frame.add(this.motion.asset.root);ctx.scene.add(this.frame);this.shrink();}
     this.motion.asset.root.traverse(object=>{

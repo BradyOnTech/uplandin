@@ -7,6 +7,7 @@ import { englishPointerAppearance, isEnglishPointerCoatId } from './englishPoint
 import { isVizslaCoatId, vizslaAppearance } from './vizsla';
 import { brittanyAppearance, isBrittanyCoatId } from './brittany';
 import type { DogSculptLevel, SculptDetail } from './dogSculpt';
+import type { Youth } from './dogYouth';
 import { hairCardStrands } from './dogHairCards';
 import { createCoatMotion, HAIR_REGIONS, type CoatMotion } from './generatedFollowThrough';
 
@@ -79,6 +80,12 @@ attribute vec3 coatLie;
 #else
 #define COAT_AT( q ) q
 #endif
+// A pup is painted by its breed's grown shape, so its markings lie where they will always lie.
+#ifdef COAT_YOUNG
+attribute vec3 coatBind;
+#else
+#define coatBind position
+#endif
 attribute vec4 coatSurface;
 attribute vec4 coatShade;
 attribute vec4 coatTangent;
@@ -112,7 +119,7 @@ varying vec4 vCoatShade;`;
  */
 const MUSCLE = /* glsl */`
 {
-	vec3 p = COAT_AT( position );
+	vec3 p = COAT_AT( coatBind );
 	if ( coatSurface.y < 0.5 && p.y > 0.20 && p.z < 0.30 ) {
 		float side = p.x < 0.0 ? -1.0 : 1.0; p.x *= side; vec3 slope = vec3( 0.0 );
 		if ( p.z > -0.02 ) {
@@ -357,7 +364,7 @@ vec3 coatPaint( vec3 p, float hair, float broad, float far ) {
 /** The breath, which fills the flanks behind the elbow, and the swing of what hangs. */
 const MOTION = /* glsl */`
 {
-	float flank = smoothstep( 0.17, 0.04, position.z ) * smoothstep( -0.24, -0.09, position.z ) * smoothstep( 0.36, 0.43, COAT_AT( position ).y );
+	float flank = smoothstep( 0.17, 0.04, position.z ) * smoothstep( -0.24, -0.09, position.z ) * smoothstep( 0.36, 0.43, COAT_AT( coatBind ).y );
 	transformed += normalize( objectNormal ) * ( coatBulge + flank * ( 1.0 - 0.75 * max( normal.y, 0.0 ) ) * coatBreath );
 	#ifndef COAT_SMOOTH
 		float loose = coatShade.y;
@@ -517,10 +524,10 @@ const BUILD: Record<Pattern, { hip: string; lean: string }> = {
 };
 
 /** The painted coat of a sculpted dog; with `under`, the same coat on its ribbons of long hair, moved by the same motion. */
-export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: DogSculptLevel, under?: CoatMotion): THREE.MeshLambertMaterial {
+export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: DogSculptLevel, under?: CoatMotion, youth?: Youth | null): THREE.MeshLambertMaterial {
   const paint = paintFor(coatId), hair = HAIR[paint.pattern], color = (hex: number) => ({ value: new THREE.Color(hex) });
   const material = new THREE.MeshLambertMaterial({ name: 'Dog coat' });
-  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', COAT_HIP: BUILD[paint.pattern].hip, COAT_LEAN: BUILD[paint.pattern].lean, [`COAT_${paint.pattern}`]: '', ...(SMOOTH.includes(paint.pattern) ? { COAT_SMOOTH: '' } : {}), COAT_RELIEF: hair.relief, COAT_STREAK: under ? '0.80' : hair.streak,
+  material.defines = { ...material.defines, UPLAND_OWN_SHADE: '', COAT_HIP: BUILD[paint.pattern].hip, COAT_LEAN: youth ? (Number(BUILD[paint.pattern].lean) * youth.lean).toFixed(1) : BUILD[paint.pattern].lean, ...(youth ? { COAT_YOUNG: '' } : {}), [`COAT_${paint.pattern}`]: '', ...(SMOOTH.includes(paint.pattern) ? { COAT_SMOOTH: '' } : {}), COAT_RELIEF: youth ? (Number(hair.relief) * (.2 + .8 * youth.grown ** 2)).toFixed(1) : hair.relief, COAT_STREAK: under ? '0.80' : hair.streak,
     COAT_FRAY: detail === 'lite' ? '0.012' : '0.05', ...(detail === 'lite' ? { COAT_LITE: '' } : {}), ...(under ? { COAT_CARDS: '' } : {}) };
   if (under) { material.name = 'Dog hair'; material.side = THREE.DoubleSide; material.alphaToCoverage = true;
     // Its alpha says how much of a pixel a strand covers, and must not be left in the picture: the page would shine through the hair.
@@ -530,7 +537,7 @@ export function createSculptedCoat(coatId: CoatId, detail: SculptDetail, level: 
   const uniforms: Record<string, THREE.IUniform> = {
     coatBreath: motion.breath, coatSwing: motion.swing, coatFace: motion.face, coatLimb: motion.limb, coatWater: motion.water,
     coatRelief: { value: level.relief }, coatLocks: { value: level.hair }, coatNoise: { value: coatNoise() }, ...(under ? { coatStrands: { value: hairCardStrands() } } : {}), coatGround: color(paint.ground), coatPrimary: color(paint.primary), coatDeep: color(paint.deep), coatAccent: color(paint.accent),
-    coatNose: { value: new THREE.Color(paint.nose).lerp(new THREE.Color(paint.primary), paint.pattern === 'GSP' ? .42 : .10) }, coatIris: { value: new THREE.Color(paint.eye).multiplyScalar(paint.pattern === 'GRIFFON' ? .62 : paint.pattern === 'VIZSLA' ? 1.05 : .80) }, coatKind: { value: new THREE.Vector4(paint.roan, paint.solid, paint.blaze, paint.tan) }, coatGloss: { value: paint.gloss },
+    coatNose: { value: new THREE.Color(paint.nose).lerp(new THREE.Color(paint.primary), paint.pattern === 'GSP' ? .42 : .10) }, coatIris: { value: new THREE.Color(paint.eye).multiplyScalar(paint.pattern === 'GRIFFON' ? .62 : paint.pattern === 'VIZSLA' ? 1.05 : .80).lerp(new THREE.Color(0x4a5560), youth ? .42 * (1 - youth.grown) ** 2 : 0) }, coatKind: { value: new THREE.Vector4(paint.roan, paint.solid, paint.blaze, paint.tan) }, coatGloss: { value: paint.gloss },
   };
   material.onBeforeCompile = shader => {
     Object.assign(shader.uniforms, uniforms);
@@ -546,7 +553,7 @@ if ( coatSurface.y > 0.5 ) {
 	coatWay = vec3( coatWay.x * cos( turn ) + coatWay.z * sin( turn ), coatWay.y, coatWay.z * cos( turn ) - coatWay.x * sin( turn ) );
 }
 vCoatLieView = normalMatrix * ( skinMatrix * vec4( coatWay, 0.0 ) ).xyz;
-vCoatBind = COAT_AT( position ); vCoatLie = coatLie; vCoatSurface = coatSurface; vCoatShade = coatShade;`)
+vCoatBind = COAT_AT( coatBind ); vCoatLie = coatLie; vCoatSurface = coatSurface; vCoatShade = coatShade;`)
       .replace('#include <skinning_vertex>', `#include <skinning_vertex>${MOTION}`);
 
     shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>${FRAGMENT_PARS}`)
@@ -555,6 +562,6 @@ vCoatBind = COAT_AT( position ); vCoatLie = coatLie; vCoatSurface = coatSurface;
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${NORMAL}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${EDGE}`);
   };
-  material.customProgramCacheKey = () => `dog-coat-v10:${paint.pattern}:${detail}:${under ? 'cards' : 'skin'}`;
+  material.customProgramCacheKey = () => `dog-coat-v11:${paint.pattern}:${detail}:${under ? 'cards' : 'skin'}`;
   return material;
 }

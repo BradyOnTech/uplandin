@@ -22,11 +22,12 @@ import { GeneratedDogSystem } from './subsystems/generatedDog';
 import { onCameraComfortChange, reducedMotionActive } from './cameraComfort';
 import { generatedCoatFor } from './dogs/generatedGsp';
 import type { DogStyle } from './dogs/dogStyle';
+import { youthOf } from './dogs/dogYouth';
 import type { ModeledBreedId } from '../game/dogCoats';
 
 export type PreviewBreed = ModeledBreedId;
 export type PreviewPose = 'stand' | 'point' | 'trot' | 'run';
-export interface PreviewDog { breed: PreviewBreed; coat: string; style: DogStyle; label?: string }
+export interface PreviewDog { breed: PreviewBreed; coat: string; style: DogStyle; label?: string; /** 0 a pup of ten weeks, 1 (or none) a grown dog. */ grown?: number }
 export interface DogPreview {
   /** Show one dog, or several side by side (for comparing styles or a brace). */
   show(dogs: readonly PreviewDog[]): void;
@@ -677,7 +678,7 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     } as unknown as Ctx;
     // Both looks draw on the field's skinned rig, exactly as they hunt.
     const system = new GeneratedDogSystem(generatedCoatFor(spec.breed, spec.coat), 0,
-      spec.style);
+      spec.style, spec.grown);
     system.init(ctx);
     // Out in the field the dog's shade is drawn by the ground (dogShade.ts); this stage has no such ground, so here it casts its own.
     scene.traverse(object => { if (object instanceof THREE.SkinnedMesh) object.castShadow = true; });
@@ -733,7 +734,7 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
     const view = layout.panels[0];
     const aspect = view?.aspect ?? 1;
     // A small dog by itself is looked at from nearer; beside a big one it shows its size.
-    const near = panels.length === 1 && panels[0].dog.flusher ? .8 : 1;
+    const near = panels.length === 1 ? (panels[0].dog.flusher ? .8 : 1) * Math.min(1, .12 + (youthOf(panels[0].spec.grown ?? 1)?.size ?? 1)) : 1;
     if (scenic) {
       const seen = previewFraming(aspect, count, view?.height ?? 420);
       const framing = { ...seen, distance: seen.distance * near, targetY: seen.targetY - .38 * (1 - near) };
@@ -804,7 +805,7 @@ export function createDogPreview(container: HTMLElement, options: DogPreviewOpti
   return {
     show(dogs) {
       const same = dogs.length === panels.length && dogs.every((d, i) =>
-        d.breed === panels[i].spec.breed && d.coat === panels[i].spec.coat && d.style === panels[i].spec.style);
+        d.breed === panels[i].spec.breed && d.coat === panels[i].spec.coat && d.style === panels[i].spec.style && (d.grown ?? 1) === (panels[i].spec.grown ?? 1));
       if (same) return;
       disposePanels(); travel = 0; time = 0;
       try {

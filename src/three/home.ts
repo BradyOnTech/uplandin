@@ -2,7 +2,7 @@ import './home.css';
 import './huntJournal.css';
 import './fitPager.css';
 import { fitPages, type FitPager } from './fitPager';
-import { loadCareer } from '../game/career';
+import { dogGrown, loadCareer } from '../game/career';
 import { dateLabel } from '../game/season';
 import { saveGameplayMode, type GameplayMode } from '../game/gameplayMode';
 import { openHuntJournal } from './huntJournalView';
@@ -16,6 +16,7 @@ import { loadQuickConfig } from '../game/quick';
 import { loadedFieldShortcutHref } from '../game/preparationFlow';
 import { coatLabel, isModeledBreed, modelForBreed, resolveCoatFor } from '../game/dogCoats';
 import { coatSwatch } from './dogs/coatSwatch';
+import { dogPortraits, showDogPortrait } from './dogs/dogPortrait';
 import { DEFAULT_DOG_STYLE, DOG_STYLE_KEY, DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, DOG_STYLES, effectiveDogStyle, preferredDogStyle, saveDogStyle, type DogStyle } from './dogs/dogStyle';
 import { menuMusicOnFirstGesture } from './menuMusic';
 import { bindReducedMotionRoot } from './cameraComfort';
@@ -134,9 +135,7 @@ function syncDog(): void {
   if (threeD || isModeledBreed(breedId)) {
     const image = node('img'); image.alt = ''; image.decoding = 'async';
     image.addEventListener('load', () => { portrait.dataset.art = 'ready'; }, { once: true });
-    const base = `${import.meta.env.BASE_URL}art/menus3d/dogs/${model}-${style}`;
-    image.addEventListener('error', () => { if (image.src.endsWith(`${style}.webp`)) image.remove(); else image.src = `${base}.webp`; });
-    image.src = `${base}-${resolveCoatFor(breedId, coatId)}.webp`; portrait.prepend(image);
+    showDogPortrait(image, dogPortraits(model, style, resolveCoatFor(breedId, coatId), lead ? dogGrown(career, lead) : 1), () => image.remove()); portrait.prepend(image);
   }
   const copy = node('span', '', 'home-dog-copy');
   copy.append(node('span', lead ? 'YOUR WORKING DOG' : 'YOUR QUICK HUNT DOG', 'home-dog-eyebrow'), node('strong', lead?.name ?? breed.name));

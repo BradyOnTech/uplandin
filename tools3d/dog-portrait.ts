@@ -1,7 +1,7 @@
 /**
  * Renders the menu dog preview for review and for the static fallback
  * portraits in public/art/menus3d/dogs/<breed>-<style>.webp.
- * ?breed=gsp|english-setter|griffon&coat=&style=smooth|faceted&pose=stand|point|trot|run&compare=1&backdrop=1
+ * ?breed=gsp|english-setter|griffon&coat=&style=smooth|faceted&pose=stand|point|trot|run&grown=0..1&compare=1&backdrop=1
  */
 import { createDogPreview, type PreviewBreed, type PreviewPose } from '../src/three/dogPreview';
 import { isModeledBreed, resolveCoatFor } from '../src/game/dogCoats';
@@ -19,5 +19,5 @@ const preview = createDogPreview(document.getElementById('stage')!, {
 });
 preview.show(params.has('compare')
   ? [{ breed, coat, style: 'smooth' }, { breed, coat, style: 'faceted' }]
-  : [{ breed, coat, style }]);
+  : [{ breed, coat, style, grown: Number(params.get('grown') ?? 1) }]);
 preview.setPose((params.get('pose') ?? 'stand') as PreviewPose);

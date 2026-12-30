@@ -20,7 +20,7 @@ export interface DogTongue {
   dispose(): void;
 }
 
-export function createTongue(breed: ModeledBreedId, jaw: THREE.Bone, jawIndex: number, skeleton: THREE.Skeleton, material: THREE.Material, skin: THREE.SkinnedMesh): DogTongue {
+export function createTongue(breed: ModeledBreedId, jaw: THREE.Bone, jawIndex: number, skeleton: THREE.Skeleton, material: THREE.Material, skin: THREE.SkinnedMesh, reach: (z: number) => number = z => z): DogTongue {
   const count = (RINGS + 1) * AROUND + 2, position = new Float32Array(count * 3), normal = new Float32Array(count * 3), index: number[] = [];
   for (let r = 0; r < RINGS; r++) for (let k = 0; k < AROUND; k++) {
     const a = r * AROUND + k, b = r * AROUND + (k + 1) % AROUND; index.push(a, b, a + AROUND, b, b + AROUND, a + AROUND);
@@ -30,6 +30,7 @@ export function createTongue(breed: ModeledBreedId, jaw: THREE.Bone, jawIndex: n
   const geometry = new THREE.BufferGeometry(), fill = (size: number, ...value: number[]) => { const a = new Float32Array(count * size); for (let i = 0; i < a.length; i++) a[i] = value[i % size]; return new THREE.BufferAttribute(a, size); };
   geometry.setAttribute('position', new THREE.BufferAttribute(position, 3).setUsage(THREE.DynamicDrawUsage));
   geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3).setUsage(THREE.DynamicDrawUsage));
+  geometry.setAttribute('coatBind', geometry.getAttribute('position'));
   // Wet mouth all over; no hair, no relief (a corner of the atlas is always blank).
   geometry.setAttribute('coatLie', fill(3, 0, 0, 1)); geometry.setAttribute('coatSurface', fill(4, 0, 0, 1, 0)); geometry.setAttribute('coatShade', fill(4, .95, 0, 0, 0));
   geometry.setAttribute('coatTangent', fill(4, 1, 0, 0, 1)); geometry.setAttribute('coatUv', fill(2, .0004, .0004));
@@ -39,7 +40,7 @@ export function createTongue(breed: ModeledBreedId, jaw: THREE.Bone, jawIndex: n
   mesh.bind(skeleton, skin.bindMatrix); mesh.boundingBox = new THREE.Box3(new THREE.Vector3(-.8, -.4, -1), new THREE.Vector3(.8, 1.3, 1)); mesh.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, .4, 0), 1.6);
   // The strip is worked out in the jaw's own frame; its bind pose puts that in the dog's.
   const inverse = skeleton.boneInverses[jawIndex], home = new THREE.Vector3().setFromMatrixPosition(new THREE.Matrix4().copy(inverse).invert());
-  const [lipY, lipZ] = LIP[breed], at = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), hang = new THREE.Vector3(), forward = new THREE.Vector3(), v = new THREE.Vector3();
+  const lipY = LIP[breed][0], lipZ = reach(LIP[breed][1]), at = new THREE.Vector3(), way = new THREE.Vector3(), side = new THREE.Vector3(), up = new THREE.Vector3(), hang = new THREE.Vector3(), forward = new THREE.Vector3(), v = new THREE.Vector3();
   let shown = -1;
   return {
     mesh,

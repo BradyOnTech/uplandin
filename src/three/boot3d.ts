@@ -27,6 +27,7 @@ import { PlayerSystem } from './subsystems/player';
 import { GeneratedDogSystem } from './subsystems/generatedDog';
 import { DogPraiseSystem } from './subsystems/dogPraise';
 import { generatedCoatFor } from './dogs/generatedGsp';
+import { dogPortraits, showDogPortrait } from './dogs/dogPortrait';
 import { DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, effectiveDogStyle, preferredDogStyle, resolveDogStyle } from './dogs/dogStyle';
 import { coatLabel as coatName, coatsForBreed, modelForBreed, resolveCoatFor, type ModeledBreedId } from '../game/dogCoats';
 import { BREEDS } from '../game/breeds';
@@ -166,17 +167,19 @@ engine.register(new LandmarksSystem());
 // switch is open.
 const dogStyle = resolveDogStyle(params.get('dogstyle')) ?? preferredDogStyle();
 const dogSystems: GeneratedDogSystem[] = [];
-const dogSystemFor = (breed: ModeledBreedId, coat: string, slot = 0) => {
+const dogSystemFor = (breed: ModeledBreedId, coat: string, slot = 0, grown = 1) => {
   const style = effectiveDogStyle(breed, dogStyle);
-  const system = new GeneratedDogSystem(generatedCoatFor(breed, coat), slot, style);
+  const system = new GeneratedDogSystem(generatedCoatFor(breed, coat), slot, style, grown);
   dogSystems.push(system); return system;
 };
-engine.register(dogSystemFor(visualBreed, coatId));
+// `grown` in the address shows any dog at an age, for review.
+const reviewGrown = params.has('grown') ? Number(params.get('grown')) : undefined;
+engine.register(dogSystemFor(visualBreed, coatId, 0, reviewGrown ?? launchProfile.grown));
 if (launchProfile.brace) {
   const braceVisualBreed = visualBreedFor(launchProfile.brace.breedId);
   const braceCoat = resolveCoatFor(braceVisualBreed, params.get('coat2')
     ?? launchProfile.brace.kennelDog?.coatId ?? launchProfile.quick?.coat2Id);
-  engine.register(dogSystemFor(braceVisualBreed, braceCoat, 1));
+  engine.register(dogSystemFor(braceVisualBreed, braceCoat, 1, launchProfile.brace.grown));
 }
 // The arrival and pause card names the dog (or brace) the player chose.
 {
@@ -189,9 +192,8 @@ if (launchProfile.brace) {
     document.getElementById('field-dog-detail')!.textContent = [lead ? breedName(lead.breedId) : null, coatName(visualBreed, coatId),
       DOG_STYLE_SELECTABLE ? `${DOG_STYLE_LABELS[leadStyle].label} style` : null,
       mate ? `with ${mate.kennelDog?.name ?? breedName(mate.breedId)}` : null].filter(Boolean).join(' · ');
-    const art = document.getElementById('field-dog-art') as HTMLImageElement, base = `${import.meta.env.BASE_URL}art/menus3d/dogs/${visualBreed}-${leadStyle}`;
-    art.addEventListener('error', () => { if (!art.src.endsWith(`${leadStyle}.webp`)) art.src = `${base}.webp`; });
-    art.src = `${base}-${coatId}.webp`;
+    const art = document.getElementById('field-dog-art') as HTMLImageElement;
+    showDogPortrait(art, dogPortraits(visualBreed, leadStyle, coatId, launchProfile.grown));
     const change = document.getElementById('field-dog-change') as HTMLAnchorElement;
     change.href = `${build3DPreparationHref(location.search, landscape.area.id, landscape.dropPoint.id)}&step=dog`;
     section.hidden = false;

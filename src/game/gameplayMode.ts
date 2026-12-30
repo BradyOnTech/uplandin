@@ -8,6 +8,7 @@ import {
   activeDog,
   braceDog,
   dogAge,
+  dogGrown,
   loadCareer,
   type KennelDog,
   type StorageLike,
@@ -135,6 +136,8 @@ export interface ThreeHuntProfile {
   breedId: string;
   level: number;
   ageMultiplier: number;
+  /** How far a career dog has grown (career.ts `dogGrown`); absent for a grown dog. */
+  grown?: number;
   kennelDog: KennelDog | null;
   quick: QuickConfig | null;
   gearTier: number;
@@ -142,6 +145,7 @@ export interface ThreeHuntProfile {
     breedId: string;
     level: number;
     ageMultiplier: number;
+    grown?: number;
     kennelDog: KennelDog | null;
   } | null;
 }
@@ -164,7 +168,7 @@ export function resolveThreeHuntProfile(
     const requestedLevel = Number(params.get('level') ?? loadQuickConfig(storage).level);
     const level = dog?.level ?? Math.max(1, Math.min(10, Math.round(Number.isFinite(requestedLevel) ? requestedLevel : 5)));
     const mentor = training.drill === 'honoring' ? { breedId: 'english-setter', level: 10, ageMultiplier: 1, kennelDog: null } : null;
-    return { breedId, level, ageMultiplier: career && dog ? ageMult(dogAge(career, dog)) : 1,
+    return { breedId, level, ageMultiplier: career && dog ? ageMult(dogAge(career, dog)) : 1, ...(career && dog ? { grown: dogGrown(career, dog) } : {}),
       kennelDog: dog, quick: career ? null : normalizeQuickConfig({ ...loadQuickConfig(storage), breedId, level, areaId: 'quail-fields', huntingMethod: 'shotgun', breed2Id: mentor?.breedId ?? 'none' }),
       gearTier: 3, brace: mentor };
   }
@@ -210,6 +214,7 @@ export function resolveThreeHuntProfile(
         breedId: kennelDog.breedId,
         level: kennelDog.level,
         ageMultiplier: ageMult(dogAge(career, kennelDog)),
+        grown: dogGrown(career, kennelDog),
         kennelDog,
         quick: null,
         gearTier: gearTierFor(career.hunter.level),
@@ -218,6 +223,7 @@ export function resolveThreeHuntProfile(
               breedId: mate.breedId,
               level: mate.level,
               ageMultiplier: ageMult(dogAge(career, mate)),
+              grown: dogGrown(career, mate),
               kennelDog: mate,
             }
           : null,

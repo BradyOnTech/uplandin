@@ -7,17 +7,19 @@
 //   title    the home backdrop: a setter on point in Sharptail's bluestem as
 //            the sun goes down, with room at the left for the menu.
 //   dogs     every breed, look and coat on point, from the dog portrait page.
+//   young    the same portraits of a dog in its first season, for every
+//            portrait already there in the breed's own look.
 //   guns     the four sporting shotguns without hands, exported from the
 //            existing menu art studio page.
 //
 // Start a dev server first (npm run dev), then:
-//   npm run art:menus -- --url http://localhost:5173 [--only grounds|title|dogs|guns] [--breeds griffon,gsp] [--guns remington-870] [--chrome /path/to/chrome]
+//   npm run art:menus -- --url http://localhost:5173 [--only grounds|title|dogs|young|guns] [--breeds griffon,gsp] [--guns remington-870] [--chrome /path/to/chrome]
 //   npm run art:menus -- --url http://127.0.0.1:4797 --only grounds [--areas quail-fields] [--out output/menu-trials]
 //   npm run art:menus -- --only guns --out output/menu-trials [--dry-run]
-// The default --only set remains grounds,title,dogs; guns is opt-in.
+// The default --only set remains grounds,title,dogs; young and guns are opt-in.
 // A GPU takes a few seconds a picture; software rendering takes minutes.
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import puppeteer from 'puppeteer';
@@ -36,7 +38,7 @@ const GUNS = arg('guns', '').split(',').filter(Boolean);
 const OUT = resolve(arg('out', join(dirname(fileURLToPath(import.meta.url)), '..', 'public', 'art', 'menus3d')));
 const MANIFEST_PATH = arg('manifest', '') ? resolve(arg('manifest', '')) : null;
 const chrome = arg('chrome', process.env.PUPPETEER_EXECUTABLE_PATH);
-const SHOT_NAMES = ['grounds', 'title', 'dogs', 'guns'];
+const SHOT_NAMES = ['grounds', 'title', 'dogs', 'young', 'guns'];
 const manifest = { version: 1, generatedAt: new Date().toISOString(), base: BASE, out: OUT, shots: {} };
 const fileSha256 = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 const unknownShots = ONLY.filter(shot => !SHOT_NAMES.includes(shot));
@@ -76,6 +78,8 @@ const COATS = { 'english-setter': ['orange-belton', 'blue-belton', 'tricolor', '
   gsp: ['liver-roan', 'liver-white', 'solid-liver', 'black-roan'], griffon: ['steel-gray'] };
 const DEFAULT_COAT = { 'english-setter': 'orange-belton', gsp: 'liver-white', griffon: 'steel-gray' };
 const DEFAULT_LOOK = { 'english-setter': 'faceted', gsp: 'smooth', griffon: 'faceted' };
+/** Each breed's own look, for the portraits of young dogs, and how far those have grown (career.ts `dogGrown`). */
+const HOUSE_LOOK = { ...DEFAULT_LOOK, 'english-cocker': 'faceted', 'english-pointer': 'smooth', vizsla: 'smooth', 'american-brittany': 'faceted' }, YOUNG = .4;
 const GUN_IDS = ['remington-870', 'semi-auto', 'side-by-side', 'over-under'];
 const DOG_POSE = 'point';
 
@@ -281,6 +285,25 @@ if (ONLY.includes('dogs')) {
     viewport: { width: 600, height: 400, deviceScaleFactor: 1 }, quality: 88,
     health: compactHealth(h), files: shots, elapsedMs: Date.now() - started,
   }));
+  await page.close();
+}
+
+if (ONLY.includes('young')) {
+  const page = await browser.newPage(), health = attachHealth(page), started = Date.now();
+  await armHealth(page);
+  await page.setViewport({ width: 600, height: 400, deviceScaleFactor: 1 });
+  let count = 0;
+  for (const [breed, look] of Object.entries(HOUSE_LOOK).filter(([breed]) => !BREEDS.length || BREEDS.includes(breed))) {
+    const lead = `${breed}-${look}-`;
+    for (const file of readdirSync(join(OUT, 'dogs')).filter(name => name.startsWith(lead) && !name.endsWith('-young.webp'))) {
+      const coat = file.slice(lead.length, -'.webp'.length);
+      await page.goto(`${BASE}/tools3d/dog-portrait.html?breed=${breed}&style=${look}&coat=${coat}&grown=${YOUNG}&pose=${DOG_POSE}&noground`, { waitUntil: 'load', timeout: 180000 });
+      await page.waitForFunction(() => window.dogPortraitReady === true, { timeout: 300000, polling: 200 });
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      await page.screenshot({ path: join(OUT, 'dogs', `${lead}${coat}-young.webp`), type: 'webp', quality: 88, omitBackground: true }); count++;
+    }
+  }
+  console.log('young', JSON.stringify({ count, grown: YOUNG, health: compactHealth(await finishHealth(page, health, 'young')), elapsedMs: Date.now() - started }));
   await page.close();
 }
 

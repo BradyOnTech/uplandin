@@ -1,7 +1,7 @@
 import { developmentForLevel, readDevelopment, type DogDevelopment } from './dogDevelopment';
 import { isFlusher, levelForXp } from './breeds';
 import { hunterLevelForXp } from './progression';
-import { advanceWeeks, nextSeason, startingDate, type SeasonDate } from './season';
+import { advanceWeeks, nextSeason, SEASON_WEEKS, startingDate, type SeasonDate } from './season';
 import { sanitizeHuntJournal, type CareerJournalEntry } from './huntJournal';
 
 /**
@@ -282,6 +282,19 @@ export function braceDog(career: Career): KennelDog | null {
 /** How many seasons this dog has hunted, counting the current one. */
 export function dogAge(career: Career, dog: KennelDog): number {
   return Math.max(1, career.date.season - dog.bornSeason + 1);
+}
+
+/**
+ * How far a dog has grown: 1 for a grown one. A pup comes home at ten weeks
+ * (0, as the kennel's forms show it) and opens its first season half grown,
+ * all legs and ears; it fills out week by week and is a grown dog by the next.
+ * Looks only: what a young dog can do is its level and `ageMult`.
+ */
+export const FIRST_SEASON_GROWN = .36;
+export function dogGrown(career: Career, dog: KennelDog): number {
+  if (dogAge(career, dog) > 1) return 1;
+  const through = Math.min(1, Math.max(0, career.date.week / SEASON_WEEKS));
+  return FIRST_SEASON_GROWN + (.94 - FIRST_SEASON_GROWN) * through;
 }
 
 /** Pick where you live. Home hunts cost a week; everywhere else is a trip. */

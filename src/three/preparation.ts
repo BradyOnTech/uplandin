@@ -4,7 +4,7 @@ import './preparation.css';
 import { OFFERED_AREAS, isOfferedArea, getArea } from '../game/areas';
 import { BREEDS, getBreed, isFlusher, type BreedConfig } from '../game/breeds';
 import {
-  CAREER_KEY, canNameLastSeason, inLastSeason, isRetired, loadCareer, saveCareer, seasonsHunted, setLastSeason, workingDogs,
+  CAREER_KEY, canNameLastSeason, dogGrown, inLastSeason, isRetired, loadCareer, saveCareer, seasonsHunted, setLastSeason, workingDogs,
   type Career, type KennelDog,
 } from '../game/career';
 import { dogCareerProgress, hunterCareerProgress, type ExperienceProgress } from '../game/careerProgress';
@@ -32,6 +32,7 @@ import { enableOfflineHunts, requestOfflineUpdate, type OfflineUpdateState } fro
 import { preparationInstalledEntry, rememberPreparationLaunch, preservePreparationDraft, consumePreparationDraft, discardPreparationDraft, type PreparationDraft } from './preparationOffline';
 import { propertyMenuArt } from './menuArt';
 import { coatSwatch } from './dogs/coatSwatch';
+import { dogPortraits } from './dogs/dogPortrait';
 import { DEFAULT_DOG_STYLE, DOG_STYLE_KEY, DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, DOG_STYLES, effectiveDogStyle, preferredDogStyle, resolveDogStyle, saveDogStyle, type DogStyle } from './dogs/dogStyle';
 import type { DogPreview, PreviewDog, PreviewPose } from './dogPreview';
 import { fitPages, type FitPager } from './fitPager';
@@ -514,32 +515,37 @@ const goshawk = () => mode === 'quick' && quick.huntingMethod === 'goshawk';
 /* ------------------------------------------------------------------ the dog */
 
 /** The lead and (optional) second dog as drawn in the field. */
-function chosenDogs(): { lead: { breedId: string; coatId?: string; name?: string } | null; second: { breedId: string; coatId?: string; name?: string } | null } {
+interface ChosenDog { breedId: string; coatId?: string; name?: string; grown?: number }
+function chosenDogs(): { lead: ChosenDog | null; second: ChosenDog | null } {
   if (mode === 'career') {
-    if (needsSetup()) return { lead: { breedId: puppyDraft.breedId, coatId: puppyDraft.coatId, name: puppyDraft.name || undefined }, second: null };
+    if (needsSetup()) return { lead: draftDog(), second: null };
     const working = workingDogs(career);
     const lead = working.find(d => d.id === dogId) ?? null, mate = working.find(d => d.id === braceId) ?? null;
-    return { lead: lead && { breedId: lead.breedId, coatId: lead.coatId, name: lead.name }, second: mate && careerPreparation(career).canBrace ? { breedId: mate.breedId, coatId: mate.coatId, name: mate.name } : null };
+    return { lead: lead && { breedId: lead.breedId, coatId: lead.coatId, name: lead.name, grown: dogGrown(career, lead) }, second: mate && careerPreparation(career).canBrace ? { breedId: mate.breedId, coatId: mate.coatId, name: mate.name, grown: dogGrown(career, mate) } : null };
   }
   return { lead: { breedId: quick.breedId, coatId: quick.coatId },
     second: quick.breed2Id !== 'none' && !goshawk() ? { breedId: quick.breed2Id, coatId: quick.coat2Id } : null };
 }
+/** A dog being chosen, shown as the pup it comes home as. */
+function draftDog(): ChosenDog { return { breedId: puppyDraft.breedId, coatId: puppyDraft.coatId, name: puppyDraft.name || undefined, grown: 0 }; }
+/** The dogs on the stage: the hunt's own, or the one being added to the kennel. */
+function stagedDogs(): ReturnType<typeof chosenDogs> { return mode === 'career' && addingDog ? { lead: draftDog(), second: null } : chosenDogs(); }
 function styleFor(breedId: string): DogStyle { return effectiveDogStyle(modelForBreed(breedId), dogStyle); }
 function previewDogLabel(breedId: string, name?: string): string {
   return name?.trim() || getBreed(breedId).name;
 }
 function previewDogs(): PreviewDog[] {
-  const { lead, second } = chosenDogs();
+  const { lead, second } = stagedDogs();
   if (!lead) return [];
   const model = modelForBreed(lead.breedId), coatId = resolveCoatFor(lead.breedId, lead.coatId);
   if (compareStyles && DOG_STYLE_SELECTABLE) return DOG_STYLES.map(style => ({ breed: model, coat: coatId, style, label: DOG_STYLE_LABELS[style].label }));
-  const dogs: PreviewDog[] = [{ breed: model, coat: coatId, style: styleFor(lead.breedId), label: previewDogLabel(lead.breedId, lead.name) }];
-  if (second) dogs.push({ breed: modelForBreed(second.breedId), coat: resolveCoatFor(second.breedId, second.coatId), style: styleFor(second.breedId), label: previewDogLabel(second.breedId, second.name) });
+  const dogs: PreviewDog[] = [{ breed: model, coat: coatId, style: styleFor(lead.breedId), label: previewDogLabel(lead.breedId, lead.name), grown: lead.grown }];
+  if (second) dogs.push({ breed: modelForBreed(second.breedId), coat: resolveCoatFor(second.breedId, second.coatId), style: styleFor(second.breedId), label: previewDogLabel(second.breedId, second.name), grown: second.grown });
   return dogs;
 }
 /** Update only the existing stage label while typing; never rerenders or remounts the preview. */
 function syncPreviewLabel(): void {
-  if (mode !== 'career' || !needsSetup()) return;
+  if (mode !== 'career' || !needsSetup() && !addingDog) return;
   const label = dogStage.querySelector<HTMLElement>('.dog-stage-labels .dog-stage-tag strong');
   if (!label) return;
   const text = previewDogLabel(puppyDraft.breedId, puppyDraft.name);
@@ -548,13 +554,13 @@ function syncPreviewLabel(): void {
 function stageFallback(): void {
   // A still portrait stands in when WebGL is unavailable or still loading.
   dogStage.querySelector('.dog-stage-fallback')?.remove();
-  const { lead } = chosenDogs(); if (!lead) return;
+  const { lead } = stagedDogs(); if (!lead) return;
   const still = node('div', '', 'dog-stage-fallback');
   const model = modelForBreed(lead.breedId);
   still.append(node('span', getBreed(lead.breedId).name.split(' ').map(w => w[0]).join('').slice(0, 3), 'breed-monogram'));
   const style = styleFor(lead.breedId), coatId = resolveCoatFor(lead.breedId, lead.coatId);
   // The classic 2D hunt has its own sprites: show breed art only where it exists.
-  const sources = threeD ? [artUrl(`dogs/${model}-${style}-${coatId}`), artUrl(`dogs/${model}-${style}`), artUrl(`dogs/${model}`)]
+  const sources = threeD ? dogPortraits(model, style, coatId, lead.grown).map(name => artUrl(`dogs/${name}`))
     : isModeledBreed(lead.breedId) ? [artUrl(`dogs/${lead.breedId}`)] : [];
   if (sources.length) cardArt(still, sources, 'dog-still');
   dogStage.prepend(still);
@@ -597,7 +603,7 @@ function dogStagePanel(): HTMLElement {
   if (threeD) dogStage.append(labels, hint);
   else {
     // No live model in the classic view: a portrait (or monogram) and the breed's strengths.
-    const lead = chosenDogs().lead;
+    const lead = stagedDogs().lead;
     dogStage.dataset.state = 'still'; stageFallback();
     if (lead) {
       const tag = node('div', '', 'dog-stage-overlay dog-stage-labels');

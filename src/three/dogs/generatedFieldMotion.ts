@@ -191,10 +191,10 @@ export class GeneratedFieldMotion {
    * posture reads between the terrain's vertices. */
   private contact:(x:number,z:number)=>number;
   swimming=false;
-  constructor(detail:'high'|'lite',private ground:(x:number,z:number)=>number,private waterDepth:(x:number,z:number)=>number=()=>0,coatId:GeneratedCoatId='liver-white',look:GeneratedLook='smooth',contact?:(x:number,z:number)=>number,reducedMotion=false) {
+  constructor(detail:'high'|'lite',private ground:(x:number,z:number)=>number,private waterDepth:(x:number,z:number)=>number=()=>0,coatId:GeneratedCoatId='liver-white',look:GeneratedLook='smooth',contact?:(x:number,z:number)=>number,reducedMotion=false,grown=1) {
     this.contact=contact??ground;
     this.reducedMotion=!!reducedMotion;
-    this.asset=createGeneratedGsp(detail,true,coatId,look);
+    this.asset=createGeneratedGsp(detail,true,coatId,look,grown);
     this.breedMotion=getBreed(this.asset.root.userData.breedId).motion;
     this.scentMotion.setBreed(this.breedMotion);
     this.vigor=this.breedVigor();

@@ -9,6 +9,7 @@ import { createTongue, type DogTongue } from './generatedTongue';
 import { bellAnchor, CollarBell, createBellGeometry, createCollarGeometry, createCollarHardware, createCollarMaterial, createHardwareMaterial, createWebbingGeometry, fitWebbing, measureNeck, webbingWeave } from './generatedCollar';
 import { createSculptedCoat } from './dogCoat';
 import { BODY_DROP, loosenHair, type DogSculpt } from './dogSculpt';
+import { growYoung, letDown, shorterBack, shorterReach, youthOf } from './dogYouth';
 import { isGspCoatId, type GspCoatId } from './germanShorthairedPointer';
 import { isEnglishSetterCoatId, type EnglishSetterCoatId } from './englishSetter';
 import { griffonAppearance, griffonHash, griffonMarkerTone, isGriffonCoatId, type GriffonCoatId } from './griffon';
@@ -370,7 +371,7 @@ export type GeneratedLook = 'smooth' | 'faceted';
 /** The breed's own picture of a point: the left forepaw up, tail and nose where the breed carries them. */
 const CLASSIC_POINT = { paw: 0, tail: 0, nose: 0 } as const;
 
-export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = false, coatId: GeneratedCoatId = 'liver-white', look: GeneratedLook = 'smooth') {
+export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = false, coatId: GeneratedCoatId = 'liver-white', look: GeneratedLook = 'smooth', grown = 1) {
   // The faceted look keeps every loft triangle flat, with fewer, broader
   // planes: the sculpted low-poly dog on the same skinned rig and motion.
   const faceted = look === 'faceted';
@@ -403,12 +404,12 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const mesh = new THREE.Mesh(geometry, material); mesh.castShadow = true; mesh.receiveShadow = true; parent.add(mesh); return mesh;
   };
   // A cocker's body is let down between shorter legs; the bones above them are the same.
-  const drop = BODY_DROP[breed];
+  const youth = youthOf(grown), drop = BODY_DROP[breed] + (youth?.drop ?? 0);
   const body = joint('body', root, [0, -drop, 0]);
   // Behind the ribcage the trunk is compressed toward a square outline: a
   // GSP is barely longer than tall, a setter a little longer, and a Griffon
   // slightly longer than tall, with a moderate tuck-up.
-  const rear = (z: number) => z < -.05 ? -.05 + (z + .05) * COUPLING[breed] : z;
+  const grownRear = (z: number) => z < -.05 ? -.05 + (z + .05) * COUPLING[breed] : z, rear = (z: number) => shorterBack(grownRear(z), youth?.back ?? 1);
   // The back: the hindquarters hang from the ribcage by a chain that runs
   // where the backbone does, so a bend rounds the whole loin instead of
   // folding at one hinge. It carries the gallop's gather and stretch, the
@@ -646,7 +647,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   root.updateMatrixWorld(true);
   // The field collar is fitted to the bind-pose neck before the parts merge:
   // mid-neck, behind the ears, square to the neck's rise.
-  const collarCenter = new THREE.Vector3(0, .647 - drop, .282), collarAxis = new THREE.Vector3(0, .041, .045).normalize();
+  const collarAxis = new THREE.Vector3(0, .041, .045).normalize(), collarCenter = new THREE.Vector3(0, .647 - drop, .282).addScaledVector(collarAxis, youth ? -.030 * (1 - youth.grown) : 0);
   const collarRadii = measureNeck(torsoMesh, collarCenter, collarAxis);
   const chains: readonly Chain[] = [spineChain(), tailChain(tail.getWorldPosition(new THREE.Vector3()).z, tailLength),
     earChain('left', leftEar.getWorldPosition(new THREE.Vector3()).y), earChain('right', rightEar.getWorldPosition(new THREE.Vector3()).y)];
@@ -747,6 +748,8 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
   root.add(collar); collar.bind(skeleton);
   // Runtime uses a conservative local envelope; do not reskin every vertex
   // on the CPU merely to update culling bounds each animation frame.
+  // A pup's head is ahead of the rest of it, on a shorter neck. The bind pose is the grown dog's, so the skin grows with the bones.
+  if (youth) { head.scale.multiplyScalar(youth.head); head.position.multiplyScalar(youth.neck); }
   if(live){skin.boundingBox=new THREE.Box3(new THREE.Vector3(-.8,-.4,-1),new THREE.Vector3(.8,1.3,1));skin.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,.4,0),1.6);
     collar.boundingBox=skin.boundingBox.clone();collar.boundingSphere=skin.boundingSphere.clone();}
   const rest = Object.values(joints).map(node => ({ node, position: node.position.clone(), rotation: node.quaternion.clone() }));
@@ -935,9 +938,11 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     const mine = (shared: THREE.BufferGeometry) => {
       const own = shared.clone(), index = own.getAttribute('skinIndex') as THREE.BufferAttribute;
       for (let i = 0; i < index.array.length; i++) index.array[i] = at[index.array[i]];
+      if (youth) letDown(own, boneNames, youth, BODY_DROP[breed], grownRear(-.292));
       shareAlongChains(own, boneNames, chains); return own;
     };
-    const own = mine(geometry); joinLips(own, boneNames, drop);
+    const young = (own: THREE.BufferGeometry, shared: THREE.BufferGeometry) => { if (youth) growYoung(own, shared, geometry, boneNames, youth, BODY_DROP[breed], rear(-.292), setter); return own; };
+    const own = mine(geometry); joinLips(own, boneNames, drop); young(own, geometry);
     // The dog may be out in the field in mid-stride by now. Whatever is hung on its bones takes the skin's own
     // bind matrix: left to find one, a mesh would call this pose the rest pose, and throw the skin off its bones.
     if (live) { own.boundingBox = skin.boundingBox!.clone(); own.boundingSphere = skin.boundingSphere!.clone(); }
@@ -950,7 +955,7 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     neckOnly.setAttribute('position', where); neckOnly.setIndex(faces);
     const plain = new THREE.Mesh(neckOnly); plain.updateMatrixWorld(true);
     const fit = fitWebbing(plain, collarCenter, collarAxis);
-    const coatMaterial = createSculptedCoat(coatId, detail, sculpt.levels[detail]);
+    const coatMaterial = createSculptedCoat(coatId, detail, sculpt.levels[detail], undefined, youth);
     skin.geometry.dispose(); skin.geometry = own; geometries[0] = own; skin.material = coatMaterial;
     collarGeometry.dispose(); collarGeometry = fitCollar(createWebbingGeometry(fit)); collar.geometry = collarGeometry; collarStats.triangles = collarGeometry.index!.count / 3;
     collarMaterial.flatShading = false; collarMaterial.map = collarMaterial.emissiveMap = webbingWeave(); collarMaterial.needsUpdate = true;
@@ -963,12 +968,13 @@ export function createGeneratedGsp(detail: 'high' | 'lite' = 'high', live = fals
     }
     worn = coatMaterial; coatMotion = coatMaterial.userData.motion as CoatMotion;
     // The tongue comes out only to pant; it wears the coat's own material, so it costs nothing until then.
-    tongue = createTongue(breed, jaw, bones.indexOf(jaw), skeleton, coatMaterial, skin); root.add(tongue.mesh);
+    tongue = createTongue(breed, jaw, bones.indexOf(jaw), skeleton, coatMaterial, skin, youth ? z => shorterReach(z, jaw.position.z, youth) : undefined); root.add(tongue.mesh);
     stats.triangles = own.index!.count / 3; stats.geometryBytes = Object.values(own.attributes).reduce((s, a) => s + a.array.byteLength, 0) + own.index!.array.byteLength;
     // Long hair is a mesh of its own on the same bones, in the same paint.
     const { cards } = sculpt.levels[detail];
-    if (cards) {
-      const hair = mine(cards); silk = new THREE.SkinnedMesh(hair, createSculptedCoat(coatId, detail, sculpt.levels[detail], coatMotion)); silk.name = 'dog-hair'; silk.castShadow = skin.castShadow; silk.receiveShadow = skin.receiveShadow;
+    // A pup has none yet: its silk comes in as it grows.
+    if (cards && !(youth && youth.grown < .3)) {
+      const hair = young(mine(cards), cards); silk = new THREE.SkinnedMesh(hair, createSculptedCoat(coatId, detail, sculpt.levels[detail], coatMotion, youth)); silk.name = 'dog-hair'; silk.castShadow = skin.castShadow; silk.receiveShadow = skin.receiveShadow;
       if (live) { hair.boundingBox = own.boundingBox!.clone(); hair.boundingSphere = own.boundingSphere!.clone(); }
       root.add(silk); silk.bind(skeleton, skin.bindMatrix); if (live) { silk.boundingBox = own.boundingBox!.clone(); silk.boundingSphere = own.boundingSphere!.clone(); }
       stats.triangles += hair.index!.count / 3; stats.meshes++; stats.geometryBytes += Object.values(hair.attributes).reduce((s, a) => s + a.array.byteLength, 0) + hair.index!.array.byteLength;
