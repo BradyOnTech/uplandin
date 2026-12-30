@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "2a7e5f7",
+      "notes": [
+        "The Hungarian partridge is remade from photos of real birds, with its orange face, barred flanks and the dark horseshoe on its belly",
+        "Pheasants, quail and chukars no longer show a dark patch over the tail when they fly in shade"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "4cd1b80",
       "notes": [
         "The chukar is remade from photos of real birds, with its black necklace, barred flanks and red bill and legs",
