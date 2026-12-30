@@ -2560,18 +2560,31 @@ export class BirdsSystem implements Subsystem {
     const boost = reference && range > 0 ? Math.max(1, SIGHT_FLOOR_PX / (reference * restingBirdScale('quail') * this.viewHeight()
       / (2 * Math.tan(fov * Math.PI / 360) * range))) : 1;
     slot.root.scale.setScalar(restingBirdScale(birdFamilyFor(slot.species.id)) * slot.visualScale * boost);
-    if (slot.running) { this.poseRunner(slot); return; }
+    if (slot.running) { this.poseRunner(slot, .02); return; }
     slot.root.rotation.set(-.3, slot.runYaw ?? 0, 0, 'YXZ');
+    slot.root.position.y += this.standLift(slot, -.3, 0) - .02;
     this.foldWings(slot);
     if (slot.legMeshR) slot.legMeshR.visible = false;
     if (slot.legMesh) { slot.legMesh.visible = true; slot.legMesh.rotation.set(.3, 0, 0); }
   }
 
-  /** A bird on the ground running: head down, low, its legs striding in turn, body bobbing and rocking. */
-  private poseRunner(s: Slot): void {
+  /** How far a bird's root stands over the ground its feet are on, metres: its
+   * hips under the body's pitch, then the leg at its swing from upright. */
+  private standLift(s: Slot, pitch: number, swing: number): number {
+    const geometry = this.speciesGeos.get(`${s.species.id}${s.sex === 'hen' ? ':hen' : ''}`) ?? this.speciesGeos.get(s.species.id);
+    if (!geometry?.legs || !s.legMesh) return 0;
+    if (!geometry.legs.boundingBox) geometry.legs.computeBoundingBox();
+    const hips = s.legMesh.position, leg = -geometry.legs.boundingBox!.min.y;
+    return Math.max(0, (hips.z * Math.sin(pitch) - hips.y * Math.cos(pitch) + leg * Math.cos(swing)) * s.root.scale.y);
+  }
+
+  /** A bird on the ground running: head down, low, its legs striding in turn,
+   * its body rising over each foot as it passes under. `above` is how far over
+   * the ground the root was set. */
+  private poseRunner(s: Slot, above: number): void {
     const stride = s.stride ?? 0, step = Math.sin(stride);
     s.root.rotation.set(.14 + .05 * Math.sin(stride * 2), s.runYaw ?? 0, .06 * step, 'YXZ');
-    s.root.position.y += Math.abs(Math.cos(stride)) * .018 * s.visualScale;
+    s.root.position.y += this.standLift(s, .14, .75 * step) - above;
     this.foldWings(s);
     const geometry = this.speciesGeos.get(`${s.species.id}${s.sex === 'hen' ? ':hen' : ''}`) ?? this.speciesGeos.get(s.species.id);
     if (s.legMesh && s.legMeshR && geometry?.legL && geometry.legR) {
@@ -2925,7 +2938,7 @@ export class BirdsSystem implements Subsystem {
       }
       if (s.status === 'grounded' && s.running) {
         // Head down, running low for the nearest cover.
-        this.poseRunner(s);
+        this.poseRunner(s, .06);
         continue;
       }
       if (s.legMeshR?.visible) {

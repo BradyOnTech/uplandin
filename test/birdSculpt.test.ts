@@ -6,16 +6,17 @@ import { buildGamebird, WING_MORPHS } from '../src/three/assets/gamebird';
 import { pheasantHeadLevel, pheasantWingLoad, wingLoad } from '../src/three/assets/pheasant';
 
 const sculptOf = (file: string) => { const bytes = readFileSync(new URL(`../src/three/assets/bird-${file}.bin`, import.meta.url)); return parseBirdSculpt(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer); };
-const cock = sculptOf('ringneck'), hen = sculptOf('ringneck-hen'), quail = sculptOf('bobwhite');
+const cock = sculptOf('ringneck'), hen = sculptOf('ringneck-hen'), quail = sculptOf('bobwhite'), chukar = sculptOf('chukar');
 const at = (g: THREE.BufferGeometry, name = '') => (name ? g.morphAttributes.position!.find(m => m.name === name) : g.getAttribute('position')) as THREE.BufferAttribute;
 const extent = (a: THREE.BufferAttribute, axis: 0 | 1 | 2) => { let lo = Infinity, hi = -Infinity; for (let i = 0; i < a.count; i++) { const v = a.getComponent(i, axis); lo = Math.min(lo, v); hi = Math.max(hi, v); } return { lo, hi }; };
 /** Shoulder pivots (birds.ts, by each bird's shape); how far a limp wing hangs, the hand bends and the head drops. */
 const PHEASANT = { shoulder: [.0339, .0168, .03696], hangs: .09, bends: .04, drops: .05 } as const;
 const QUAIL = { shoulder: [.03, .016, .028], hangs: .06, bends: .025, drops: .035 } as const;
+const CHUKAR = { shoulder: [.0348, .01792, .02856], hangs: .075, bends: .03, drops: .04 } as const;
 
 describe('the sculpted birds', () => {
   it('are known by name, and refuse another file', () => {
-    expect(isSculptedBird('ringneck')).toBe(true); expect(isSculptedBird('ringneck:hen')).toBe(true); expect(cock.species).toBe('ringneck'); expect(hen.species).toBe('ringneck:hen'); expect(isSculptedBird('bobwhite')).toBe(true); expect(quail.species).toBe('bobwhite'); expect(isSculptedBird('chukar')).toBe(false);
+    expect(isSculptedBird('ringneck')).toBe(true); expect(isSculptedBird('ringneck:hen')).toBe(true); expect(cock.species).toBe('ringneck'); expect(hen.species).toBe('ringneck:hen'); expect(isSculptedBird('bobwhite')).toBe(true); expect(quail.species).toBe('bobwhite'); expect(isSculptedBird('chukar')).toBe(true); expect(chukar.species).toBe('chukar'); expect(isSculptedBird('sharptail')).toBe(false);
     expect(() => parseBirdSculpt(new ArrayBuffer(16))).toThrow('Not a bird file');
   });
 
@@ -27,7 +28,7 @@ describe('the sculpted birds', () => {
   });
 });
 
-describe.each([['rooster', cock, 'ringneck', PHEASANT], ['hen', hen, 'ringneck:hen', PHEASANT], ['quail', quail, 'bobwhite', QUAIL]] as const)('the sculpted %s', (_, sculpt, id, build) => {
+describe.each([['rooster', cock, 'ringneck', PHEASANT], ['hen', hen, 'ringneck:hen', PHEASANT], ['quail', quail, 'bobwhite', QUAIL], ['chukar', chukar, 'chukar', CHUKAR]] as const)('the sculpted %s', (_, sculpt, id, build) => {
   const SHOULDER = build.shoulder;
   it.each([['high', 16500], ['lite', 4600]] as const)('is sound in every pose and within budget at %s', (quality, budget) => {
     const { colour, relief, ...level } = sculpt.levels[quality], drawn = [level.body, level.wingL, level.wingR, level.tail, level.legs];

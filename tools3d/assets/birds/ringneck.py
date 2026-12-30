@@ -35,6 +35,8 @@ class Bird:
     # Bill (length, thickness), and the colours of the face under its feathers, the thigh, the bill, the scales and the eye.
     # How proud the feathers of the neck and of the body stand, and how ragged the neck's are.
     PROUD, DOWNY = (.040, .050), 0.
+    # How plainly the barbs of each feather show.
+    BARBS = 1.
     # The feathers that stand free: where on the coat each takes its colours from (z, up), and how ragged it is.
     LOOSE = (('mantle', 0., .7, 61, .25), ('flank', -.01, -.1, 62, .30), ('breast', .035, -.3, 63, .2), ('rump', -.075, .85, 64, .75), ('rust', -.080, .30, 65, .9), ('dark', -.02, -.95, 66, .6))
     LOOSE_H = {}
@@ -50,6 +52,8 @@ class Bird:
     MESH = dict(high=(78, 40), lite=(34, 18))
     # Rows of feathers an even way apart over a steep breast; and a hanging wing kept off the body it hangs from.
     EVEN, HUG = False, False
+    # How the folded wing sits on the flank: its height drawn in by so much, and lifted by so much.
+    FOLD = (1., 0.)
     # Whose colour the eyelids wear, as a place on the coat; and the legs beside the cock's.
     LID, LEG = (.905, .335), 1.
     # Which feathers stand free: z from and to, up from and to, how many of them, their cell, how much longer and how far off the coat.
@@ -131,7 +135,7 @@ class Bird:
     def coat(self):
         """Every feather of the body, tail first."""
         cell = CELLS['body']; w, h = cell[2:]; s = np.tile((np.arange(w) + .5) / w, (h, 1)); t = np.repeat(((np.arange(h) + .5) / h)[:, None], w, 1); P = self.skin.at(s.ravel(), t.ravel()).reshape(h, w, 3)
-        sheet = Sheet(cell, P, wrap=True, base=self.BASE); start, stop, bare0, bare1, collar = self.COAT; ahead = step(bare0, bare1, P[..., 2]); sheet.colour = tint(sheet.colour, self.FACE, ahead); rng = np.random.default_rng(4); fine = np.linspace(0, 1, 4001); zs = self.along(fine); turns = np.linspace(0, 1, 257); place = lambda z: float(np.interp(z, zs, fine)); found = []; at = start; row = 0
+        sheet = Sheet(cell, P, wrap=True, base=self.BASE, barbs=self.BARBS); start, stop, bare0, bare1, collar = self.COAT; ahead = step(bare0, bare1, P[..., 2]); sheet.colour = tint(sheet.colour, self.FACE, ahead); rng = np.random.default_rng(4); fine = np.linspace(0, 1, 4001); zs = self.along(fine); turns = np.linspace(0, 1, 257); place = lambda z: float(np.interp(z, zs, fine)); found = []; at = start; row = 0
         while at < stop:
             ring = self.skin.at(np.full(257, place(at)), turns); run = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]); long0 = self.size(at, 0.); count = max(5, int(round(run[-1] / (long0 * .56)))); _, level, top, bottom = [float(v) for v in self.skin.section(at)]
             for i in range(count):
@@ -161,7 +165,7 @@ class Bird:
 
     def quilt(self, cell, long, wide, size, painter, seed, thick=.05, hairy=.12, slim=.46):
         """Rows of small feathers over a flat cell, all lying across it."""
-        w, h = CELLS[cell][2:]; sheet = Sheet(CELLS[cell], flat(CELLS[cell], long, wide)); rng = np.random.default_rng(seed); at = wide * 1.02; row = 0
+        w, h = CELLS[cell][2:]; sheet = Sheet(CELLS[cell], flat(CELLS[cell], long, wide), barbs=self.BARBS); rng = np.random.default_rng(seed); at = wide * 1.02; row = 0
         while at > -size * .6:
             each = float(size * mix(.62, 1.05, np.clip(at / wide, 0, 1)))
             for i in range(-1, int(long / (each * .60)) + 2):
@@ -213,7 +217,7 @@ class Bird:
         """Loose feathers, coloured as their neighbours in the coat are; then thigh, bill, scales and eye."""
         C = CELLS
         for name, z, up, seed, hairy in self.LOOSE:
-            self.atlas.set(C[name], *loose(C[name], .024, .0095, (lambda z, up, h: lambda q: self.like(q, z, up, h))(z, up, self.LOOSE_H.get(name, .4)), seed, hairy))
+            self.atlas.set(C[name], *loose(C[name], .024, .0095, (lambda z, up, h: lambda q: self.like(q, z, up, h))(z, up, self.LOOSE_H.get(name, .4)), seed, hairy, self.BARBS))
         self.thigh(); self.horn(); return self.atlas.colour, self.atlas.relief
 
     def like(self, q, z, up, h):

@@ -49,8 +49,8 @@ class Vane:
 class Sheet:
     """A cell (x, y, w, h) of the atlas. P is each pixel's place, (h, w, 3); `wrap` closes it top to bottom."""
 
-    def __init__(self, cell, P, wrap=False, base=(.3, .25, .2)):
-        self.cell = cell; x, y, w, h = cell; self.P = P.astype(F); self.wrap = wrap; self.colour = np.tile(A(*base), (h, w, 1)); self.height = np.zeros((h, w), F); self.gloss = np.full((h, w), .16, F); self.laid = 0
+    def __init__(self, cell, P, wrap=False, base=(.3, .25, .2), barbs=1.):
+        self.barbs = barbs; self.cell = cell; x, y, w, h = cell; self.P = P.astype(F); self.wrap = wrap; self.colour = np.tile(A(*base), (h, w, 1)); self.height = np.zeros((h, w), F); self.gloss = np.full((h, w), .16, F); self.laid = 0
         ahead = np.roll(P, -1, 0) - P if wrap else np.gradient(P, axis=0); self.dy = np.maximum(np.linalg.norm(ahead, axis=-1), 1e-6).astype(F); self.dx = np.maximum(np.linalg.norm(np.gradient(P, axis=1), axis=-1), 1e-6).astype(F)
         if not wrap: self.dy = np.maximum(self.dy, 1e-6)
 
@@ -65,8 +65,8 @@ class Sheet:
         if not inside.any(): return
         q = Vane(u=u[inside], v=np.clip(v[inside], 0, 1), e=np.clip(e[inside], 0, 1), strand=strand[inside], P=self.P[at][inside], h=float(hash1(seed, 1.7)), h2=float(hash1(seed, 9.1)), long=long, **(facts or {}))
         colour, gloss = painter(q); lift = long * thick; shaft = np.exp(-(q.u * wide / .00032) ** 2) * (1 - .7 * q.v)
-        high = lift * (.30 + .70 * step(0, .9, q.v)) * (1 - .30 * q.u ** 2) - lift * .22 * step(.86, 1, q.e) + (q.strand - .5) * .000085 + shaft * .00016
-        R, C = np.meshgrid(rows, cols, indexing='ij'); R, C = R[inside], C[inside]; self.colour[R, C] = colour * (.90 + .20 * q.strand)[:, None] * (.93 + .14 * q.h2); self.height[R, C] = high; self.gloss[R, C] = gloss; self.laid += 1
+        high = lift * (.30 + .70 * step(0, .9, q.v)) * (1 - .30 * q.u ** 2) - lift * .22 * step(.86, 1, q.e) + (q.strand - .5) * .000085 * self.barbs + shaft * .00016
+        R, C = np.meshgrid(rows, cols, indexing='ij'); R, C = R[inside], C[inside]; self.colour[R, C] = colour * (1 - .10 * self.barbs + .20 * self.barbs * q.strand)[:, None] * (.93 + .14 * q.h2); self.height[R, C] = high; self.gloss[R, C] = gloss; self.laid += 1
 
     def finish(self, strength=1.25, crease=1., reach=(3, 9)):
         """Colour with its creases, and the relief: normal x, y and gloss."""
@@ -104,9 +104,9 @@ def quill(cell, long, half, painter, seed=0., slant=.75, worn=.35):
     dx, dy = long / w, 2 * half / h; n = unit(np.stack([-np.gradient(H, axis=1) / dx, -np.gradient(H, axis=0) / dy, np.ones_like(H)], -1)); return np.clip(colour, 0, 1), np.stack([n[..., 0] * .5 + .5, n[..., 1] * .5 + .5, np.broadcast_to(np.asarray(gloss, F), H.shape)], -1)
 
 
-def loose(cell, long, wide, painter, seed=0., hairy=.5):
+def loose(cell, long, wide, painter, seed=0., hairy=.5, barbs=1.):
     """A single contour feather standing free of the coat, cut to its own ragged edge."""
     x, y, w, h = cell; v = np.tile((np.arange(w) + .5) / w, (h, 1)).astype(F); u = np.repeat(((np.arange(h) + .5) / h * 2 - 1)[:, None], w, 1).astype(F); a, b = v * long, u * wide; barb = (a - np.abs(b) * 1.1) / .0007; strand = noise(barb + np.sign(u) * 41, seed)
     fray = hairy * (noise(barb * .5 + np.sign(u) * 11, seed + 5) - .2); e = (np.abs(u * 1.06) ** 2.2 + np.clip((v * 1.04 - .35) / .65, 0, 2) ** 2) ** (1 / 2.1) + fray * step(.25, 1, v)
-    q = Vane(u=u, v=v, e=np.clip(e, 0, 1), strand=strand, h=float(hash1(seed, 1.1)), h2=.5, long=long, P=None); colour, gloss = painter(q); colour = colour * (.84 + .32 * strand)[..., None]; H = (strand - .5) * .00012 + np.exp(-(b / .0003) ** 2) * .00025 * (1 - v)
+    q = Vane(u=u, v=v, e=np.clip(e, 0, 1), strand=strand, h=float(hash1(seed, 1.1)), h2=.5, long=long, P=None); colour, gloss = painter(q); colour = colour * (1 - .16 * barbs + .32 * barbs * strand)[..., None]; H = (strand - .5) * .00012 * barbs + np.exp(-(b / .0003) ** 2) * .00025 * (1 - v)
     n = unit(np.stack([-np.gradient(H, axis=1) / (long / w), -np.gradient(H, axis=0) / (2 * wide / h), np.ones_like(H)], -1)); cut = e > 1; return np.clip(colour, 0, 1), np.stack([n[..., 0] * .5 + .5, n[..., 1] * .5 + .5, np.where(cut, 0, np.clip(gloss, .14, 1))], -1)

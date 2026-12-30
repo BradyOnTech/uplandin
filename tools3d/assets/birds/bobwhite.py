@@ -27,6 +27,8 @@ class Bird(Ringneck):
     MESH = dict(high=(62, 34), lite=(28, 16))
     EVEN, HUG = True, True
     LID, LEG = (.745, .28), .82
+    # The bill's half width, its height above and below the gape, its length and its hook.
+    BEAK = (.0060, .0066, .0050, .0140, .0078)
     STRAY = (
         (-.084, -.058, .50, 2, .50, 'rump', 1.50, .10), (-.084, -.040, -.20, .50, .70, 'rust', 1.60, .13), (-.084, -.055, -2, -.20, .60, 'vent', 1.45, .13),
         (-.040, .030, -.62, -.12, .42, 'flank', 1.30, .15), (-.010, .024, .45, .85, .34, 'mantle', 1.25, .10),
@@ -164,8 +166,8 @@ class Bird(Ringneck):
 
     def beak(self, mesh, both, high):
         """Short, deep and hooked."""
-        rows, cols = (12, 14) if high else (5, 8); u = np.linspace(0, 1, rows + 1)[:, None]; a = np.linspace(0, 2 * np.pi, cols + 1)[None] - np.pi / 2; s, c = np.sin(a), np.cos(a); w = .0060 * (1 - u ** 1.6) ** .74; up = .0066 * (1 - u ** 2.2) ** .72; down = .0050 * (1 - u ** 1.3) ** .85
-        P = np.stack(np.broadcast_arrays(np.sign(c) * np.abs(c) ** 1.15 * w, .0412 - .0078 * u ** 2.2 + np.where(s > 0, s * up, s * down), .1010 + .0140 * u), -1).astype(F); round_ = np.linspace(0, 1, cols + 1)[None]
+        rows, cols = (12, 14) if high else (5, 8); u = np.linspace(0, 1, rows + 1)[:, None]; a = np.linspace(0, 2 * np.pi, cols + 1)[None] - np.pi / 2; s, c = np.sin(a), np.cos(a); W, U, D, long, hook = self.BEAK; w = W * (1 - u ** 1.6) ** .74; up = U * (1 - u ** 2.2) ** .72; down = D * (1 - u ** 1.3) ** .85
+        P = np.stack(np.broadcast_arrays(np.sign(c) * np.abs(c) ** 1.15 * w, .0412 - hook * u ** 2.2 + np.where(s > 0, s * up, s * down), .1010 + long * u), -1).astype(F); round_ = np.linspace(0, 1, cols + 1)[None]
         mesh.grid(both(P), self.uv('bill', np.broadcast_to(u, P.shape[:2]), np.broadcast_to(round_, P.shape[:2])).reshape(-1, 2), 1., closed=True, flip=True)
 
     def tufts(self, mesh, both, high):

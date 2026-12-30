@@ -67,7 +67,7 @@ def wing(bird, quality):
             guard=lambda i: Feather(root(i, tip, .010 * C) + A(0, .0016 - i * .0002, 0), aim(angle(i) * .97, .06), UP, k * FAN[i] * .36, .05))
 
     # Folded: wrist at the breast, coverts over the flank, the hand tucked under the secondaries, all of it lying on the body.
-    flank = lambda y, z: A(0, y * tall - sy + girth[1], z - sz); toward = lambda y0, z0, y1, z1: unit(flank(y1, z1) - flank(y0, z0))
+    tuck, hitch = bird.FOLD; flank = lambda y, z: A(0, (y * tuck + hitch) * tall - sy + girth[1], z - sz); toward = lambda y0, z0, y1, z1: unit(flank(y1, z1) - flank(y0, z0))
     folded = dict(
         lead=lambda s: flank(mix(.026, -.012, s / SPLIT), .006 + .034 * np.sin((.16 + .74 * s / SPLIT) * np.pi)) if s < SPLIT else flank(mix(-.012, -.019, st(s)), mix(.0165, -.018, st(s))),
         chord=lambda s: toward(mix(.027, -.006, s / SPLIT), .03, mix(.022, -.010, s / SPLIT), -.05) if s < SPLIT else toward(-.012, .01, mix(-.010, -.006, s), -.05),
