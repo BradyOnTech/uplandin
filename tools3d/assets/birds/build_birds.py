@@ -28,7 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE]
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 OUT = os.path.join(ROOT, 'src', 'three', 'assets')
-SPECIES = ('ringneck', 'ringneck:hen', 'bobwhite', 'chukar')
+SPECIES = ('ringneck', 'ringneck:hen', 'bobwhite', 'chukar', 'hun')
 SIZE = {'high': 2048, 'lite': 1024}
 
 

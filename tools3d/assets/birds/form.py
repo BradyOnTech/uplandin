@@ -95,7 +95,7 @@ class Skin:
 class Mesh:
     """One topology in several poses, with its place on the atlas."""
 
-    def __init__(self, names=()): self.names = tuple(names); self.poses = [np.zeros((0, 3), F) for _ in range(1 + len(self.names))]; self.uv = np.zeros((0, 2), F); self.shade = np.zeros((0, 3), F); self.index = np.zeros((0, 3), np.int64); self.weld = []
+    def __init__(self, names=()): self.names = tuple(names); self.poses = [np.zeros((0, 3), F) for _ in range(1 + len(self.names))]; self.uv = np.zeros((0, 2), F); self.shade = np.zeros((0, 3), F); self.index = np.zeros((0, 3), np.int64); self.weld = []; self.lit = []
 
     @property
     def count(self): return len(self.uv)
@@ -120,7 +120,12 @@ class Mesh:
         p = self.poses[pose]; f = np.cross(p[self.index[:, 1]] - p[self.index[:, 0]], p[self.index[:, 2]] - p[self.index[:, 0]]); n = np.zeros_like(p); [np.add.at(n, self.index[:, k], f) for k in range(3)]
         # Points in one place on a closed skin share a normal.
         for i, j in self.weld: n[i] = n[j] = n[i] + n[j]
-        bad = np.linalg.norm(n, axis=1) < 1e-14; n[bad] = A(0, 1, 0); return unit(n)
+        bad = np.linalg.norm(n, axis=1) < 1e-14; n[bad] = A(0, 1, 0); n = unit(n)
+        # A loose feather is lit as the coat it lies on, or it shows as a dark scrap on the shaded side.
+        for base, count, normal in self.lit:
+            at = slice(base, base + count)
+            if np.abs(p[at] - self.poses[0][at]).max() < 1e-6: n[at] = normal
+        return n
 
 
 def polar(centre, across, up, out, radius, rings, around, arc):
