@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2026-12-30",
+      "through": "4cd1b80",
+      "notes": [
+        "The chukar is remade from photos of real birds, with its black necklace, barred flanks and red bill and legs",
+        "Birds standing or running in the open now have their feet on the ground, not sunk in it"
+      ]
+    },
+    {
+      "date": "2026-12-30",
       "through": "e506634",
       "notes": [
         "The bobwhite quail is remade from photos of real birds, with its white brow and bib, short crest and scalloped breast",
