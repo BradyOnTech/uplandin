@@ -112,12 +112,12 @@ describe('Sharptail cover from its own land and habitat', () => {
 });
 
 describe('ground kit selection', () => {
-  it('puts the three authored grassland/farm grounds on the kit, keeps legacy for review, and previews only where a recipe exists', () => {
+  it('puts the two grasslands on the kit, leaves Cattail its own tall cover, keeps legacy for review, and previews only where a recipe exists', () => {
     expect(groundKitStyle('sharptail-prairie', null)).toBe('masses');
     expect(groundKitStyle('sharptail-prairie', 'sparkles')).toBe('masses');
     expect(groundKitStyle('sharptail-prairie', 'legacy')).toBeNull();
     expect(groundKitStyle('quail-fields', null)).toBe('masses');
-    expect(groundKitStyle('pheasant-coverts', null)).toBe('masses');
+    expect(groundKitStyle('pheasant-coverts', null)).toBeNull();
     expect(groundKitStyle('pheasant-coverts', 'masses')).toBe('masses');
     expect(groundKitStyle('pheasant-coverts', 'legacy')).toBeNull();
     expect(groundKitStyle('chukar-ridge', 'masses')).toBeNull();

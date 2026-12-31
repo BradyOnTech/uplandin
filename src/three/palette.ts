@@ -12,7 +12,7 @@ export const PHEASANT_MATERIALS = {
   foliage: [0xb28b52, 0xc9b47c, 0x778965],
   straw: 0xc3b68e, amber: 0xad8a60, olive: 0x829772, reed: 0xb9a982,
   drySoil: 0x82715b, cutStraw: 0xd1bb8f, bankMud: 0x4c554c,
-  reedLitter: 0x938063, standingFloor: 0x596b52,
+  reedLitter: 0x938063, standingFloor: 0x67634a,
   // Harvested ground, one identity per crop: bleached corn residue over dark
   // loam, grey-brown bean ground, pale wheat straw and a cured hay aftermath.
   cornResidue: 0xc4b79a, cornSoil: 0x5f5043,

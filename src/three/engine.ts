@@ -7,11 +7,12 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
-import { FrameCap, FrameQueue, ResolutionGovernor } from './framePace';
+import { FrameCap, FrameQueue, keepsItsOwnQueue, ResolutionGovernor } from './framePace';
 import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
 import { viewCamera } from './viewCamera';
+import type { FrameTotals } from './frameReadout';
 
 export type Quality = 'high' | 'lite';
 export interface Ctx {
@@ -79,6 +80,7 @@ export class Engine {
   private governor: ResolutionGovernor | null = null;
   private queue: FrameQueue | null = null;
   private rescale = false;
+  private totals: FrameTotals = { frames: 0, skipped: 0, gameMs: 0, drawMs: 0, worstMs: 0 };
   private resize: () => void = () => undefined;
 
   constructor(canvas: HTMLCanvasElement, quality: Quality, seed = 1971) {
@@ -90,7 +92,10 @@ export class Engine {
     // still distinguish the tiers independently of this context request.
     const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: quality === 'high' ? 'high-performance' : 'low-power' });
     const gl = renderer.getContext?.() as WebGL2RenderingContext | undefined;
-    if (gl?.fenceSync) this.queue = new FrameQueue(gl);
+    if (gl?.fenceSync && !keepsItsOwnQueue()) this.queue = new FrameQueue(gl);
+    // Asking whether each shader built stops the game until it has. Only a
+    // developer reads the answer.
+    if (renderer.debug) renderer.debug.checkShaderErrors = !!import.meta.env.DEV;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     // ACES Filmic and then the field's colour grade, in every material
@@ -202,7 +207,7 @@ export class Engine {
     if (!this.running) return;
     if (this.cap?.skip(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
     // Time not drawn is not lost: the next frame moves the field by all of it.
-    if (!this.ctx.paused && this.queue?.full(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
+    if (!this.ctx.paused && this.queue?.full(now)) { this.totals.skipped++; this.frameId = requestAnimationFrame(this.frame); return; }
     const elapsed = Math.max(0, now - this.last);
     this.last = now;
     if (!this.ctx.paused) {
@@ -222,6 +227,9 @@ export class Engine {
       const renderStart = performance.now();
       this.renderFrame();
       this.queue?.sent(now);
+      const { totals } = this;
+      totals.frames++; totals.gameMs += renderStart - fixedStart; totals.drawMs += performance.now() - renderStart;
+      totals.worstMs = Math.max(totals.worstMs, elapsed);
       this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart,
         performance.now() - renderStart, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
         typeof document === 'undefined' || document.visibilityState !== 'hidden');
@@ -276,6 +284,17 @@ export class Engine {
     } finally {
       renderer.info.autoReset = autoReset;
     }
+  }
+  /** What has been drawn since this was last asked (frameReadout.ts). */
+  frameTotals(): FrameTotals {
+    const { totals } = this;
+    this.totals = { frames: 0, skipped: 0, gameMs: 0, drawMs: 0, worstMs: 0 };
+    return totals;
+  }
+  /** The size and load of the picture now being drawn. */
+  picture3d(): { width: number; height: number; scale: number; calls: number; triangles: number } {
+    const { domElement, info } = this.ctx.renderer;
+    return { width: domElement.width, height: domElement.height, scale: this.governor?.scale ?? 1, calls: info.render.calls, triangles: info.render.triangles };
   }
   resetTelemetry(label = 'manual'): void {
     this.frameTelemetry.reset(label, performance.now(), this.ctx.renderer.info.memory);

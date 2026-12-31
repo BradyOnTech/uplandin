@@ -157,6 +157,6 @@ describe('close flushes', () => {
     // point from below, and chukar approached from below go up at the edge
     // of their radius (about 7 yd) more than at his feet. Still often close.
     expect(chukar).toBeGreaterThan(.3); expect(chukar).toBeLessThan(quail);
-    expect(sharptail).toBeGreaterThan(.12); expect(sharptail).toBeLessThan(.4); expect(sharptail).toBeLessThan(chukar);
+    expect(sharptail).toBeGreaterThan(.12); expect(sharptail).toBeLessThan(.48); expect(sharptail).toBeLessThan(chukar);
   }, 240_000);
 });

@@ -19,6 +19,14 @@
  * the pile is drawn. On an Intel laptop that was a freeze of up to a second
  * and a half. It also hid the slowness from the governor above, which saw
  * only frames handed over on time.
+ *
+ * It is only as good as the browser's word that a frame is finished. Where
+ * that word never comes, waiting for it would hold the game to two frames a
+ * second, so the queue stops asking after a few that go unanswered. Safari is
+ * not asked at all (`keepsItsOwnQueue`): it already holds a page back when the
+ * chip is behind, each question there stops the game until the browser's
+ * graphics process has caught up, and the flush a fence needs makes an iPhone's
+ * chip write the whole unfinished picture out to memory and read it back.
  */
 
 /** Screens faster than this (ms a refresh) are drawn every other refresh. */
@@ -43,25 +51,41 @@ export class FrameCap {
 const MOST_WAITING = 2;
 /** A frame unfinished after this long (ms) is taken as lost. */
 const LOST_MS = 1000;
+/** After this many lost in a row the browser's answers are not to be trusted. */
+const MOST_LOST = 2;
+
+/** Safari, and every browser on an iPhone or iPad (all are Safari underneath). */
+export function keepsItsOwnQueue(agent = typeof navigator === 'undefined' ? '' : navigator.userAgent): boolean {
+  return /AppleWebKit\//.test(agent) && !/Chrome\/|Chromium\//.test(agent);
+}
 type Fences = Pick<WebGL2RenderingContext, 'fenceSync' | 'getSyncParameter' | 'deleteSync' | 'flush' | 'isContextLost'
   | 'SYNC_GPU_COMMANDS_COMPLETE' | 'SYNC_STATUS' | 'SIGNALED'>;
 
 export class FrameQueue {
   private readonly waiting: { fence: WebGLSync; at: number }[] = [];
+  private lost = 0;
   constructor(private readonly gl: Fences) {}
 
   /** True when the chip is still behind, and this refresh should pass. */
   full(now: number): boolean {
     const { gl, waiting } = this;
     if (gl.isContextLost()) { waiting.length = 0; return false; }
-    while (waiting.length && (now - waiting[0].at > LOST_MS || gl.getSyncParameter(waiting[0].fence, gl.SYNC_STATUS) === gl.SIGNALED)) {
+    while (waiting.length) {
+      if (gl.getSyncParameter(waiting[0].fence, gl.SYNC_STATUS) === gl.SIGNALED) this.lost = 0;
+      else if (now - waiting[0].at > LOST_MS) this.lost++;
+      else break;
       gl.deleteSync(waiting.shift()!.fence);
     }
+    if (this.silent) for (const { fence } of waiting.splice(0)) gl.deleteSync(fence);
     return waiting.length >= MOST_WAITING;
   }
 
+  /** The browser does not say when frames are finished: draw without asking. */
+  get silent(): boolean { return this.lost >= MOST_LOST; }
+
   /** A frame has just been handed over. */
   sent(now: number): void {
+    if (this.silent) return;
     const { gl } = this, fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
     // Without the flush a fence can sit unsent, and never report.
     if (fence) { this.waiting.push({ fence, at: now }); gl.flush(); }

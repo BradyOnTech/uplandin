@@ -48,6 +48,8 @@ export interface RunnerBehavior {
   /** Continuous field: ms of a hunting dog working close by that a hidden
    * bird stands before it sits tight for good or flushes wild. */
   pressLimitMs?: number;
+  /** Share of its runners that end a road by sitting tight, not by flushing wild. */
+  pressHoldShare?: number;
 }
 
 export interface SpeciesConfig {
@@ -134,7 +136,7 @@ export const SPECIES: SpeciesConfig[] = [
     pointRadiusMult: 0.86,
     groundResponse: 'none',
     runnerChance: 0.75,
-    runnerBehavior: { worldSpeedMps: 4.8, fleeRadius: 45, energyRate: .78, restMultiplier: .72, routeBias: .42, turnAlongCover: true },
+    runnerBehavior: { worldSpeedMps: 4.8, fleeRadius: 45, energyRate: .78, restMultiplier: .72, routeBias: .42, turnAlongCover: true, pressLimitMs: 26_000, pressHoldShare: .82 },
     nerveMinMs: 4000,
     nerveMaxMs: 7000,
     flight: { speedMin: 125, speedMax: 160, climb: 0.65, wobble: 14, flapRate: 9, levelAfterMs: 1000 },

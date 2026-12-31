@@ -78,7 +78,7 @@ function habitatGeometry(kind: 'prairie' | 'cattail' | 'stubble' | 'litter', lit
     rootX = x; rootZ = z;
     // Lite uses a lower pixel budget. Fewer broader blades preserve a
     // tuft's body better than thin geometry that alternates between pixels.
-    const width = (kind === 'cattail' ? 0.018 : kind === 'prairie' ? 0.045 + rng() * 0.040 : 0.014 + rng() * 0.018) * (distant ? 3 : medium ? 2 : lite ? 1.65 : 1);
+    const width = (kind === 'cattail' ? 0.018 : kind === 'prairie' ? 0.045 + rng() * 0.040 : 0.014 + rng() * 0.018) * (distant ? 3 : medium ? 2 : lite ? 1.3 : 1);
     const height = kind === 'prairie'
       ? 0.46 + rng() * 0.65
       : kind === 'cattail'
@@ -278,6 +278,10 @@ function habitatGeometry(kind: 'prairie' | 'cattail' | 'stubble' | 'litter', lit
   return geometry;
 }
 
+/** The blades carry straw in their own colour as well; this keeps the two
+ * together from doubling into orange. */
+const CURED = new THREE.Color(0xd8d4c4);
+
 /** Stems round a hunter wading a stand: full lean inside `near`, none past
  * `far` (m from his eye); only stem parts above `from`..`to` (m) lean, up to
  * `max` radians away from him. */
@@ -298,6 +302,8 @@ export class PheasantCoverSystem implements Subsystem {
   private batches: { mesh: THREE.InstancedMesh; bounds: THREE.Box3; range: number; near?: THREE.BufferGeometry; middle?: THREE.BufferGeometry; far?: THREE.BufferGeometry; detailRange: number; middleRange: number }[] = [];
   private geometries: THREE.BufferGeometry[] = [];
   private materials: THREE.Material[] = [];
+  private pushed!: THREE.Material;
+  private standing!: THREE.Material;
   private surface: GroundSample = { height: 0, slope: 0, gradeX: 0, gradeZ: 0, rockiness: 0, vegetation: 0, moisture: 0 };
   private world = { x: 0, z: 0 };
   private wind = { value: 0 };
@@ -356,10 +362,15 @@ export class PheasantCoverSystem implements Subsystem {
     const distant = { prairie: habitatGeometry('prairie', true, true), cattail: habitatGeometry('cattail', true, true) };
     const middle = { prairie: habitatGeometry('prairie', lite, false, true), cattail: habitatGeometry('cattail', lite, false, true) };
     this.geometries.push(...Object.values(geometries), ...Object.values(middle), ...Object.values(distant));
+    // Standing cover is a million corners on a phone. Only plants near the
+    // hunter or a dog are ever pushed aside; the rest just stand in the wind.
+    const coverMaterial = (pushed: boolean) => {
     const material = new THREE.MeshLambertMaterial({ color: 0xffffff, emissive: 0x8d8061, emissiveIntensity: .085, vertexColors: true, side: THREE.DoubleSide });
+    if (pushed) material.defines = { COVER_PUSHED: '' };
     material.onBeforeCompile = shader => {
       writeOcclusionWeight(shader, OCCLUSION_WEIGHT.cover);
-      lightThroughLeaves(shader);
+      // A whole field of glowing blades burns orange; cured grass is half opaque.
+      lightThroughLeaves(shader, .42);
       shader.uniforms.uPheasantWind = this.wind;
       shader.uniforms.uCoverDisturbance = this.disturbances;
       shader.uniforms.uCoverHunter = this.hunterPosition;
@@ -377,6 +388,7 @@ export class PheasantCoverSystem implements Subsystem {
           float gust = .045 + sin(uPheasantWind * 1.35 + phase) * .024
             + sin(uPheasantWind * .60 + phase * .32) * .016;
           transformed.xz += localWind * gust * uPheasantWindStrength * position.y * position.y;
+          #ifdef COVER_PUSHED
           // Vegetation touching the hunter bends aside. Roots stay planted;
           // no fade, shrinking or corridor toward the target.
           vec2 bodyAway = (instanceMatrix * vec4(bladeRoot, 1.0)).xz - uCoverHunter;
@@ -447,9 +459,13 @@ export class PheasantCoverSystem implements Subsystem {
               dot(normalize(instanceMatrix[2].xz), direction));
             transformed.xz += localDirection * influence * kick * .40 * position.y * position.y;
           }
+          #endif
           #endif`);
     };
-    material.customProgramCacheKey = () => 'pheasant-rooted-cover-wind-v8'; this.materials.push(material);
+    material.customProgramCacheKey = () => `pheasant-rooted-cover-wind-v9-${pushed ? 'pushed' : 'still'}`; this.materials.push(material);
+    return material;
+    };
+    const material = this.pushed = coverMaterial(true); this.standing = coverMaterial(false);
     // Keep the same habitat footprint in both tiers. Distance changes blade
     // complexity, not the height or presence of protective cover.
     const fields = pheasantFields(area), ponds = pheasantPonds(this.landscape);
@@ -527,8 +543,8 @@ export class PheasantCoverSystem implements Subsystem {
               // Broad cool vigorous stands and buff weathered stretches read
               // as plant communities; small independent tint noise must not
               // flatten their shared color back into one straw-colored hedge.
-              color: color.copy(straw).lerp(olive, Math.min(.85, moisture * .6 + stand * .78))
-                .lerp(amber, rng() * .06 + weathered * .32).getHex() });
+              color: color.copy(straw).lerp(olive, Math.min(.5, moisture * .35 + stand * .42))
+                .lerp(amber, rng() * .06 + weathered * .32).lerp(CURED, .4).getHex() });
           }
           continue;
         }
@@ -598,7 +614,7 @@ export class PheasantCoverSystem implements Subsystem {
         const far = kind === 'prairie' || kind === 'cattail' ? distant[kind] : undefined;
         this.batches.push({ mesh, bounds: mesh.boundingBox!.clone().expandByScalar(1), range,
           near: far ? geometries[kind] : undefined, middle: kind === 'prairie' || kind === 'cattail' ? middle[kind] : undefined, far,
-          detailRange: lite ? 14 : 22, middleRange: lite ? 40 : 65 });
+          detailRange: lite ? 11 : 22, middleRange: lite ? 34 : 65 });
         this.objects.push(mesh); ctx.scene.add(mesh);
         }
       }
@@ -654,6 +670,8 @@ export class PheasantCoverSystem implements Subsystem {
         Math.max(batch.bounds.min.z - viewCamera(ctx).position.z, 0, viewCamera(ctx).position.z - batch.bounds.max.z),
       );
       batch.mesh.visible = distance < batch.range;
+      if (!batch.mesh.visible) continue;
+      batch.mesh.material = distance < 6 || this.stirred(ctx, batch.bounds) ? this.pushed : this.standing;
       if (batch.near && batch.middle && batch.far) {
         const current = batch.mesh.geometry;
         // Separate enter/leave thresholds prevent oscillation at parcel edges.
@@ -664,6 +682,15 @@ export class PheasantCoverSystem implements Subsystem {
         else if (current === batch.far && distance < batch.middleRange - 3) batch.mesh.geometry = batch.middle;
       }
     }
+  }
+
+  /** A dog, its wake or a bird just up is among these plants. */
+  private stirred(ctx: Ctx, { min, max }: THREE.Box3): boolean {
+    const near = (x: number, z: number, reach: number) => x > min.x - reach && x < max.x + reach && z > min.z - reach && z < max.z + reach;
+    for (const dog of this.dogBodies.value) if ((dog.z || dog.w) && near(dog.x, dog.y, 3)) return true;
+    for (const wake of this.wake.value) if (ctx.time - wake.z < 2.6 && near(wake.x, wake.y, 2)) return true;
+    for (const push of this.disturbances.value) if (ctx.time - push.z < 2.5 && near(push.x, push.y, push.w + 1)) return true;
+    return false;
   }
 
   /** Each half metre a dog moves through standing cover leaves a wake. */

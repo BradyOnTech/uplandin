@@ -45,6 +45,7 @@ import { focusedFieldDog } from './fieldDogFocus';
 import type { BirdsSystem } from './subsystems/birds';
 import type { PlayerSystem } from './subsystems/player';
 import { enhanceMenuSelects } from './menuSelect';
+import { FrameReadout, frameReadoutOn } from './frameReadout';
 
 /** Lifecycle UI owns pause and preferences, never hunt outcomes. */
 export class FieldInterface {
@@ -82,6 +83,7 @@ export class FieldInterface {
   private soundCaptions?: SoundCaptionTracker;
   private arrivalReviewExpanded = false;
   private menuSelects?: ReturnType<typeof enhanceMenuSelects>;
+  private frameReadout?: FrameReadout;
   private photo: PhotoMode;
   constructor(private engine: Engine, landscape: LandscapeModel, camera?: Pick<PhotoHost, 'lens' | 'look'>) {
     const signal = this.abort.signal;
@@ -381,6 +383,12 @@ export class FieldInterface {
         this.status.hidden = false; this.status.textContent = 'Display change saved for the next hunt.';
       }
     }, { signal });
+    const readout = document.getElementById('frame-readout-setting') as HTMLSelectElement | null;
+    if (readout) {
+      readout.value = frameReadoutOn() ? 'on' : 'off';
+      if (!this.capture) this.frameReadout = new FrameReadout(engine);
+      readout.addEventListener('change', () => this.frameReadout?.set(readout.value === 'on'), { signal });
+    }
     const input = document.getElementById('controls-setting') as HTMLSelectElement;
     input.value = preferredInputMode();
     input.addEventListener('change', () => {
@@ -962,7 +970,7 @@ export class FieldInterface {
     if (tray) this.trayTimer = setTimeout(() => { tray.hidden = true; toggle?.setAttribute('aria-expanded', 'false'); }, 6000);
   }
 
-  dispose(): void { clearTimeout(this.trayTimer); this.photo.leave(); this.arrival?.dispose(); this.menuSelects?.destroy(); this.abort.abort(); }
+  dispose(): void { clearTimeout(this.trayTimer); this.photo.leave(); this.arrival?.dispose(); this.menuSelects?.destroy(); this.frameReadout?.dispose(); this.abort.abort(); }
 }
 
 export function preferredQuality(params: URLSearchParams): Quality {

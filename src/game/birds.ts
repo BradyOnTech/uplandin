@@ -520,6 +520,8 @@ const SLOPE_RUN_BIAS = 0.55; // how strongly sloped-ground runners pull uphill
  */
 const PRESS_REACH = 2;
 const PRESS_HOLD_SHARE = .55;
+/** No bird runs forever: a species without its own limit has this one. */
+const PRESS_LIMIT_MS = 60_000;
 const PRESS_HOLD_GRACE_MS = 15_000;
 
 /** A stable per-bird roll in [0, 1) that still differs between hunts. */
@@ -545,14 +547,14 @@ function applyPressure(dtMs: number, birds: Bird[], dogPos: Vec2, env: RunnerEnv
   for (const b of birds) {
     if (b.state !== 'hidden' || b.heldSingle || pointedCoveys.has(b.coveyId)) continue;
     const runner = getSpecies(b.speciesId).runnerBehavior;
-    const limit = runner?.pressLimitMs;
-    if (!limit) continue;
+    if (!runner) continue;
+    const limit = runner.pressLimitMs ?? PRESS_LIMIT_MS;
     const reach = (runner.fleeRadius ?? RUNNER_FLEE_RADIUS) * PRESS_REACH;
     const pressed = working.some(dog => dog.coveys.has(b.coveyId) && dist(b.pos, dog.pos) <= reach);
     b.pressedMs = Math.max(0, (b.pressedMs ?? 0) + (pressed ? dtMs : -dtMs));
     const roll = pressRoll(b), budget = limit * (.85 + .3 * roll);
     if (b.pressedMs < budget) continue;
-    if (!b.pressHold && b.runs && (roll * 13.7) % 1 < PRESS_HOLD_SHARE) {
+    if (!b.pressHold && b.runs && (roll * 13.7) % 1 < (runner.pressHoldShare ?? PRESS_HOLD_SHARE)) {
       // It quits the road and sits: a sitter's nerve, for the dog to pin.
       b.pressHold = true; b.runs = false; b.restingMs = 0;
       b.nerveMs /= RUNNER_NERVE_FACTOR;

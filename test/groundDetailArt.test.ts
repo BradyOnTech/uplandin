@@ -75,8 +75,8 @@ describe('shared tactile ground detail', () => {
     expect(fragment).toContain('uGroundTint');
   });
 
-  it('binds per-ground detail uniforms on the kit terrain surface for all three ground-kit properties', () => {
-    for (const areaId of ['quail-fields', 'pheasant-coverts', 'sharptail-prairie']) {
+  it('binds per-ground detail uniforms on the kit terrain surface for both ground-kit properties', () => {
+    for (const areaId of ['quail-fields', 'sharptail-prairie']) {
       const landscape = new LandscapeModel(getArea(areaId), 'south-gate');
       expect(groundKitStyle(areaId, null)).toBe('masses');
       const field = groundKitColors(landscape)!, style = groundDetailStyle(areaId);

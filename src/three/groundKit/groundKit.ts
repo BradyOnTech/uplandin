@@ -28,8 +28,11 @@ import { quailTrackDistanceAt } from '../subsystems/quailTracks';
 export type CoverStyle = 'masses' | 'bare';
 const STYLES: readonly CoverStyle[] = ['masses', 'bare'];
 
-/** Grounds that are on the kit unless a review asks for the old stack. */
-const KIT_GROUNDS: ReadonlySet<string> = new Set(['sharptail-prairie', 'quail-fields', 'pheasant-coverts']);
+/** Grounds that are on the kit unless a review asks for the old stack.
+ * Cattail Coverts is not: its cover is the ground, head-high and parted by
+ * hunter and dog (pheasantCover.ts). On the kit from 23 to 31 December 2026
+ * its stands were bare within fourteen metres and thin beyond. */
+const KIT_GROUNDS: ReadonlySet<string> = new Set(['sharptail-prairie', 'quail-fields']);
 
 const PALETTES: Readonly<Record<string, CoverPalette | undefined>> = {
   'sharptail-prairie': SHARPTAIL_PALETTE,

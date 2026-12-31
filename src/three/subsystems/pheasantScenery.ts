@@ -323,7 +323,8 @@ export class PheasantScenerySystem implements Subsystem {
   private buildFarmFences(ctx: Ctx, postMaterial: THREE.Material, wireMaterial: THREE.Material): void {
     const area = this.landscape.area;
     const postGeo = new THREE.CylinderGeometry(.055, .07, 1.25, 5);
-    const spanGeo = new THREE.BoxGeometry(1, .018, .018);
+    // Three-sided and open-ended: half a box's triangles, and miles of it.
+    const spanGeo = new THREE.CylinderGeometry(.0115, .0115, 1, 3, 1, true).rotateZ(Math.PI / 2);
     this.geometries.push(postGeo, spanGeo);
     const posts: THREE.Matrix4[] = [], wires: THREE.Matrix4[] = [];
     const matrix = new THREE.Matrix4(), position = new THREE.Vector3(), quaternion = new THREE.Quaternion();

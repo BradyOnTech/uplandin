@@ -36,6 +36,7 @@ import { conditionMults, type Condition } from '../../game/conditions';
 import { createThreeHuntSetup } from '../../game/gameplayMode';
 import type { HuntChallenge } from '../../game/huntChallenge';
 import { REVIEW_HUNT_SEED, huntStreamSeed, parseHuntSeed } from '../../game/huntSeed';
+import { EncounterPace } from '../../game/encounterPace';
 import { settleCareerHunt, type CareerHuntResult } from '../../game/huntResults';
 import {
   HuntSimulation,
@@ -264,6 +265,8 @@ export class Hunt3DSystem implements Subsystem {
   private simMsTotal = 0;
   private simTicks = 0;
   private budgetWarned = false;
+  /** Brings a far covey into the cover ahead when the hunt has gone quiet (encounterPace.ts). */
+  private pace: EncounterPace | null = null;
   /** Flush dice (Dog.onFlush steadiness roll) — own deterministic stream. */
   private flushRng: () => number = mulberry32(FLUSH_SEED);
   /** The most recent covey rise: ids + the walk-in distance that earned it. */
@@ -476,6 +479,11 @@ export class Hunt3DSystem implements Subsystem {
       area: this.area,
       rng: this.flushRng,
     });
+    // Published and staged hunts keep every bird where it was laid.
+    const { launch } = setup;
+    if (launch && !('card' in launch && launch.card) && !isFalconryPractice(location.search) && !parseTraining(location.search)) {
+      this.pace = new EncounterPace(this.landscape, launch.kind, setup.challenge, mulberry32(huntStreamSeed(setup.seed ?? FLUSH_SEED, 0x9ace)));
+    }
 
     const trainingConfig = parseTraining(location.search);
     if (trainingConfig) {
@@ -680,6 +688,8 @@ export class Hunt3DSystem implements Subsystem {
       workPatches: this.training?.stage.patches,
       practice: !!this.training,
     });
+    this.pace?.update(dtMs, { hunter: hunterPos, birds: this.hunt.birds, dogs: this.simDogs, wind: this.hunt.wind, events,
+      watched: ctx.get<BirdsSystem>('birds').sightings?.().birds.map(bird => bird.simId) });
     if (this.training?.needsDistraction()) {
       const bird = this.hunt.birds.find(b => b.state === 'hidden');
       if (bird) { const distraction = this.simulation.flushBird(bird.id, 'startle', null); if (distraction) events.push(distraction); }

@@ -148,7 +148,7 @@ export class PheasantCropResidueSystem implements Subsystem {
 
   init(ctx: Ctx): void {
     const lite = ctx.quality === 'lite';
-    this.ranges = lite ? { near: 14, far: 32, build: 44, release: 70 } : { near: 24, far: 50, build: 64, release: 96 };
+    this.ranges = lite ? { near: 10, far: 32, build: 44, release: 70 } : { near: 24, far: 50, build: 64, release: 96 };
     this.farm = createPheasantFarmMap(this.landscape);
     for (const crop of ['corn', 'beans', 'wheat', 'hay'] as const) for (const detail of ['near', 'far'] as const) {
       this.geometries.set(`${crop}-${detail}`, residueGeometry(crop, detail));
@@ -177,7 +177,7 @@ export class PheasantCropResidueSystem implements Subsystem {
   update(ctx: Ctx): void {
     if (!this.material) return;
     const cx = viewCamera(ctx).position.x, cz = viewCamera(ctx).position.z;
-    let built = 0;
+    let built = this.chunks.size ? 0 : -64;
     const reach = Math.ceil(this.ranges.build / CHUNK);
     const ix = Math.floor(cx / CHUNK), iz = Math.floor(cz / CHUNK);
     for (let dz = -reach; dz <= reach; dz++) for (let dx = -reach; dx <= reach; dx++) {

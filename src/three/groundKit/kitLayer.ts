@@ -245,7 +245,9 @@ interface Chunk { mesh: THREE.Mesh | null; triangles: number; minX: number; minZ
 export class KitLayer {
   private readonly chunks = new Map<number, Chunk>();
   private readonly property = { x: 0, y: 0 };
-  private readonly world = { x: 0, z: 0 };
+  private readonly ring: { dx: number; dy: number }[] = [];
+  private filled = false;
+  private grownAt = 0;
 
   constructor(private readonly landscape: LandscapeModel, private readonly spec: KitLayerSpec) {}
 
@@ -254,10 +256,17 @@ export class KitLayer {
     this.landscape.worldToProperty(cam.x, cam.z, this.property);
     const size = spec.chunkYards, reach = Math.ceil(spec.range / (size * .9144)) + 1;
     const cx = Math.floor(this.property.x / size), cy = Math.floor(this.property.y / size);
-    // One patch a frame: a walker crosses into a new row of them every few
-    // seconds, and there is all that time to grow it.
-    let budget = ctx.paused ? 1e6 : 1;
-    for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) {
+    if (!this.ring.length) {
+      for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) this.ring.push({ dx, dy });
+      this.ring.sort((a, b) => Math.hypot(a.dx, a.dy) - Math.hypot(b.dx, b.dy));
+    }
+    // The field opens with its cover standing. After that about one patch a
+    // sixtieth of a second, nearest first: a walker crosses into a new row of
+    // them every few seconds, and a device drawing slowly grows several a frame
+    // rather than leaving the hunter on bare ground.
+    let budget = ctx.paused || !this.filled ? 1e6 : THREE.MathUtils.clamp(Math.round((ctx.time - this.grownAt) * 60), 1, 6);
+    this.filled = true; this.grownAt = ctx.time;
+    for (const { dx, dy } of this.ring) {
       const key = (cx + dx + 4096) * 8192 + cy + dy + 4096;
       if (this.chunks.has(key)) continue;
       const x0 = (cx + dx) * size, y0 = (cy + dy) * size;

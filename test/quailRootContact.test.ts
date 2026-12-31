@@ -259,7 +259,7 @@ describe('Quail root-contact surface integration', () => {
     expect(coverSurfaceFragment(false)).not.toContain('coverRootContact');
     expect(coverSurfaceFragment(false)).not.toContain('uCoverFloor');
     expect(coverSurfaceFragment(false).match(/texture2D\(/g)).toHaveLength(1);
-    for (const areaId of ['sharptail-prairie', 'pheasant-coverts']) {
+    for (const areaId of ['sharptail-prairie']) {
       const landscape = new LandscapeModel(getArea(areaId), 'south-gate');
       expect(groundKitStyle(areaId, null)).toBe('masses');
       expect(groundKitRootContact(landscape)).toBeUndefined();

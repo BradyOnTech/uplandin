@@ -34,6 +34,8 @@ function walkIn(seed: number, challenge: HuntChallenge, action: 'walk' | 'run' |
   ctx.get = ((id: string) => id === 'player' ? player : { isRiseActive: () => false }) as Ctx['get'];
   const hunt = new Hunt3DSystem(new LandscapeModel(area, 'west-track'));
   hunt.init(ctx);
+  // The same covey is walked up at every setting: pacing would bring in another.
+  (hunt as unknown as { pace: null }).pace = null;
   const update = vi.spyOn(HuntSimulation.prototype, 'update');
   const trail = area.trails.find(path => path.id === 'west-track')!.points;
   let leg = 1, pointMs: number | undefined, pointDogRange = 0;

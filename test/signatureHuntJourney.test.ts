@@ -215,7 +215,7 @@ function runCardJourney() {
   let fallMark: { x: number; z: number } | null = null;
   let deadSentFor = 0, lastDeadAt = -Infinity;
   let finished = false;
-  const MAX_SECONDS = 240;
+  const MAX_SECONDS = 480;
   try {
     for (let tick = 0; tick < MAX_SECONDS * 30; tick++) {
       stats.ticks = tick + 1;
@@ -371,6 +371,8 @@ describe('signature hunt live field journey', () => {
 
   it('shoots, retrieves and ends The Home Place through the real field systems to a clean stamp', () => {
     const { stats } = runCardJourney();
-    expect(stats.seconds).toBeLessThan(240);
+    // A pressed rooster may flush wild now instead of roading for ever, so a
+    // limit can take another bird's walk.
+    expect(stats.seconds).toBeLessThan(420);
   }, 60_000);
 });

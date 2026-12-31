@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { RUNNER_MAX_ENERGY, updateBirds, type Bird, type RunnerEnv } from '../src/game/birds';
 import { dist } from '../src/game/math';
+import { SPECIES } from '../src/game/species';
 
 /**
  * A chukar roads uphill ahead of a dog, but not for minutes: pressed long
@@ -107,8 +108,22 @@ describe('a pressed chukar', () => {
     expect(b.pressedMs!).toBeLessThan(pressed);
   });
 
-  it('leaves other species to their own temperament', () => {
-    const rooster: Bird = { ...chukar(10), speciesId: 'ringneck' };
-    expect(press(rooster, 180, 30, { runnerStyle: 'pheasant' }).brokeAt).toBeNull();
+  it('ends a rooster\u2019s road inside half a minute, most of them sat tight for the dog', () => {
+    // Without a limit one rooster led the dog, and the hunt, for five minutes.
+    let sat = 0;
+    for (let id = 1; id <= 40; id++) {
+      const { brokeAt, satAt } = press({ ...chukar(id), speciesId: 'ringneck' }, 180, 30, { runnerStyle: 'pheasant' });
+      expect(satAt ?? brokeAt!, `bird ${id}`).toBeLessThan(31);
+      if (satAt !== null) sat++;
+    }
+    expect(sat).toBeGreaterThan(26);
+    expect(sat).toBeLessThan(40);
+  });
+
+  it('lets no species run for ever', () => {
+    for (const { id: speciesId } of SPECIES.filter(species => species.runnerBehavior)) {
+      const { brokeAt, satAt } = press({ ...chukar(10), speciesId }, 120, 24, { runnerStyle: 'default' });
+      expect(satAt ?? brokeAt, speciesId).not.toBeNull();
+    }
   });
 });

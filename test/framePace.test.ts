@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameCap, FrameQueue, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
+import { FrameCap, FrameQueue, keepsItsOwnQueue, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
 
 /** Play `seconds` on a pretend phone; `cost` is a frame's time (ms) at a scale. */
 function play(governor: ResolutionGovernor, seconds: number, cost: (scale: number, at: number) => number) {
@@ -70,7 +70,7 @@ describe('frame queue', () => {
       let frames = 0, behind = 0, last = now; const end = now + seconds * 1000;
       while (now < end) {
         now += 1000 / 60;
-        const full = queue.full(now); if (queued && full) continue;
+        if (queued && queue.full(now)) continue;
         queue.sent(now); frames++; behind = Math.max(behind, free - now); governor?.record(now - last); last = now;
       }
       return { fps: frames / seconds, behind };
@@ -90,8 +90,22 @@ describe('frame queue', () => {
     const sees = new ResolutionGovernor(); chip(pixels(6, 24), true, sees).run(20); expect(sees.scale).toBeLessThan(.8);
   });
   it('gives up on frames that never finish, and on a lost context', () => {
-    const stuck = chip(5); stuck.stall(); expect(stuck.run(10).fps).toBeGreaterThan(1);
+    // An iPhone on Cattail Coverts, December 2026: two frames a second, and
+    // cover that grew a patch a frame hardly there. Two seconds is the most lost.
+    const stuck = chip(5); stuck.stall(); stuck.run(3); expect(stuck.run(10).fps).toBeGreaterThanOrEqual(59);
     const lost = chip(5); lost.stall(); lost.run(.1); lost.lose(); expect(lost.run(1).fps).toBeGreaterThanOrEqual(59);
+  });
+});
+
+describe('whose queue to keep', () => {
+  const webkit = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko)';
+  it('leaves Safari, and every browser on an iPhone, to its own', () => {
+    for (const agent of [`${webkit} Version/18.5 Mobile/15E148 Safari/604.1`, `${webkit} Mobile/15E148`, `${webkit} CriOS/143.0 Mobile/15E148 Safari/604.1`,
+      'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.5 Safari/605.1.15']) expect(keepsItsOwnQueue(agent)).toBe(true);
+  });
+  it('keeps one for Chrome, Edge and Firefox', () => {
+    const chrome = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
+    for (const agent of [chrome, `${chrome} Edg/143.0.0.0`, 'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:145.0) Gecko/20100101 Firefox/145.0', '']) expect(keepsItsOwnQueue(agent)).toBe(false);
   });
 });
 
