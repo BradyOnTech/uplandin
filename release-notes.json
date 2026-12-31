@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2026-12-31",
+      "through": "f4e0445",
+      "notes": [
+        "Quail, Sharptail and Chukar grow fuller grass on phones",
+        "Dogs find their way round the rimrock on Chukar Ridge instead of getting stuck behind it",
+        "Chukar tire sooner when a dog presses them, so long quiet walks on the ridge are rarer",
+        "The half-second freeze at your first shot is gone, and another just after you enter a field"
+      ]
+    },
+    {
+      "date": "2026-12-31",
       "through": "961b53c",
       "notes": [
         "Cattail Coverts has its tall grass and cattails back: thick, head-high cover you push through",
