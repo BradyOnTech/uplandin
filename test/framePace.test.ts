@@ -49,6 +49,14 @@ describe('resolution governor', () => {
     const governor = new ResolutionGovernor(); play(governor, 60, pixels(20, 130));
     expect(governor.scale).toBe(floor);
   });
+  it('eases a chip that freezes again and again between perfect frames, but not for one freeze', () => {
+    const smooth = (governor: ResolutionGovernor, seconds: number) => { for (let i = 0; i < seconds * 60; i++) governor.record(1000 / 60); };
+    const once = new ResolutionGovernor(); smooth(once, 5); once.record(200); smooth(once, 20); once.record(200); smooth(once, 20);
+    expect(once.scale).toBe(1);
+    const often = new ResolutionGovernor(); smooth(often, 5);
+    for (let i = 0; i < 3; i++) { often.record(180); smooth(often, 2); }
+    expect(often.scale).toBeLessThan(1);
+  });
   it('ignores loading hitches and a pause', () => {
     const governor = new ResolutionGovernor();
     for (let i = 0; i < 40; i++) { for (let k = 0; k < 60; k++) governor.record(1000 / 60); governor.record(900); governor.breakContinuity(); }

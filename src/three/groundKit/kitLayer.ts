@@ -99,6 +99,8 @@ export interface KitMaterialOptions {
   /** Per-instance jitter of the band edges, metres. */
   jitter?: number;
   occlusion?: number;
+  /** Sun let through the blades (foliageLight.ts); the default suits thin prairie leaves. */
+  through?: number;
   /** Geometry merged per chunk (MergedSink) instead of instanced. */
   merged?: boolean;
   /** Mark merged woody layers with the woody weather class and cache key. */
@@ -213,10 +215,10 @@ ${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
         '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     }
     writeOcclusionWeight(shader, options.occlusion ?? OCCLUSION_WEIGHT.grass);
-    lightThroughLeaves(shader);
+    lightThroughLeaves(shader, options.through);
   };
   if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
-  material.customProgramCacheKey = () => `ground-kit-vegetation-v7-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}`;
+  material.customProgramCacheKey = () => `ground-kit-vegetation-v7-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}${options.through === undefined ? '' : `-through${options.through}`}`;
   return material;
 }
 

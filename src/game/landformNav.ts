@@ -18,12 +18,19 @@ const CLEARANCE = .9;
 const WINDOW = 140;
 /** Replan when the target has moved, or the dog strayed from the route, this far. */
 const TARGET_SLIP = 3;
+/** A target that hops no farther than this, in plain sight of where the route
+ * ended, keeps the route: a runner, or another bird of the covey on a gust,
+ * must not send the dog back round the other way. */
+const TARGET_HOP = 14;
 const STRAY = 8;
 /** Yards at each end of a line, and around the dog and its target, that
  * never count as blocked: the clearance is generous, the rock is not. */
 const END_GRACE = 2.5;
 /** Look along the route no farther than this for the next visible point. */
 const LOOKAHEAD = 30;
+/** With nothing farther in sight, aim this far along the route past the bare
+ * rock: a point at the dog's feet has it circling, not walking. */
+const STRIDE = 7;
 
 type Blockers = readonly { x: number; y: number; radius: number }[];
 const key = (i: number, j: number) => (j + 4096) * 8192 + (i + 4096);
@@ -65,11 +72,11 @@ export class LandformNav {
   /** Whether a straight walk between two points stays clear of the rock.
    * The ends are forgiven: a dog standing close by the rock, or a target
    * lying by it, is still reachable along an open line between them. */
-  clear(a: Vec2, b: Vec2): boolean {
+  clear(a: Vec2, b: Vec2, margin = this.blocked): boolean {
     const d = Math.hypot(b.x - a.x, b.y - a.y), steps = Math.max(1, Math.ceil(d / (CELL * .5)));
     for (let s = 1; s < steps; s++) {
       const along = d * s / steps, end = along < END_GRACE || d - along < END_GRACE;
-      if (this.solid(a.x + (b.x - a.x) * s / steps, a.y + (b.y - a.y) * s / steps, end ? this.hard : this.blocked)) return false;
+      if (this.solid(a.x + (b.x - a.x) * s / steps, a.y + (b.y - a.y) * s / steps, end ? this.hard : margin)) return false;
     }
     return true;
   }
@@ -80,6 +87,10 @@ export class LandformNav {
   steer(from: Vec2, to: Vec2): Vec2 {
     if (this.clear(from, to)) { this.route = null; return to; }
     let route = this.route;
+    if (route) {
+      const slip = Math.hypot(route.to.x - to.x, route.to.y - to.y);
+      if (slip > TARGET_SLIP && slip <= TARGET_HOP && this.clear(route.to, to)) { route.points.push({ ...to }); route.to = { ...to }; }
+    }
     if (!route || Math.hypot(route.to.x - to.x, route.to.y - to.y) > TARGET_SLIP || !this.near(route.points, from)) {
       const failed = this.failed;
       if (failed && Math.hypot(failed.to.x - to.x, failed.to.y - to.y) <= TARGET_SLIP && Math.hypot(failed.at.x - from.x, failed.at.y - from.y) < STRAY) return to;
@@ -100,7 +111,7 @@ export class LandformNav {
     let along = 0;
     for (let i = at + 1; i < points.length && along < LOOKAHEAD; i++) {
       along += Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y);
-      if (this.clear(from, points[i])) best = points[i];
+      if (this.clear(from, points[i]) || along <= STRIDE && this.clear(from, points[i], this.hard)) best = points[i];
     }
     return best;
   }

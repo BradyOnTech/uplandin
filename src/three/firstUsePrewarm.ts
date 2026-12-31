@@ -23,6 +23,9 @@ export interface FirstUsePrewarmOptions {
   /** Override for deterministic tests; defaults to setTimeout(0). */
   schedule?: (run: () => void) => void;
   timeoutMs?: number;
+  /** Hands over a step to run before each of the next frames until it returns
+   * false: it draws a few stand-ins at a time (`drawUnseen`). */
+  beforeFrames?: (step: () => boolean) => void;
   onError?: (error: unknown) => void;
 }
 
@@ -118,11 +121,73 @@ export async function readyFirstPicture(renderer: THREE.WebGLRenderer, scene: TH
   let built: Promise<unknown>;
   try {
     if (target) renderer.setRenderTarget(target);
-    built = renderer.compileAsync(scene, camera);
+    built = compileReady(renderer, scene, camera);
   } catch { return; } finally { renderer.setRenderTarget(previous); }
   let timer: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([built.catch(() => undefined), new Promise(done => { timer = setTimeout(done, limitMs); })]);
   clearTimeout(timer);
+}
+
+/**
+ * three's own `compileAsync` waits on every material it was given, and throws
+ * inside its timer, never to answer, if one is thrown away meanwhile (a field
+ * layer rebuilt while loading). Then the field would wait out the whole limit.
+ * Here a material that is gone is simply finished with.
+ */
+export function compileReady(renderer: THREE.WebGLRenderer, object: THREE.Object3D, camera: THREE.Camera, scene?: THREE.Scene): Promise<unknown> {
+  type Program = { isReady(): boolean };
+  const known = (renderer as unknown as { properties?: { get(material: THREE.Material): { currentProgram?: Program; programs?: Map<string, Program> } } }).properties;
+  if (typeof renderer.compile !== 'function' || !known) return renderer.compileAsync(object, camera, scene);
+  const waiting = [...(renderer.compile(object, camera, scene) as unknown as Set<THREE.Material>)];
+  // One material can have a program for each way it is drawn (each face, instanced
+  // or not); three asks only after the last of them.
+  const building = (material: THREE.Material) => {
+    const { programs, currentProgram } = known.get(material);
+    return programs ? [...programs.values()].some(program => !program.isReady()) : currentProgram?.isReady() === false;
+  };
+  return new Promise<void>(done => {
+    const look = () => {
+      for (let i = waiting.length - 1; i >= 0; i--) if (!building(waiting[i])) waiting.splice(i, 1);
+      if (waiting.length && !renderer.getContext().isContextLost()) setTimeout(look, 10); else done();
+    };
+    // Without parallel compiling the first question would block: leave a breath first.
+    setTimeout(look, 10);
+  });
+}
+
+const UNSEEN_LAYER = 31, UNSEEN_A_FRAME = 2;
+/**
+ * Built is not yet drawn. An iPhone's graphics driver finishes a program only
+ * when something is first drawn with it, in the middle of that frame, and so
+ * do some Windows ones. So each stand-in is drawn once, a few to a frame, into
+ * one pixel that the frame itself then paints over. Returns the step to run
+ * before a frame; false when all are done.
+ */
+export function drawUnseen(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, proxies: THREE.Object3D[], target: THREE.WebGLRenderTarget | null, signal?: AbortSignal): () => boolean {
+  const eye = new THREE.PerspectiveCamera(), group = new THREE.Group(), box = new THREE.Vector4();
+  eye.layers.set(UNSEEN_LAYER); group.name = 'first-use-unseen';
+  for (const proxy of proxies) proxy.traverse(object => { object.layers.set(UNSEEN_LAYER); object.frustumCulled = false; object.castShadow = false; });
+  return () => {
+    if (signal?.aborted || !proxies.length || renderer.getContext().isContextLost()) { proxies.length = 0; return false; }
+    const { autoClear } = renderer, shadows = renderer.shadowMap.autoUpdate, refresh = renderer.shadowMap.needsUpdate, scissored = renderer.getScissorTest(), previous = renderer.getRenderTarget();
+    group.add(...proxies.splice(0, UNSEEN_A_FRAME));
+    // The same lights as the field, or it would be a different program.
+    scene.traverse(object => { if ((object as THREE.Light).isLight) object.layers.enable(UNSEEN_LAYER); });
+    camera.getWorldPosition(eye.position); group.position.copy(eye.position); group.position.z -= 5;
+    scene.add(group);
+    renderer.getScissor(box);
+    try {
+      renderer.autoClear = false; renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(target);
+      renderer.setScissor(0, 0, 1, 1); renderer.setScissorTest(true);
+      renderer.render(scene, eye);
+    } catch { proxies.length = 0; } finally {
+      renderer.setScissor(box); renderer.setScissorTest(scissored); renderer.setRenderTarget(previous);
+      renderer.autoClear = autoClear; renderer.shadowMap.autoUpdate = shadows; renderer.shadowMap.needsUpdate = refresh;
+      scene.remove(group); group.clear();
+    }
+    return proxies.length > 0;
+  };
 }
 
 const defaultSchedule = (run: () => void): void => { setTimeout(run, 0); };
@@ -193,7 +258,7 @@ export function startFirstUsePrewarm(options: FirstUsePrewarmOptions): FirstUseP
       try {
         // compile() consumes the detached group synchronously before the
         // ready-polling promise is returned; the sources stay untouched.
-        pending = renderer.compileAsync(group, options.camera, options.scene);
+        pending = compileReady(renderer, group, options.camera, options.scene);
       } finally {
         if (boundTarget) renderer.setRenderTarget(previousTarget);
       }
@@ -201,7 +266,10 @@ export function startFirstUsePrewarm(options: FirstUsePrewarmOptions): FirstUseP
       const timeoutMs = options.timeoutMs ?? 5000;
       if (timeoutMs > 0) timer = setTimeout(() => finish('timeout'), timeoutMs);
       pending.then(
-        () => finish('completed'),
+        () => {
+          if (!settled && options.beforeFrames) options.beforeFrames(drawUnseen(renderer, options.scene, options.camera, [...group.children], options.renderTarget ?? null, signal));
+          finish('completed');
+        },
         (error) => {
           if (!settled) options.onError?.(error);
           finish('failed');

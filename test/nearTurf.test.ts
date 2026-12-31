@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NEAR_TURF, TURF_STYLES, TURF_TALLEST, turfGeometry, turfSite } from '../src/three/groundKit/nearTurf';
+import { NEAR_TURF, RIDGE_BUNCHES, ridgeBunch, TURF_STYLES, TURF_TALLEST, turfGeometry, turfSite } from '../src/three/groundKit/nearTurf';
 
 const count = (id: string, step: number) => { let n = 0; const side = Math.round(24 / step);
   for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) if (turfSite(TURF_STYLES[id]!, x + 700, y + 300, step)) n++; return n; };
@@ -21,8 +21,18 @@ describe('near turf', () => {
     expect(turfSite(style, 41, 17, .21)).toEqual(turfSite(style, 41, 17, .21));
     expect(count('sharptail-prairie', .21)).toBeGreaterThan(count('quail-fields', .21) * 1.2);
   });
+  it('stands the ridge\'s bunchgrass shin-high where the ground grows it, and nowhere else', () => {
+    const { step } = RIDGE_BUNCHES.lite; let grown = 0;
+    for (let i = 0; i < 4000; i++) {
+      const at = [i % 80, Math.floor(i / 80), step] as const, site = ridgeBunch(...at, () => 1);
+      expect(ridgeBunch(...at, () => 0)).toBeNull(); expect(ridgeBunch(...at, () => 1)).toEqual(site);
+      if (site) { grown++; expect(site.height).toBeLessThanOrEqual(.46); expect(site.height).toBeGreaterThan(.15); }
+    }
+    expect(grown / 4000).toBeGreaterThan(.4); expect(grown / 4000).toBeLessThan(.95);
+  });
   it('costs the lightweight tier a fraction of the near triangles', () => {
     const cost = (q: 'high' | 'lite') => { const t = NEAR_TURF[q]; return Math.PI * t.band.out[1] ** 2 / t.step ** 2 * t.blades * 3; };
-    expect(cost('lite')).toBeLessThan(cost('high') * .12); expect(cost('high')).toBeLessThan(900_000);
+    // Enough blades that a phone's ground reads as grass, not paint.
+    expect(cost('lite')).toBeLessThan(cost('high') * .22); expect(cost('high')).toBeLessThan(900_000);
   });
 });

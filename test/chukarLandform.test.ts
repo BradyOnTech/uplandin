@@ -10,6 +10,8 @@ import { HunterBreath, climbCosts, climbSpeedFactor } from '../src/game/climbing
 import { createThreeHuntSetup } from '../src/game/gameplayMode';
 import { huntAreaAt, huntAreasFor } from '../src/game/huntAreas';
 import { derivedCoverRects, habitatClassAt, landDrivenAnchors, landHabitat } from '../src/game/landHabitat';
+import { getBreed } from '../src/game/breeds';
+import { Dog } from '../src/game/dog';
 import { LandformNav } from '../src/game/landformNav';
 import { LandscapeModel, PROPERTY_PX_TO_M } from '../src/game/landscape';
 import { mulberry32 } from '../src/game/math';
@@ -174,6 +176,36 @@ describe('Chukar Ridge landform', () => {
       expect(chukarSolidAt(at.x, at.y)).toBe(false);
     }
     expect(Math.hypot(at.x - below.x, at.y - below.y)).toBeLessThan(1.5);
+  });
+
+  it('never aims a dog at its own feet, and keeps its way round when the covey shifts', () => {
+    // A dog beside a rim with chukar on the far side once spun here for a minute.
+    const nav = new LandformNav(chukarRimBlockers()), birds = [{ x: 417, y: 1097 }, { x: 422, y: 1096 }];
+    for (const from of [{ x: 447, y: 1069 }, { x: 446, y: 1072 }, { x: 449, y: 1068 }, { x: 447, y: 1076 }]) for (const bird of birds) {
+      expect(nav.clear(from, bird)).toBe(false);
+      const aim = nav.steer(from, bird);
+      expect(Math.hypot(aim.x - from.x, aim.y - from.y)).toBeGreaterThan(4);
+    }
+    // The scent swaps from one bird to the other; the dog keeps walking and gets there.
+    let at = { x: 447, y: 1076 };
+    for (let i = 0; i < 300 && Math.hypot(at.x - birds[0].x, at.y - birds[0].y) > 8; i++) {
+      const next = nav.steer(at, birds[i % 2]), d = Math.hypot(next.x - at.x, next.y - at.y) || 1, go = Math.min(d, 1);
+      at = { x: at.x + (next.x - at.x) / d * go, y: at.y + (next.y - at.y) / d * go };
+    }
+    expect(Math.hypot(at.x - birds[0].x, at.y - birds[0].y)).toBeLessThan(8.1);
+  });
+
+  it('brings a dog cut off by a rim back round to its handler', () => {
+    const nav = new LandformNav(chukarRimBlockers()), rim = chukarRimModules().filter(m => m.rim === 'middle-rim' && m.decay === 0)[40];
+    const hunter = { x: rim.x + rim.nx * 60, y: rim.y + rim.ny * 60 }, start = { x: rim.x - rim.nx * 8, y: rim.y - rim.ny * 8 };
+    const dog = new Dog(start, { breed: getBreed('english-setter'), level: 5 }, mulberry32(3), area.world);
+    const obstacles = [...chukarRimBlockers()];
+    let near = Infinity;
+    for (let i = 0; i < 60 * 30 && near > 30; i++) {
+      dog.update(1000 / 30, [], { hunterPos: hunter, rangeRadius: 40, movementScale: .34, momentum: true, obstacles, navigate: (a, b) => nav.steer(a, b), huntAreaId: 'chukar-ridge' });
+      near = Math.min(near, nav.clear(dog.pos, hunter) ? Math.hypot(dog.pos.x - hunter.x, dog.pos.y - hunter.y) : Infinity);
+    }
+    expect(near).toBeLessThan(31);
   });
 });
 

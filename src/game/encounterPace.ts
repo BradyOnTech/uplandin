@@ -35,11 +35,16 @@ const RETRY_S = 1, AGAIN_S = 22;
 const NEAR = 46, FAR = 74, FARTHEST = 105;
 /** Due this long (s) with no good cover close ahead, farther cover will do. */
 const SETTLE_S = 8;
+/** And due this long (s), poorer ground will do, still dry and off the rock: bare
+ * slopes and big flats hold a bird now and then, and nobody should cross one for minutes. */
+const POOR_S = 20, POOR_LIVABLE = .06;
 /** Nor this near a dog: it should wind the birds, not find them underfoot. */
 const DOG_CLEAR = 32;
 /** Only a covey this far from the hunter, and from every dog, is moved. */
 const UNSEEN = 115, UNWINDED = 85;
 const TRIES = 60;
+/** What a yard off the hunter's line costs: a dog quarters a strip, and passes what lies wide of it. */
+const OFF_LINE = .9;
 /** Half the ground a covey sits on in the open, and how good that ground must be. */
 const OPEN_SIT = 7, LIVABLE = .2;
 /** The hunter's course is where he has been heading over about this long (s). */
@@ -97,7 +102,7 @@ export class EncounterPace {
     if (!covey) return false;
     const speed = Math.hypot(this.course.x, this.course.y);
     if (speed < .15) return false;
-    const spot = this.spotAhead(hunter, Math.atan2(this.course.y, this.course.x), dogs, input.wind, this.quietS > this.quiet.between + SETTLE_S);
+    const spot = this.spotAhead(hunter, Math.atan2(this.course.y, this.course.x), dogs, input.wind, this.quietS - this.quiet.between);
     if (!spot) return false;
     const cx = covey.reduce((sum, bird) => sum + bird.pos.x, 0) / covey.length, cy = covey.reduce((sum, bird) => sum + bird.pos.y, 0) / covey.length;
     const { patch } = spot, inset = Math.min(4, patch.w * .24, patch.h * .24);
@@ -110,9 +115,9 @@ export class EncounterPace {
 
   /** Stubble, a fence edge or open bunchgrass: dry ground its birds use, though no
    * mapped block of cover stands there. */
-  private livable(at: Vec2): boolean {
+  private livable(at: Vec2, least: number): boolean {
     const ground = this.landscape.surfaceAtProperty(at.x, at.y, this.surface);
-    return ground.moisture < .45 && huntHabitatAffinity(huntingDoctrine(this.landscape.area.id), ground) > LIVABLE;
+    return ground.moisture < .45 && huntHabitatAffinity(huntingDoctrine(this.landscape.area.id), ground) > least;
   }
 
   /** The covey least likely to be met where it is: whole, unseen and unwinded. */
@@ -137,22 +142,22 @@ export class EncounterPace {
   }
 
   /** Good cover in the way he is going, on the dog's upwind side when there is a choice. */
-  private spotAhead(hunter: Vec2, course: number, dogs: readonly Dog[], wind: number, settle: boolean): { at: Vec2; patch: Rect } | null {
-    const { area } = this.landscape, { world } = area;
+  private spotAhead(hunter: Vec2, course: number, dogs: readonly Dog[], wind: number, overdueS: number): { at: Vec2; patch: Rect } | null {
+    const { area } = this.landscape, { world } = area, settle = overdueS > SETTLE_S, least = overdueS > POOR_S ? POOR_LIVABLE : LIVABLE;
     for (const [spread, far] of [[.6, FAR], [1.1, FAR], ...(settle ? [[1.5, FARTHEST], [2.4, FAR]] as const : [])] as const) {
       let best: { at: Vec2; patch: Rect } | null = null, bestScore = -Infinity;
       for (let i = 0; i < TRIES; i++) {
         const angle = course + (this.rng() - .5) * 2 * spread, reach = NEAR + this.rng() * (far - NEAR);
         const at = { x: hunter.x + Math.cos(angle) * reach, y: hunter.y + Math.sin(angle) * reach };
         if (at.x < world.x + 12 || at.y < world.y + 12 || at.x > world.x + world.w - 12 || at.y > world.y + world.h - 12) continue;
-        const patch = coverAt(area, at) ?? (settle && this.livable(at) ? { x: at.x - OPEN_SIT, y: at.y - OPEN_SIT, w: OPEN_SIT * 2, h: OPEN_SIT * 2 } : null);
+        const patch = coverAt(area, at) ?? (settle && this.livable(at, least) ? { x: at.x - OPEN_SIT, y: at.y - OPEN_SIT, w: OPEN_SIT * 2, h: OPEN_SIT * 2 } : null);
         if (!patch || this.landscape.solidAtProperty(at.x, at.y, 1.5)) continue;
         if (area.dropPoints.some(drop => dist(drop.position, at) < drop.safetyRadius + 8)) continue;
         if (dogs.some(dog => dist(dog.pos, at) < DOG_CLEAR)) continue;
         const lead = dogs[0].pos, scent = scentRange(wind, at.x - lead.x, at.y - lead.y);
         // Walking with the wind the birds ahead are downwind, and a dog only winds
         // them by crossing close: then they lie nearer, and nearer his line.
-        const score = scent * .5 - Math.abs(Math.sin(angle - course)) * reach * .4 - reach * .35 + this.rng() * 12 + (patch.w > OPEN_SIT * 2 ? 15 : 0);
+        const score = scent * .5 - Math.abs(Math.sin(angle - course)) * reach * OFF_LINE - reach * .35 + this.rng() * 12 + (patch.w > OPEN_SIT * 2 ? 15 : 0);
         if (score > bestScore) { best = { at, patch }; bestScore = score; }
       }
       if (best) return best;

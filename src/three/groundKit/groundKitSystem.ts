@@ -44,7 +44,7 @@ interface LayerTuning {
  * further so the masses grow out of blades rather than bare litter. */
 const GARNISH: Record<Quality, LayerTuning> = {
   high: { band: { in: [0, 0], out: [12, 16] }, step: .5, chunk: 12, radius: [.38, .58], height: [.75, 1.15], keep: .97 },
-  lite: { band: { in: [0, 0], out: [10, 13] }, step: .72, chunk: 16, radius: [.44, .64], height: [.75, 1.15], keep: .95 },
+  lite: { band: { in: [0, 0], out: [13, 18] }, step: .6, chunk: 16, radius: [.44, .64], height: [.75, 1.15], keep: .95 },
 };
 
 /** Seed culms over the near bunches: pale heads that catch the light. */
@@ -55,7 +55,7 @@ const CULMS: Record<'high', LayerTuning> = {
 /** The low mat at the boots, under the bunches. */
 const MAT: Record<Quality, LayerTuning> = {
   high: { band: { in: [0, 0], out: [10, 13] }, step: .4, chunk: 8, radius: [.4, .55], height: [1, 1], keep: .98, fixedHeight: [.07, .15] },
-  lite: { band: { in: [0, 0], out: [7, 10] }, step: .52, chunk: 12, radius: [.44, .6], height: [1, 1], keep: .96, fixedHeight: [.07, .15] },
+  lite: { band: { in: [0, 0], out: [9, 12] }, step: .47, chunk: 12, radius: [.44, .6], height: [1, 1], keep: .96, fixedHeight: [.07, .15] },
 };
 
 /** Faceted sward masses through the middle distance, in two layers so
@@ -64,11 +64,11 @@ const MAT: Record<Quality, LayerTuning> = {
  * bunch-sized and gathered into tussocks with litter between them. */
 const MASSES_SHORT: Record<Quality, LayerTuning> = {
   high: { band: { in: [6, 9], out: [65, 90] }, step: 1.45, chunk: 24, radius: [.5, .95], height: [.85, 1.1], keep: 1 },
-  lite: { band: { in: [7, 11], out: [42, 58] }, step: 1.85, chunk: 40, radius: [.6, 1.1], height: [.85, 1.1], keep: 1 },
+  lite: { band: { in: [9, 14], out: [42, 58] }, step: 1.5, chunk: 40, radius: [.6, 1.1], height: [.85, 1.1], keep: 1 },
 };
 const MASSES_TALL: Record<Quality, LayerTuning> = {
   high: { band: { in: [8, 12], out: [125, 165] }, step: 2.5, chunk: 40, radius: [1.15, 1.55], height: [.85, 1.08], keep: 1 },
-  lite: { band: { in: [10, 14], out: [80, 105] }, step: 3.1, chunk: 56, radius: [1.4, 1.85], height: [.85, 1.08], keep: 1 },
+  lite: { band: { in: [10, 14], out: [80, 105] }, step: 2.6, chunk: 56, radius: [1.4, 1.85], height: [.85, 1.08], keep: 1 },
 };
 const SHORT_CLASSES: readonly CoverClass[] = [Cover.short, Cover.crown, Cover.bare];
 const TALL_CLASSES: readonly CoverClass[] = [Cover.swale, Cover.stand];
@@ -171,10 +171,10 @@ const GRASS_STYLES: Readonly<Record<string, GrassStyle | undefined>> = {
   'sharptail-prairie': SHARPTAIL_GRASS_STYLE,
   // Quail spends its draws on the brush and trees: a sparse basal mat,
   // upright bunchgrass in larger chunks, and sparse pale flower stalks.
-  'quail-fields': { garnishBunching: { high: .45, lite: .65 }, mat: { high: .68, lite: .5 }, culms: true, culmKeep: .34,
+  'quail-fields': { garnishBunching: { high: .45, lite: .45 }, mat: { high: .68, lite: .68 }, culms: true, culmKeep: .34,
     clump: { high: .7, lite: .55 },
     tune: { mat: { high: { chunk: 32 } }, garnish: { high: { chunk: 24 } }, culms: { high: { chunk: 24, step: 2.05 } },
-      short: { high: { chunk: 48 }, lite: { step: 2.05 } }, tall: { high: { chunk: 56 } } } },
+      short: { high: { chunk: 48 }, lite: { step: 1.6 } }, tall: { high: { chunk: 56 } } } },
   // Cattail's CRP stands are open at dog height: tall stems and pale
   // panicles above, a low basal mat only. It omits the near tuft layer,
   // which on tall cells would close the stand at dog height.

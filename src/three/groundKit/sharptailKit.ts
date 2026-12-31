@@ -17,7 +17,7 @@ export const SHARPTAIL_GRASS_STYLE = {
   garnishBunching: { high: .15, lite: .42 },
   mat: { high: 1, lite: 1 },
   culms: true,
-  tune: { garnish: { lite: { step: .76 } } },
+  tune: { garnish: { lite: { step: .64 } } },
 };
 
 type Point = [number, number, number];

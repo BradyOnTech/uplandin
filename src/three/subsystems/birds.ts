@@ -42,7 +42,7 @@ import { edgeOfCover, glideMark, landingHolds, MARK_RANGE_M, MARK_SAIL_MS, MARK_
 import { quailPlumAt } from '../../game/quailComposition';
 import { SIGHT_COVER_M, SightingClock, sightingHolds, sightingKind, type SightingCandidate, type SightingKind } from '../../game/sightings';
 import { habitatClassAt } from '../../game/landHabitat';
-import { GroundSign, type SignCovey } from '../groundSign';
+import { GroundSign, groundSignMaterial, groundSignMesh, type SignCovey } from '../groundSign';
 import { quailCoverAt } from '../../game/quailLandscape';
 import type { Ctx, Subsystem } from '../engine';
 import { P, fieldTimeOfDay, type TimeOfDay } from '../palette';
@@ -553,6 +553,7 @@ export class BirdsSystem implements Subsystem {
   private tod: TimeOfDay = 'morning';
   /** Sign on the ground near some coveys (groundSign.ts), laid on the first tick. */
   private sign?: GroundSign;
+  private readonly signMaterial = groundSignMaterial();
   private signLaid = false;
   private sceneRef?: THREE.Scene;
   /** Capture only: each hit's feather puff, a feather's size on screen. */
@@ -2546,7 +2547,7 @@ export class BirdsSystem implements Subsystem {
       const at = this.hunt.worldToSim(x, z, this.simPoint);
       return CHUKAR_OPEN.has(habitatClassAt(area, at.x, at.y) ?? '');
     };
-    this.sign = new GroundSign(coveys, this.riseSeed, (x, z) => this.terrain.heightAt(x, z), open);
+    this.sign = new GroundSign(coveys, this.riseSeed, (x, z) => this.terrain.heightAt(x, z), open, this.signMaterial);
     this.sceneRef.add(this.sign.mesh);
   }
 
@@ -3082,6 +3083,7 @@ export class BirdsSystem implements Subsystem {
     for (const mesh of [this.launchCover?.mesh, this.eruption?.puffMesh, this.eruption?.chaffMesh, this.featherPoints, this.loose?.points]) {
       if (mesh) targets.push(mesh);
     }
+    targets.push(groundSignMesh(this.signMaterial, 1));
     return targets;
   }
 
@@ -3097,6 +3099,7 @@ export class BirdsSystem implements Subsystem {
     for (const s of this.sightSlots) ctx.scene.remove(s.root);
     this.slots.length = 0; this.sightSlots.length = 0; this.sightShown.clear();
     if (this.sign) { ctx.scene.remove(this.sign.mesh); this.sign.dispose(); this.sign = undefined; }
+    this.signMaterial.dispose();
     this.shotSamples.length = 0;
     if (this.featherPoints) ctx.scene.remove(this.featherPoints);
     this.loose?.dispose();

@@ -9,6 +9,7 @@ import { nearGround } from './chunkGround';
 import { Cover, coverHash, coverNoise, coverSmooth } from './coverMap';
 import { coverCell, coverMapFor } from './coverRecipes';
 import { groundKitColors } from './groundKit';
+import { sharptailTuftGeometry } from './sharptailKit';
 import { InstanceSink, KitLayer, kitVegetationMaterial, type KitBand } from './kitLayer';
 import { floorClear } from './nearFloor';
 
@@ -37,7 +38,7 @@ export const TURF_TALLEST = .16;
 export interface TurfTuning { band: KitBand; step: number; chunk: number; blades: number }
 export const NEAR_TURF: Record<Quality, TurfTuning> = {
   high: { band: { in: [0, 0], out: [4, 16] }, step: .21, chunk: 6, blades: 9 },
-  lite: { band: { in: [0, 0], out: [3, 9] }, step: .34, chunk: 6, blades: 7 },
+  lite: { band: { in: [0, 0], out: [4, 11] }, step: .3, chunk: 6, blades: 7 },
 };
 
 /** One small clump at unit height and radius: blades that rise, then bend
@@ -67,6 +68,29 @@ export function turfGeometry(blades: number, seed = 0x7a11): THREE.BufferGeometr
   return geometry;
 }
 
+/**
+ * Chukar Ridge's standing grass: cheat and bluebunch in shin-high bunches a
+ * pace apart, thick on some faces and thin on others. The ridge's own scatter
+ * (chukarEnvironment.ts) has a bunch every forty square yards, which reads as
+ * bare hillside round the hunter, most of all on a phone.
+ */
+export const RIDGE_BUNCHES: Record<Quality, Omit<TurfTuning, 'blades'>> = {
+  high: { band: { in: [0, 0], out: [25, 37] }, step: .66, chunk: 18 },
+  lite: { band: { in: [0, 0], out: [22, 34] }, step: .7, chunk: 18 },
+};
+const CHEAT = [0xcbbb94, 0xd8caa6, 0xbcab84], BLUEBUNCH = [0xb0a583, 0xc0b592, 0xa09676];
+
+/** One bunch, or nothing: `cover` is how much grass the ground carries here (0..1). */
+export function ridgeBunch(ix: number, iy: number, step: number, coverAt: (x: number, y: number) => number): TurfSite | null {
+  const x = (ix + .1 + coverHash(ix, iy, 641) * .8) * step, y = (iy + .1 + coverHash(ix, iy, 642) * .8) * step;
+  const patchy = coverNoise(x / 9.3 + 4.1, y / 9.3 + 2.7, 643) * .62 + coverNoise(x / 2.7, y / 2.7, 644) * .38;
+  const thick = coverSmooth(.36, .6, patchy);
+  if (coverHash(ix, iy, 645) > coverAt(x, y) * (.4 + .75 * thick)) return null;
+  const big = coverHash(ix, iy, 646) * (.5 + .5 * thick);
+  return { x, y, radius: .17 + big * .17, height: .2 + big * .25, yaw: coverHash(ix, iy, 647) * Math.PI * 2,
+    tone: .84 + coverHash(ix, iy, 648) * .26, pick: coverHash(ix, iy, 649) };
+}
+
 export interface TurfSite { x: number; y: number; radius: number; height: number; yaw: number; tone: number; pick: number }
 /** What grows at one lattice cell, or nothing. Property yards in, metres out. */
 export function turfSite(style: TurfStyle, ix: number, iy: number, step: number): TurfSite | null {
@@ -83,9 +107,8 @@ export class NearTurfSystem implements Subsystem {
   readonly id = 'near-turf';
   private readonly wind = new VegetationWind();
   private readonly clock = { value: 0 };
-  private layer?: KitLayer;
-  private geometry?: THREE.BufferGeometry;
-  private material?: THREE.Material;
+  private readonly layers: KitLayer[] = [];
+  private readonly owned: { dispose(): void }[] = [];
 
   constructor(private readonly landscape: LandscapeModel) {}
 
@@ -94,8 +117,9 @@ export class NearTurfSystem implements Subsystem {
     if (!style) return;
     const { band, step, chunk, blades } = NEAR_TURF[ctx.quality];
     this.wind.connect(ctx);
-    this.geometry = turfGeometry(blades);
-    this.material = kitVegetationMaterial({ band, wind: this.wind, clock: this.clock, sway: .16, sheen: .12, upNormals: true, jitter: 5 });
+    const geometry = turfGeometry(blades);
+    const material = kitVegetationMaterial({ band, wind: this.wind, clock: this.clock, sway: .16, sheen: .12, upNormals: true, jitter: 5 });
+    this.owned.push(geometry, material);
     const ground = nearGround(landscape, ctx.quality), map = coverMapFor(landscape), field = groundKitColors(landscape), cell = coverCell();
     const straw = new THREE.Color(style.straw), pale = new THREE.Color(style.pale), green = new THREE.Color(style.green), own = new THREE.Color(), color = new THREE.Color();
     const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3(), world = { x: 0, z: 0 };
@@ -110,7 +134,7 @@ export class NearTurfSystem implements Subsystem {
       }
       return floorClear(area, x, y);
     };
-    this.layer = new KitLayer(landscape, { name: 'Near turf', chunkYards: chunk, range: band.out[1] + 3, geometry: this.geometry, material: this.material,
+    this.layers.push(new KitLayer(landscape, { name: 'Near turf', chunkYards: chunk, range: band.out[1] + 3, geometry, material,
       fill: (x0: number, y0: number, span: number, sink: InstanceSink) => {
         const ix1 = Math.ceil((x0 + span) / step), iy1 = Math.ceil((y0 + span) / step);
         for (let iy = Math.ceil(y0 / step); iy < iy1; iy++) for (let ix = Math.ceil(x0 / step); ix < ix1; ix++) {
@@ -124,16 +148,48 @@ export class NearTurfSystem implements Subsystem {
           if (field) field.plantSample(site.x, site.y, own); else paintChukarGround(landscape, site.x, site.y, own);
           sink.push(matrix, color.lerp(own, style.own).multiplyScalar(site.tone));
         }
-      } });
+      } }));
+    if (area.id === 'chukar-ridge') this.addRidgeBunches(ctx, ground, grows);
+  }
+
+  private addRidgeBunches(ctx: Ctx, ground: (x: number, y: number) => number, grows: (x: number, y: number, pick: number) => boolean): void {
+    const { landscape } = this, { band, step, chunk } = RIDGE_BUNCHES[ctx.quality];
+    const geometry = sharptailTuftGeometry(ctx.quality), material = kitVegetationMaterial({ band, wind: this.wind, clock: this.clock, sway: .17, sheen: .2, upNormals: true, jitter: 7, through: .35 });
+    this.owned.push(geometry, material);
+    const matrix = new THREE.Matrix4(), at = new THREE.Vector3(), turn = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), size = new THREE.Vector3(),
+      world = { x: 0, z: 0 }, color = new THREE.Color(), own = new THREE.Color();
+    const coverAt = (x: number, y: number) => {
+      const g = chukarGroundAt(x, y);
+      return Math.min(1, (g.cheat + g.bunchgrass) * 1.25 * (1 - g.talus) * (1 - g.sage * .35)) * (1 - g.rimrock);
+    };
+    this.layers.push(new KitLayer(landscape, { name: 'Ridge bunchgrass', chunkYards: chunk, range: band.out[1] + 4, geometry, material,
+      fill: (x0: number, y0: number, span: number, sink: InstanceSink) => {
+        const ix1 = Math.ceil((x0 + span) / step), iy1 = Math.ceil((y0 + span) / step);
+        for (let iy = Math.ceil(y0 / step); iy < iy1; iy++) for (let ix = Math.ceil(x0 / step); ix < ix1; ix++) {
+          const site = ridgeBunch(ix, iy, step, coverAt);
+          if (!site || !grows(site.x, site.y, site.pick)) continue;
+          const g = chukarGroundAt(site.x, site.y), tones = g.bunchgrass > g.cheat ? BLUEBUNCH : CHEAT, low = g.bunchgrass > g.cheat ? 1 : .8;
+          landscape.propertyToWorld(site.x, site.y, world);
+          at.set(world.x, ground(site.x, site.y) - .02, world.z);
+          matrix.compose(at, turn.setFromAxisAngle(up, site.yaw), size.set(site.radius, site.height * low, site.radius));
+          color.setHex(tones[Math.floor(site.pick * tones.length)]);
+          paintChukarGround(landscape, site.x, site.y, own);
+          sink.push(matrix, color.lerp(own, .34).multiplyScalar(site.tone));
+        }
+      } }));
   }
 
   update(ctx: Ctx): void {
-    if (!this.layer) return;
+    if (!this.layers.length) return;
     this.clock.value = ctx.time; this.wind.update();
-    this.layer.update(ctx);
+    for (const layer of this.layers) layer.update(ctx);
   }
 
-  stats() { return this.layer?.stats(); }
+  stats() { return this.layers[0]?.stats(); }
 
-  dispose(ctx: Ctx): void { this.layer?.dispose(ctx); this.geometry?.dispose(); this.material?.dispose(); this.layer = undefined; }
+  dispose(ctx: Ctx): void {
+    for (const layer of this.layers) layer.dispose(ctx);
+    for (const item of this.owned) item.dispose();
+    this.layers.length = 0; this.owned.length = 0;
+  }
 }

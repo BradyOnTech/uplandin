@@ -31,13 +31,13 @@ function press(b: Bird, seconds: number, gap = 28, env: Partial<RunnerEnv> = {})
 }
 
 describe('a pressed chukar', () => {
-  it('ends every road inside a minute and a half, never inside forty-five seconds: it sits tight or flushes', () => {
+  it('ends every road inside a minute, never inside half of one: it sits tight or flushes', () => {
     let sat = 0, flushedOffRoad = 0;
     for (let id = 1; id <= 40; id++) {
       const b = chukar(id), { brokeAt, satAt } = press(b, 180);
       expect(brokeAt, `bird ${id}`).not.toBeNull();
-      expect(brokeAt!, `bird ${id}`).toBeLessThan(86);
-      expect(brokeAt!, `bird ${id}`).toBeGreaterThan(45);
+      expect(brokeAt!, `bird ${id}`).toBeLessThan(56);
+      expect(brokeAt!, `bird ${id}`).toBeGreaterThan(28);
       if (satAt !== null) {
         sat++;
         // A bird that sat stopped running: the dog can close and point it.
@@ -46,7 +46,7 @@ describe('a pressed chukar', () => {
       } else flushedOffRoad++;
     }
     expect(sat).toBeGreaterThan(8);
-    expect(flushedOffRoad).toBeGreaterThan(8);
+    expect(flushedOffRoad).toBeGreaterThan(5);
   });
 
   it('gives a bird that sits a sitter’s nerve, so the point can hold', () => {
@@ -96,7 +96,7 @@ describe('a pressed chukar', () => {
       if (broke.includes(13)) at = tick / 30;
     }
     expect(at).not.toBeNull();
-    expect(at!).toBeLessThan(86);
+    expect(at!).toBeLessThan(56);
   });
 
   it('lets the clock run back down when the dog moves off', () => {

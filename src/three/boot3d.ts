@@ -478,6 +478,7 @@ engine.start(fieldInterface.loading).then((started) => {
       ],
       renderTarget: screenEffectsActive && fieldEffects ? fieldEffects.sceneTarget : null,
       signal: warmupLifetime.signal,
+      beforeFrames: step => { engine.beforeFrame = step; },
     });
   })));
  }).catch((error) => fieldInterface.failed(error));

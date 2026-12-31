@@ -103,6 +103,10 @@ const WINDOW_MS = 1500;
  * unless several come in a row: then it is the pace. */
 const HITCH_MS = 100;
 const HITCHES_IN_A_ROW = 4;
+/** One freeze is a hitch; this many inside this long (ms) are a chip whose
+ * work piles up until everything stops for it. Between them every frame is on
+ * time, so the pace alone never tells. */
+const JAMS = 3, JAM_MS = 12_000, JAM_OVER_MS = 60;
 /** Fewer pixels must buy at least this much, or they are given back. */
 const WORTH_IT = .92;
 
@@ -121,16 +125,28 @@ export class ResolutionGovernor {
   private climbed = 0;
   private settling = true;
   private hitches = 0;
+  private clock = 0;
+  private readonly jams: number[] = [];
 
   get scale(): number { return SCALE_STEPS[this.step]; }
 
   /** A pause or a hidden tab: what was measured no longer joins up. */
-  breakContinuity(): void { this.sum = this.frames = 0; this.settling = true; }
+  breakContinuity(): void { this.sum = this.frames = 0; this.settling = true; this.jams.length = 0; }
 
   /** Feed one frame's interval; returns the new scale when it changes. */
   record(interval: number): number | null {
     if (!(interval > 0)) return null;
     this.hitches = interval > HITCH_MS ? this.hitches + 1 : 0;
+    this.clock += interval;
+    if (interval > JAM_OVER_MS && this.hitches < 2 && !this.settling) {
+      this.jams.push(this.clock);
+      while (this.clock - this.jams[0] > JAM_MS) this.jams.shift();
+      if (this.jams.length >= JAMS && this.step < SCALE_STEPS.length - 1) {
+        this.jams.length = 0; this.sum = this.frames = 0; this.easy = 0;
+        this.patience = Math.min(128, Math.max(16, this.patience * 2));
+        return this.go(this.step + 1);
+      }
+    }
     if (this.hitches > 0 && this.hitches < HITCHES_IN_A_ROW) return null;
     this.sum += interval; this.frames++;
     if (this.sum < WINDOW_MS || this.frames < 15) return null;

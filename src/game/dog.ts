@@ -268,6 +268,8 @@ const MOMENTUM_ARRIVE_FLOOR = .4;
 const MOMENTUM_CLEARANCE = .8;
 /** Scent of a bird this close (yd) to the one being worked is the same find: no fresh check. */
 const SCENT_NEIGHBOUR = 10;
+/** How long (ms) a dog keeps to its find with the scent gone, while a rock face has it go round. */
+const ROUND_ROCK_MS = 14_000;
 /** Handler travel must exceed this (property units) before it sets a new direction. */
 const HANDLER_HEADING_SAMPLE = 2;
 /**
@@ -704,6 +706,8 @@ export class Dog {
   private beatSide = 0;
   private castMsLeft = 0;
   private castArrived = false;
+  /** On its way back round a rock face that had come between it and the handler. */
+  private cutOff = false;
   private seekMsLeft = 0;
   private seekArrived = false;
   private seekPhase = 0;
@@ -986,7 +990,7 @@ export class Dog {
         this.gait = 'still';
         return;
       }
-      this.heading = Math.atan2(env.hunterPos.y - this.pos.y, env.hunterPos.x - this.pos.x);
+      this.heading = this.bearing(env, env.hunterPos);
       this.advance(this.heading, RECALL_SPEED * movementDt,
         dist(this.pos, env.hunterPos) - (env.recallArriveRange ?? RECALL_ARRIVE) * .8);
       return;
@@ -997,7 +1001,7 @@ export class Dog {
       this.staminaMs = Math.min(this.maxStaminaMs, this.staminaMs + dtMs * HEEL_RECOVER_MULT);
       if (env.hunterPos && dist(this.pos, env.hunterPos) > (env.heelFollowRange ?? HEEL_FOLLOW)) {
         this.gait = 'trot';
-        this.heading = Math.atan2(env.hunterPos.y - this.pos.y, env.hunterPos.x - this.pos.x);
+        this.heading = this.bearing(env, env.hunterPos);
         const requested = RECALL_SPEED * 0.8 * movementDt;
         // In the continuous field, match a moving handler smoothly and
         // ease back into heel instead of sprinting across the stop radius.
@@ -1311,6 +1315,8 @@ export class Dog {
       this.work(dtMs * (env.drainMult ?? 1));
       const style = scentApproachStyle(this.profile.breed, this.skill('scent'));
       const toward = env.navigate ? env.navigate(this.pos, bird.pos) : bird.pos;
+      // A rock face stands between: it goes round with a purpose, not casting.
+      const round = toward !== bird.pos;
       const direct = Math.atan2(toward.y - this.pos.y, toward.x - this.pos.x);
       const birdDistance = dist(this.pos, bird.pos);
       if (fieldScent) {
@@ -1382,7 +1388,7 @@ export class Dog {
           const arc = (FIELD_CONE_ARC + style.locateArc * .5) * (.55 + faint * .75) * (.3 + close * .7) * (1.1 - maturity * .2);
           const cross = env.windAngle === undefined ? 0 : Math.sin(env.windAngle - direct);
           const offset = Math.sin(this.scentCastPhase) * arc * cast * this.scentArcSign + cross * arc * .25;
-          this.heading = turnToward(this.heading, direct + offset, 3.2 * dt);
+          this.heading = turnToward(this.heading, round ? direct : direct + offset, (round ? 4.5 : 3.2) * dt);
           // Birdy: the dog stays up on its feet through the first, faint part
           // of the cone and comes down to a careful trot as the scent firms.
           // With momentum it settles from one to the other once: a gust that
@@ -1392,7 +1398,7 @@ export class Dog {
             this.scentCareful = this.scentFirm > (this.scentCareful ? .3 : .5);
           } else this.scentCareful = confidence >= .45;
           this.gait = this.scentCareful ? 'trot' : 'run';
-          const pace = (.5 + close * (.1 + maturity * .04)) * (this.scentCareful ? 1.6 : 1);
+          const pace = round ? 1 : (.5 + close * (.1 + maturity * .04)) * (this.scentCareful ? 1.6 : 1);
           this.advanceTowardPoint(this.heading, birdDistance, this.workingSpeed(env, this.trackSpeed) * pace * movementDt);
           if (dist(this.pos, bird.pos) <= POINT_SETTLE_RANGE + 5 && this.scentLocatedMs >= style.locateMs &&
             (handlerReady || this.scentHandlerHoldMs >= 8000)) {
@@ -1505,7 +1511,7 @@ export class Dog {
         // "This way": a straight, driving cast to the ground the handler
         // pointed at. Scent still interrupts it above.
         this.gait = 'run';
-        const aim = Math.atan2(this.castTarget.y - this.pos.y, this.castTarget.x - this.pos.x);
+        const aim = this.bearing(env, this.castTarget);
         this.heading = turnToward(this.heading, aim, COVER_TURN_RATE * 1.5 * dt);
         this.steerOffEdges(dt);
         this.advanceSearch(0, this.workingSpeed(env, this.speed) * CAST_SPEED_MULT * movementDt, dt,
@@ -1516,6 +1522,7 @@ export class Dog {
     // Once there, the cast ground is the dog's working centre until it expires.
     if (this.castTarget) env = { ...env, workAnchor: this.castTarget };
     const continuousSearch = !!(this.localPheasantSearch(env) || this.localPrairieSearch(env) || this.localUplandSearch(env));
+    if (!this.castTarget && this.regroup(env, movementDt, dt)) return;
     // Quiet field search: the dog counts time without game or handler
     // direction. A cast the handler gave suppresses the check-in.
     if (!this.castTarget) this.quietSearchMs += dtMs;
@@ -1985,7 +1992,9 @@ export class Dog {
   private checkLostFieldScent(dtMs: number, movementDt: number, env: DogEnv, wasWaiting: boolean): boolean {
     const sample = this.scentSample!;
     this.scentLostMs += dtMs;
-    const duration = 1400 + this.profile.breed.motion.searchLooseness * 500;
+    // Going round a rock face it has to leave the scent to get to it.
+    const toward = env.navigate ? env.navigate(this.pos, sample) : sample, round = toward !== sample;
+    const duration = round ? ROUND_ROCK_MS : 1400 + this.profile.breed.motion.searchLooseness * 500;
     if (this.scentLostMs >= duration) return false;
     this.scentStage = 'locating';
     this.scentProgress = 0;
@@ -1993,8 +2002,8 @@ export class Dog {
     this.scentLocatedMs = 0;
     this.scentCastPhase += dtMs / 1000 * Math.PI;
     this.work(dtMs * (env.drainMult ?? 1));
-    const direct = Math.atan2(sample.y - this.pos.y, sample.x - this.pos.x);
-    const offset = Math.sin(this.scentCastPhase) * .8 * this.scentArcSign;
+    const direct = Math.atan2(toward.y - this.pos.y, toward.x - this.pos.x);
+    const offset = round ? 0 : Math.sin(this.scentCastPhase) * .8 * this.scentArcSign;
     this.heading = turnToward(this.heading, direct + offset, 3.6 * dtMs / 1000);
     if (env.hunterPos && dist(this.pos, env.hunterPos) > this.scentHandlerLimit(env, wasWaiting)) {
       this.waitingForHandler = true;
@@ -2002,7 +2011,7 @@ export class Dog {
       return true;
     }
     this.gait = 'trot';
-    this.advanceTowardPoint(this.heading, dist(this.pos, sample), this.workingSpeed(env, this.trackSpeed) * .6 * movementDt);
+    this.advanceTowardPoint(this.heading, dist(this.pos, sample), this.workingSpeed(env, this.trackSpeed) * (round ? 1 : .6) * movementDt);
     return true;
   }
 
@@ -2354,6 +2363,31 @@ export class Dog {
     return env.huntAreaId
       ? huntingDoctrine(env.huntAreaId)
       : huntDoctrineForStyle(env.huntStyle);
+  }
+
+  /** Which way to set off for a place: round the rock when it stands between. */
+  private bearing(env: DogEnv, to: Vec2): number {
+    const toward = env.navigate ? env.navigate(this.pos, to) : to;
+    return Math.atan2(toward.y - this.pos.y, toward.x - this.pos.x);
+  }
+
+  /**
+   * A dog hunting along the far side of a rim is pulled toward its handler
+   * and held off by the rock, and would keep him company from there for
+   * minutes. Past its range with rock between, it breaks off and comes round.
+   */
+  private regroup(env: DogEnv, movementDt: number, dt: number): boolean {
+    const { hunterPos } = env;
+    if (!env.navigate || !hunterPos) return false;
+    const away = dist(this.pos, hunterPos), range = this.effectiveRangeRadius(env);
+    if (away <= range * (this.cutOff ? .7 : 1.1)) { this.cutOff = false; return false; }
+    const toward = env.navigate(this.pos, hunterPos);
+    if (toward === hunterPos) { this.cutOff = false; return false; }
+    if (!this.cutOff) { this.cutOff = true; this.localCoverBeat = null; this.coverIdx = null; }
+    this.gait = 'run';
+    this.heading = turnToward(this.heading, Math.atan2(toward.y - this.pos.y, toward.x - this.pos.x), 4 * dt);
+    this.advance(this.heading, this.workingSpeed(env, this.speed) * CAST_SPEED_MULT * movementDt);
+    return true;
   }
 
   private effectiveRangeRadius(env: DogEnv): number {

@@ -54,17 +54,28 @@ export function placeSign(coveys: readonly SignCovey[], seed: number, open: (x: 
   return spots;
 }
 
+/** One stand-in mark: built while the field loads, so that laying the first
+ * sign, three seconds into a hunt, does not stop the picture for a quarter of
+ * a second while its shader is made. */
+export function groundSignMesh(material: THREE.Material, capacity = CAPACITY): THREE.InstancedMesh {
+  const quad = new THREE.PlaneGeometry(1, 1);
+  quad.rotateX(-Math.PI / 2);
+  const mesh = new THREE.InstancedMesh(quad, material, capacity);
+  mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  mesh.castShadow = false; mesh.receiveShadow = true;
+  return mesh;
+}
+export const groundSignMaterial = (): THREE.MeshLambertMaterial =>
+  new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+
 export class GroundSign {
   readonly mesh: THREE.InstancedMesh;
   readonly spots: SignSpot[];
 
-  constructor(coveys: readonly SignCovey[], seed: number, ground: (x: number, z: number) => number, open: (x: number, z: number) => boolean) {
-    const quad = new THREE.PlaneGeometry(1, 1);
-    quad.rotateX(-Math.PI / 2);
-    const material = new THREE.MeshLambertMaterial({ color: 0xffffff, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
-    this.mesh = new THREE.InstancedMesh(quad, material, CAPACITY);
+  constructor(coveys: readonly SignCovey[], seed: number, ground: (x: number, z: number) => number, open: (x: number, z: number) => boolean,
+    material: THREE.Material = groundSignMaterial()) {
+    this.mesh = groundSignMesh(material);
     this.mesh.name = 'ground-sign';
-    this.mesh.castShadow = false; this.mesh.receiveShadow = true;
     this.spots = placeSign(coveys, seed, open);
     const rng = mulberry32((seed ^ 0x7e55) >>> 0), matrix = new THREE.Matrix4(), color = new THREE.Color();
     const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), scale = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
@@ -116,6 +127,6 @@ export class GroundSign {
 
   dispose(): void {
     this.mesh.geometry.dispose();
-    (this.mesh.material as THREE.Material).dispose();
+    this.mesh.dispose();
   }
 }

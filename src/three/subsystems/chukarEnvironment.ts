@@ -36,7 +36,7 @@ const RANGE = {
 const DENSE_RANGE = { high: 45, lite: 30 } as const;
 const THIN_GRASS = 3, THIN_SAGE = 2;
 /** Share of grass and sage candidates each tier keeps up close. */
-const KEEP = { high: { grass: .62, sage: .7 }, lite: { grass: .34, sage: .4 } } as const;
+const KEEP = { high: { grass: .62, sage: .7 }, lite: { grass: .36, sage: .5 } } as const;
 /** Metres from the eye at which a sagebush is all sprigs, and at which it is
  * its plain far self again; between them the one grows into the other. */
 const SAGE_NEAR = { high: [7, 12], lite: [4, 7.5] } as const;

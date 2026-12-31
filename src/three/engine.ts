@@ -268,8 +268,11 @@ export class Engine {
     const taken = new Promise<Blob | null>(done => renderer.domElement.toBlob(done, 'image/jpeg', .95));
     return taken.finally(() => { if (scale > 1 && !this.disposed) { size(ratio); this.renderOnce(); } });
   }
+  /** Work to do just before a frame is drawn, until it returns false. */
+  beforeFrame: (() => boolean) | null = null;
   private renderFrame(): void {
     const { renderer, scene } = this.ctx, camera = viewCamera(this.ctx);
+    if (this.beforeFrame && !this.beforeFrame()) this.beforeFrame = null;
     // A detached view takes the window's shape; resize only sets the hunter's.
     if (camera !== this.ctx.camera && camera.aspect !== this.ctx.camera.aspect) {
       camera.aspect = this.ctx.camera.aspect; camera.updateProjectionMatrix();

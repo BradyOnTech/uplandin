@@ -12,17 +12,22 @@ const REDUCED_FLASH_S = .045;
 const RING_S = .085;
 const SMOKE_S = .9;
 
-function radialTexture(inner: string, outer: string): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 64;
-  const g = typeof canvas.getContext === 'function' ? canvas.getContext('2d') : null;
-  if (!g) return null;
-  const gradient = g.createRadialGradient(32, 32, 0, 32, 32, 32);
-  gradient.addColorStop(0, inner); gradient.addColorStop(.35, inner); gradient.addColorStop(1, outer);
-  g.fillStyle = gradient; g.fillRect(0, 0, 64, 64);
-  const texture = new THREE.CanvasTexture(canvas);
+type Shade = readonly [r: number, g: number, b: number, a: number];
+/**
+ * A soft round spot, worked out here rather than painted on a canvas: the
+ * first canvas a page hands to the graphics chip can hold everything up for
+ * half a second, and this one was first needed at the first shot.
+ */
+function radialTexture(inner: Shade, outer: Shade): THREE.DataTexture {
+  const size = 64, data = new Uint8Array(size * size * 4);
+  for (let y = 0, at = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const r = Math.hypot(x + .5 - size / 2, y + .5 - size / 2) / (size / 2), t = Math.min(1, Math.max(0, (r - .35) / .65));
+    for (let c = 0; c < 4; c++) data[at++] = Math.round(inner[c] + (outer[c] - inner[c]) * t);
+  }
+  const texture = new THREE.DataTexture(data, size, size);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.needsUpdate = true;
   return texture;
 }
 
@@ -61,7 +66,7 @@ export class ShotFx {
   constructor(private readonly scene: THREE.Object3D, private gunRoot: THREE.Object3D, private beadLocal: THREE.Vector3) {
     this.flash = new THREE.Mesh(flashGeometry(), new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0,
       blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, side: THREE.DoubleSide, fog: false }));
-    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radialTexture('rgba(255,214,140,1)', 'rgba(255,160,60,0)'),
+    this.glow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: radialTexture([255, 214, 140, 255], [255, 160, 60, 0]),
       transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false, fog: false }));
     this.ring = new THREE.Mesh(new THREE.RingGeometry(.62, 1, 24),
       new THREE.MeshBasicMaterial({ color: 0xffd38a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending,
@@ -69,7 +74,7 @@ export class ShotFx {
     this.flash.renderOrder = this.glow.renderOrder = this.ring.renderOrder = 1000;
     this.flash.visible = this.glow.visible = this.ring.visible = false;
     this.flash.frustumCulled = this.glow.frustumCulled = this.ring.frustumCulled = false;
-    this.smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture('rgba(222,220,212,.9)', 'rgba(222,220,212,0)'),
+    this.smoke = new THREE.Sprite(new THREE.SpriteMaterial({ map: radialTexture([222, 220, 212, 230], [222, 220, 212, 0]),
       transparent: true, opacity: 0, depthWrite: false }));
     this.smoke.visible = false;
     scene.add(this.smoke);

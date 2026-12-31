@@ -113,7 +113,8 @@ describe('Sharptail kit geometry', () => {
     expect(lite.radius).toBeGreaterThan(high.radius * 1.08);
     expect(SHARPTAIL_GRASS_STYLE.garnishBunching.lite).toBeLessThan(.7);
     expect(SHARPTAIL_GRASS_STYLE.garnishBunching.lite).toBeGreaterThan(0);
-    expect(SHARPTAIL_GRASS_STYLE.tune.garnish.lite.step).toBeGreaterThan(.72);
+    // Close enough together to read as prairie on a phone, no closer: it is most of what one draws here.
+    expect(SHARPTAIL_GRASS_STYLE.tune.garnish.lite.step).toBeGreaterThan(.6);
   });
 
   it('keeps the shared mass triangle count while broadening the crown and bleaching its tips', () => {

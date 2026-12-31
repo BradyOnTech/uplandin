@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { firstUseProxy, readyFirstPicture, standingFieldTargets, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
+import { compileReady, drawUnseen, firstUseProxy, readyFirstPicture, standingFieldTargets, startFirstUsePrewarm, type FirstUsePrewarmOptions } from '../src/three/firstUsePrewarm';
 import { BirdsSystem } from '../src/three/subsystems/birds';
 import { GunSystem } from '../src/three/subsystems/gun';
 import { ShotFx } from '../src/three/shotFx';
@@ -41,6 +41,31 @@ function options(overrides: Partial<FirstUsePrewarmOptions> = {}): FirstUsePrewa
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('first-use shader prewarm', () => {
+  it('waits for every way a material is drawn, and for none that has been thrown away', async () => {
+    const twoFaced = new THREE.MeshBasicMaterial(), gone = new THREE.MeshBasicMaterial(); let back = false;
+    const known = new Map<THREE.Material, unknown>([[twoFaced, { currentProgram: { isReady: () => true }, programs: new Map([['a', { isReady: () => back }], ['b', { isReady: () => true }]]) }], [gone, {}]]);
+    const renderer = { compile: () => new Set([twoFaced, gone]), properties: { get: (m: THREE.Material) => known.get(m) }, getContext: () => ({ isContextLost: () => false }) };
+    let done = false; const ready = compileReady(renderer as unknown as THREE.WebGLRenderer, new THREE.Group(), new THREE.PerspectiveCamera()).then(() => { done = true; });
+    await new Promise(r => setTimeout(r, 60)); expect(done).toBe(false);
+    back = true; await ready; expect(done).toBe(true);
+  });
+  it('draws each stand-in once into one pixel, a few to a frame, and leaves the renderer and the field as they were', () => {
+    const scene = new THREE.Scene(), sun = new THREE.DirectionalLight(), target = new THREE.WebGLRenderTarget(4, 4); scene.add(sun);
+    const drawn: string[] = [], state = { autoClear: true, test: false, box: new THREE.Vector4(0, 0, 800, 400), target: null as THREE.WebGLRenderTarget | null };
+    const renderer = { autoClear: true, shadowMap: { autoUpdate: false, needsUpdate: true }, getContext: () => ({ isContextLost: () => false }),
+      getScissorTest: () => state.test, setScissorTest: (on: boolean) => { state.test = on; }, getScissor: (out: THREE.Vector4) => out.copy(state.box),
+      setScissor: (x: THREE.Vector4 | number, y = 0, w = 0, h = 0) => { if (typeof x === 'number') state.box.set(x, y, w, h); else state.box.copy(x); },
+      getRenderTarget: () => state.target, setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { state.target = next; },
+      render: (field: THREE.Scene, eye: THREE.Camera) => { expect(state.box.toArray()).toEqual([0, 0, 1, 1]); expect(state.test).toBe(true); expect(state.target).toBe(target); expect(sun.layers.test(eye.layers)).toBe(true);
+        expect(renderer.shadowMap.needsUpdate).toBe(false);
+        field.getObjectByName('first-use-unseen')!.children.forEach(o => { expect(o.layers.test(eye.layers)).toBe(true); drawn.push(o.name); }); } };
+    const proxies = Array.from({ length: 5 }, (_, i) => Object.assign(new THREE.Mesh(), { name: `p${i}` }));
+    const step = drawUnseen(renderer as unknown as THREE.WebGLRenderer, scene, new THREE.PerspectiveCamera(), proxies, target);
+    let frames = 1; while (step()) frames++;
+    expect(drawn).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']); expect(frames).toBe(3);
+    expect(scene.children).toEqual([sun]); expect(state).toMatchObject({ test: false, target: null }); expect(state.box.z).toBe(800);
+    expect(renderer.autoClear).toBe(true); expect(renderer.shadowMap.needsUpdate).toBe(true);
+  });
   it('takes one object for each way the standing field draws a material, in view or not', () => {
     const scene = new THREE.Scene(), box = new THREE.BoxGeometry(), wood = new THREE.MeshPhongMaterial(), leaf = new THREE.MeshLambertMaterial();
     const near = new THREE.Mesh(box, wood), far = new THREE.Mesh(box, wood), many = new THREE.InstancedMesh(box, wood, 5000), hidden = new THREE.Mesh(box, leaf), dog = new THREE.SkinnedMesh(box, leaf);
@@ -305,8 +330,8 @@ describe('first-use shader prewarm', () => {
       featherPoints: feathers, loose: { points: loose },
     });
     const birdTargets = birds.firstUsePrewarmTargets();
-    // Two unique geometry variants, two species sharing them, plus five hidden effect meshes.
-    expect(birdTargets).toHaveLength(7);
+    // Two unique geometry variants, two species sharing them, five hidden effect meshes, and the sign on the ground.
+    expect(birdTargets).toHaveLength(8);
     for (const target of birdTargets.slice(0, 2)) {
       const mesh = target as THREE.Mesh;
       expect(mesh.material).toBe(material);
