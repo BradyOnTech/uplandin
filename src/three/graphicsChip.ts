@@ -44,9 +44,18 @@ export function graphicsChip(): GraphicsChip {
 
 export const isWeakChip = (chip: GraphicsChip): boolean => chip === 'built-in' || chip === 'software';
 
+/** A phone, by its glass: it is touched, and its short side is a hand wide.
+ * High is never drawn on one. It was once a choice there, and an iPhone 15
+ * that had it saved ran Chukar Ridge at fourteen frames a second, then eight
+ * once it was hot: two million triangles and the desktop's screen effects. */
+export function isPhone(): boolean {
+  return typeof screen !== 'undefined' && typeof matchMedia !== 'undefined'
+    && matchMedia('(any-pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+}
+
 /** The tier "Match this device" stands for here. */
 export function matchedQuality(): Quality {
-  return usesTouchControls() || isWeakChip(graphicsChip()) ? 'lite' : 'high';
+  return isPhone() || usesTouchControls() || isWeakChip(graphicsChip()) ? 'lite' : 'high';
 }
 
 /** What a player could do about the chip, or null when there is nothing. */

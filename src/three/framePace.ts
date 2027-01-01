@@ -110,8 +110,14 @@ const JAMS = 3, JAM_MS = 12_000, JAM_OVER_MS = 60;
 /** Fewer pixels must buy at least this much, or they are given back. */
 const WORTH_IT = .92;
 
+/** Where a phone begins: it reaches full sharpness in half a minute if it has
+ * the room, and is spared a slow, hot start if it has not. */
+export const PHONE_START = 2;
+
 export class ResolutionGovernor {
-  private step = 0;
+  /** Full sharpness has been tried; until then it is not known to cost anything. */
+  private tried: boolean;
+  constructor(private step = 0) { this.tried = step === 0; }
   private sum = 0;
   private frames = 0;
   private late = 0;
@@ -173,7 +179,8 @@ export class ResolutionGovernor {
       this.descent = null;
       this.rest = this.restFor;
       this.restFor = Math.min(400, this.restFor * 2);
-      return pace > before * WORTH_IT && step !== this.step ? this.go(step) : null;
+      const back = this.tried ? step : 0;
+      return pace > before * WORTH_IT && back !== this.step ? this.go(back) : null;
     }
     this.late = 0; this.descent = null;
     if (pace > ON_TIME_MS || this.step === 0) { this.easy = 0; return null; }
@@ -183,7 +190,7 @@ export class ResolutionGovernor {
   }
 
   private go(step: number): number {
-    this.step = step; this.settling = true;
+    this.step = step; this.settling = true; this.tried ||= step === 0;
     return this.scale;
   }
 }

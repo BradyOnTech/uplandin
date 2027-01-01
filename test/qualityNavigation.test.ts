@@ -46,6 +46,19 @@ describe('graphics choice across field and preparation', () => {
       expect(setItem).not.toHaveBeenCalled();
     });
 
+  it.each([[393, 852], [852, 393]])('never draws High on a phone (%sx%s), whatever was saved or linked', (width, height) => {
+    device(true, 'high'); vi.stubGlobal('screen', { width, height });
+    for (const search of ['', 'quality=high', 'quality=auto']) expect(preferredQuality(new URLSearchParams(search))).toBe('lite');
+    expect(preferredQuality(new URLSearchParams('quality=high&capture=1'))).toBe('high');
+  });
+
+  it('leaves the choice to a tablet, and to a small window on a computer', () => {
+    device(true, 'high'); vi.stubGlobal('screen', { width: 820, height: 1180 });
+    expect(preferredQuality(new URLSearchParams())).toBe('high');
+    device(false, 'high'); vi.stubGlobal('screen', { width: 800, height: 480 });
+    expect(preferredQuality(new URLSearchParams())).toBe('high');
+  });
+
   it('keeps legacy saved choices and honors an explicit override when storage is unavailable', () => {
     device(false, 'lite');
     expect(preferredQuality(new URLSearchParams())).toBe('lite');

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FrameCap, FrameQueue, keepsItsOwnQueue, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
+import { FrameCap, FrameQueue, keepsItsOwnQueue, PHONE_START, ResolutionGovernor, SCALE_STEPS } from '../src/three/framePace';
 
 /** Play `seconds` on a pretend phone; `cost` is a frame's time (ms) at a scale. */
 function play(governor: ResolutionGovernor, seconds: number, cost: (scale: number, at: number) => number) {
@@ -38,6 +38,14 @@ describe('resolution governor', () => {
       while (at < 600_000) { const ms = cost(governor.scale); at += ms; governor.record(ms); if (governor.scale < 1) soft += ms; }
       expect(soft / at).toBeLessThan(.1);
     }
+  });
+  it('starts a phone softer, and sharpens it within half a minute if it has the room', () => {
+    const governor = new ResolutionGovernor(PHONE_START); expect(governor.scale).toBe(.8);
+    play(governor, 32, pixels(5, 9)); expect(governor.scale).toBe(1);
+  });
+  it('sharpens a phone held at thirty by low-power mode, and eases one that is truly slow', () => {
+    const held = new ResolutionGovernor(PHONE_START); play(held, 30, () => 1000 / 30); expect(held.scale).toBe(1);
+    const slow = new ResolutionGovernor(PHONE_START); play(slow, 30, pixels(10, 40)); expect(slow.scale).toBe(floor);
   });
   it('follows a phone down as it heats and back up as it cools', () => {
     const governor = new ResolutionGovernor();

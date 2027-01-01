@@ -92,7 +92,7 @@ export function mountPlayRecording({ engine, hunt, about, play }: RecordingHost)
           installed: matchMedia('(display-mode: standalone)').matches, graphics: graphicsLimits(renderer),
         },
         // Loading, in ms since the page was opened.
-        readyAtMs: Math.round(performance.now()),
+        readyAtMs: Math.round(engine.telemetry().loading.systemsReadySinceNavigationMs ?? 0),
       },
       timers: [window.setInterval(putBy, PUT_BY_MS), window.setInterval(() => {
         if (!now) return;

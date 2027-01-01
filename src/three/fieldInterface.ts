@@ -15,7 +15,7 @@ import { isFalconryPractice } from '../game/falconryPractice';
 import { loadHawk, seasonLine } from '../game/hawkSeason';
 import { bindTouchActionControl, bindTouchHoldControl } from './touchActionControl';
 import { bindTouchShotControl } from './touchShotControl';
-import { graphicsAdvice, matchedQuality } from './graphicsChip';
+import { graphicsAdvice, isPhone, matchedQuality } from './graphicsChip';
 import { preferredInputMode, saveInputMode, usesTouchControls, touchSensitivity, saveTouchSensitivity, shotSightPicture, saveShotSightPicture, shotAssistancePreference, saveShotAssistancePreference, type InputMode } from './inputMode';
 import { resolveShotAssistance, type ShotAssistancePreference } from './shotAssistance';
 import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge } from '../game/huntChallenge';
@@ -373,6 +373,8 @@ export class FieldInterface {
     quality.value = this.engine.ctx.quality;
     const advice = graphicsAdvice(), help = document.getElementById('quality-help')!;
     help.hidden = !advice; help.textContent = advice ?? '';
+    // A phone has the one tier, so nothing to choose.
+    if (isPhone()) quality.closest('label')!.remove();
     quality.addEventListener('change', () => {
       try { localStorage.setItem('uplandin.3d.quality', quality.value); } catch { /* private browsing */ }
       if (!this.entered) {
@@ -974,6 +976,9 @@ export class FieldInterface {
 }
 
 export function preferredQuality(params: URLSearchParams): Quality {
+  // Whatever was saved or linked, before High was closed to phones or since.
+  // Staged captures still draw what they ask for.
+  if (isPhone() && !params.has('capture')) return 'lite';
   const explicit = params.get('quality');
   if (explicit === 'high' || explicit === 'lite') return explicit;
   try { const saved = localStorage.getItem('uplandin.3d.quality'); if (saved === 'high' || saved === 'lite') return saved; } catch { /* optional */ }

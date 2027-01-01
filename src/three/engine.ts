@@ -7,7 +7,7 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
-import { FrameCap, FrameQueue, keepsItsOwnQueue, ResolutionGovernor } from './framePace';
+import { FrameCap, FrameQueue, keepsItsOwnQueue, PHONE_START, ResolutionGovernor } from './framePace';
 import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
@@ -159,9 +159,9 @@ export class Engine {
   }
   /** Hold a phone to sixty frames a second, and let the resolution follow
    * what the device can keep up with (framePace.ts). */
-  ease(on: { cap: boolean; adapt: boolean }): void {
+  ease(on: { cap: boolean; adapt: boolean; phone?: boolean }): void {
     this.cap = on.cap ? new FrameCap() : null;
-    this.governor = on.adapt ? new ResolutionGovernor() : null;
+    this.governor = on.adapt ? new ResolutionGovernor(on.phone ? PHONE_START : 0) : null;
     this.resize();
   }
   register(sys: Subsystem): void { this.systems.push(sys); this.byId.set(sys.id, sys); }

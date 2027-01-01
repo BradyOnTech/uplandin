@@ -44,6 +44,7 @@ import { LandmarksSystem } from './subsystems/landmarks';
 import { mouseLookFallbackActive } from './mouseLook';
 import { LandscapeModel } from '../game/landscape';
 import { createLandscapeVisuals } from './landscapeVisuals';
+import { isPhone } from './graphicsChip';
 import {
   build3DPreparationHref,
   parseDropPointId,
@@ -93,7 +94,7 @@ const coatId = resolveCoatFor(visualBreed, params.get('coat')
 const canvas = document.getElementById('game3d') as HTMLCanvasElement;
 const engine = new Engine(canvas, quality);
 // Staged captures keep High's full resolution, however slow the machine.
-engine.ease({ cap: usesTouchControls(), adapt: quality === 'lite' || !params.has('capture') });
+engine.ease({ cap: usesTouchControls(), adapt: quality === 'lite' || !params.has('capture'), phone: isPhone() && !params.has('capture') });
 // The look: Crisp autumn, chosen October 2026, with each core ground's own
 // light. Its colour grade is built into every material's tone mapping, so
 // both tiers render it (grade.ts); desktop High adds the screen effects

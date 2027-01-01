@@ -45,7 +45,7 @@ import { ASSIST_PRESETS, TRACKING_ASSISTS, effectiveGearTier, matchingPreset, ty
 import './fitPager.css';
 import { bindReducedMotionRoot } from './cameraComfort';
 import { bindPadMenus } from './padMenus';
-import { graphicsAdvice, graphicsChip, isWeakChip, matchedQuality } from './graphicsChip';
+import { graphicsAdvice, graphicsChip, isPhone, isWeakChip, matchedQuality } from './graphicsChip';
 
 bindPadMenus();
 
@@ -573,7 +573,7 @@ function syncPreview(): void {
     previewState = 'loading'; dogStage.dataset.state = previewState; stageFallback();
     import('./dogPreview').then(({ createDogPreview }) => {
       try {
-        preview = createDogPreview(dogStageCanvas, { quality: quality === 'lite' || quality === 'high' ? quality : isWeakChip(graphicsChip()) ? 'lite' : undefined,
+        preview = createDogPreview(dogStageCanvas, { quality: isPhone() ? 'lite' : quality === 'lite' || quality === 'high' ? quality : isWeakChip(graphicsChip()) ? 'lite' : undefined,
           onReady: () => { previewState = 'live'; dogStage.dataset.state = previewState; } });
         syncPreview();
       } catch { previewState = 'failed'; dogStage.dataset.state = previewState; }
@@ -1254,7 +1254,8 @@ function openSettings(opener: HTMLElement): void {
   const refresh = (focusId: string) => { openSettings(opener); document.getElementById(focusId)?.focus(); };
   const settingsRadio = <T extends string>(id: string, label: string, value: T, options: RadioOption<T>[], change: (v: T) => void) =>
     radioGroup({ id, label, value, className: 'segmented wrap', options, onChange: change, rerender: refresh });
-  if (threeD || goshawk()) body.append(field('Graphics', settingsRadio('prep-quality', 'Graphics', quality, [
+  // A phone draws the one tier (graphicsChip.ts), so it is offered no choice.
+  if ((threeD || goshawk()) && !isPhone()) body.append(field('Graphics', settingsRadio('prep-quality', 'Graphics', quality, [
     { id: 'auto', label: 'Match this device' }, { id: 'lite', label: 'Lightweight' }, { id: 'high', label: 'High' }], v => { quality = v; }),
     [`Here, “Match this device” means ${matchedQuality() === 'lite' ? 'Lightweight' : 'High'}.`, graphicsAdvice()].filter(Boolean).join(' ')));
   if (threeD && DOG_STYLE_SELECTABLE) {
@@ -1507,7 +1508,7 @@ function finishLaunch(href: string): void {
   const url = new URL(href, location.href);
   url.searchParams.set('challenge', challenge); url.searchParams.set('tod', light); url.searchParams.set('dog', 'generated');
   // Keep Auto distinct from the effective tier chosen by device preference.
-  url.searchParams.set('quality', quality);
+  url.searchParams.set('quality', isPhone() ? 'auto' : quality);
   const { lead, second } = chosenDogs();
   if (DOG_STYLE_SELECTABLE && dogStyle) url.searchParams.set('dogstyle', dogStyle);
   if (lead) url.searchParams.set('coat', resolveCoatFor(lead.breedId, lead.coatId));
