@@ -89,8 +89,11 @@ so the lockfile determines the deployment tool version.
 ## Performance recordings
 
 **Record performance**, in the pause menu, writes down how a hunt ran: frame
-times, freezes, what the dog and birds were doing, and the type of device. It
-is sent when the player stops, the hunt ends or ten minutes are up, to
+times, freezes and the time each part of the game took; every ten seconds, what
+each layer of the field drew and at which level of detail; graphics memory,
+failed loads and console warnings; what the dog and birds were doing; the type
+of device; and up to six small pictures, taken at the start, at pauses and at
+the end. It is sent when the player stops, the hunt ends or ten minutes are up, to
 `/api/recordings` (`worker/index.ts`), the only address that runs code rather
 than serving a file. Recordings go into the `uplandin-recordings` KV namespace
 and delete themselves after ninety days. The site has no way to read them back.

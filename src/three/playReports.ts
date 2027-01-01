@@ -26,7 +26,7 @@ export function waitingReports(storage: Shelf | null = shelf()): string[] {
   return ids.sort();
 }
 
-export function keepReport(report: SavedReport, storage: Shelf | null = shelf()): boolean {
+export function keepReport<T extends SavedReport>(report: T, storage: Shelf | null = shelf()): boolean {
   if (!storage) return false;
   try {
     const waiting = waitingReports(storage).filter(id => id !== report.id);

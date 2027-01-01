@@ -1,5 +1,8 @@
 import './field.css';
 import { bindReducedMotionRoot } from './cameraComfort';
+import { watchForTrouble } from './troubleLog';
+
+watchForTrouble();
 
 bindReducedMotionRoot();
 

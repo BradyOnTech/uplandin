@@ -32,6 +32,20 @@ export function describe(report) {
     lines.push(`${clock(last[0]).padStart(5)}  ${(part.reduce((sum, row) => sum + row[at('frames')], 0) / Math.max(.1, span)).toFixed(0).padStart(3)} fps  ${String(Math.max(...part.map(row => row[at('worstMs')]))).padStart(4)}  ${(mean('fixedMs') + mean('updateMs')).toFixed(1).padStart(5)}  ${mean('drawMs').toFixed(1).padStart(5)}  ${Math.round(last[at('scale')] * 100)}%  ${Math.round(mean('calls'))}  ${Math.round(mean('kTriangles'))}k  ${last[at('textures')]}  ${last[at('programs')]}`);
   }
   if (report.freezes.length) lines.push('', `freezes: ${report.freezeColumns.join(', ')}`, ...report.freezes.slice(0, 40).map(row => row.join('  ')));
+  if (report.systems?.length) lines.push('', 'parts of the game: mean ms a frame, worst ms', ...report.systems.slice(0, 12).map(([id, mean, worst]) => `${id}  ${mean}  ${worst}`));
+  const last = report.details?.at(-1);
+  if (last) {
+    const named = rows => rows.map(([index, ...counts]) => [report.layers[index], ...counts]);
+    lines.push('', `layers at ${clock(last.t)} (looking took ${last.tookMs} ms): ${report.layerColumns.join(', ')}`, ...named(last.rows).filter(row => row[1] > 0).slice(0, 25).map(row => row.join('  ')));
+    // Made but never once switched on, all recording long.
+    const shown = new Set(report.details.flatMap(detail => detail.rows.filter(row => row[2] > 0).map(row => row[0])));
+    const never = report.layers.filter((_, index) => !shown.has(index));
+    if (never.length) lines.push('', `never shown: ${never.join(' · ')}`);
+  }
+  for (const memory of report.memory ?? []) lines.push('', `graphics memory at ${clock(memory.t)}: textures ${memory.texturesMB} MB (${memory.textures}), shapes ${memory.geometryMB} MB, copies ${memory.copiesMB} MB, shadows ${memory.shadowsMB} MB`, `  largest: ${memory.largest.slice(0, 8).map(([name, mb]) => `${name} ${mb}`).join(' · ')}`);
+  if (report.device.graphics) lines.push('', `graphics: ${JSON.stringify(report.device.graphics)}`);
+  if (report.loading) lines.push(`loading: ${report.loading.files} files, ${report.loading.MB} MB (${report.loading.overNetworkMB} over the network) · failed: ${report.loading.failed.join(', ') || 'none'} · slowest: ${report.loading.slowest.map(([name, ms]) => `${name} ${ms} ms`).join(', ')}`);
+  lines.push(`trouble: ${report.troubles?.length ? '' : 'none'}`, ...(report.troubles ?? []).map(([ms, kind, text]) => `  ${(ms / 1000).toFixed(1)} s ${kind}: ${text}`));
   lines.push('', 'events:', ...report.events.map(([t, kind, detail]) => `${clock(t)} ${kind}${detail ? ` ${detail}` : ''}`));
   return lines.join('\n');
 }
@@ -43,6 +57,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const text = kv('get', `recording:${id}`), folder = resolve(root, 'output/recordings');
     const report = JSON.parse(text);
     mkdirSync(folder, { recursive: true }); writeFileSync(resolve(folder, `${id}.json`), text);
+    (report.pictures ?? []).forEach(([t, url], index) => {
+      const name = resolve(folder, `${id}-${index + 1}-at-${Math.round(t)}s.jpg`), packed = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(url);
+      if (packed) { writeFileSync(name, Buffer.from(packed[1], 'base64')); console.log(`picture: ${name}`); }
+    });
     console.log(describe(report));
   } else {
     const keys = JSON.parse(kv('list', '--prefix', 'recording:')).sort((a, b) => b.name.localeCompare(a.name));

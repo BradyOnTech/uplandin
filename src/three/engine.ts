@@ -13,6 +13,7 @@ import { installFoliageLight } from './foliageLight';
 import { installFieldConditions } from './fieldConditions';
 import { viewCamera } from './viewCamera';
 import type { FrameTotals } from './frameReadout';
+import type { SystemClock } from './playRecorder';
 
 export type Quality = 'high' | 'lite';
 export interface Ctx {
@@ -219,11 +220,13 @@ export class Engine {
       this.accum += dt * 1000;
       while (this.accum >= FIXED_MS) {
         this.accum -= FIXED_MS;
-        for (const sys of this.systems) sys.fixedUpdate?.(this.ctx, FIXED_MS);
+        if (this.clock) this.clock.each(this.systems, sys => sys.fixedUpdate?.(this.ctx, FIXED_MS));
+        else for (const sys of this.systems) sys.fixedUpdate?.(this.ctx, FIXED_MS);
       }
       this.ctx.fixedAlpha = this.accum / FIXED_MS;
       const updateStart = performance.now();
-      for (const sys of this.systems) sys.update?.(this.ctx, dt);
+      if (this.clock) this.clock.each(this.systems, sys => sys.update?.(this.ctx, dt));
+      else for (const sys of this.systems) sys.update?.(this.ctx, dt);
       const renderStart = performance.now();
       this.renderFrame();
       this.queue?.sent(now);
@@ -269,6 +272,8 @@ export class Engine {
     const taken = new Promise<Blob | null>(done => renderer.domElement.toBlob(done, 'image/jpeg', .95));
     return taken.finally(() => { if (scale > 1 && !this.disposed) { size(ratio); this.renderOnce(); } });
   }
+  /** Times each part of the game by itself, while a recording runs (playRecorder.ts). */
+  clock: SystemClock | null = null;
   /** Told of each frame played: the time since the last, then its own fixed steps, updates and drawing (ms). */
   onFrame: ((elapsed: number, fixed: number, update: number, draw: number) => void) | null = null;
   /** Work to do just before a frame is drawn, until it returns false. */

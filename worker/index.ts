@@ -11,8 +11,8 @@ export interface Env {
   ASSETS: { fetch(request: Request): Promise<Response> };
 }
 
-/** Ten minutes of play is about 60 KB. */
-export const MOST_BYTES = 256 * 1024;
+/** Ten minutes of play is about 150 KB, and its six pictures up to 500. */
+export const MOST_BYTES = 1536 * 1024;
 export const KEPT_SECONDS = 90 * 24 * 60 * 60;
 const ID = /^\d{8}T\d{6}-[0-9a-f]{8}$/;
 

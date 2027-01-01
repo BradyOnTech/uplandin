@@ -447,11 +447,13 @@ engine.start(fieldInterface.loading).then((started) => {
         const h = engine.ctx.get<Hunt3DSystem>('hunt3d'), { birds, downed } = h.huntState();
         let flushed = 0;
         for (const bird of birds) if (bird.state !== 'hidden') flushed++;
-        return { dog: h.dog().state, flushed, downed };
+        const dog = h.dogRenderWorld(1, { x: 0, z: 0 }), { position } = engine.ctx.camera;
+        return { dog: h.dog().state, dogM: Math.hypot(dog.x - position.x, dog.z - position.z), flushed, downed };
       },
       about: () => ({
         area: landscape.area.id, drop: landscape.dropPoint.id, seed: params.get('seed'), play: params.get('play'),
-        quality: engine.ctx.quality, timeOfDay: engine.ctx.timeOfDay,
+        quality: engine.ctx.quality, timeOfDay: engine.ctx.timeOfDay, screenEffects: screenEffectsActive, look: fieldLook(params.get('look')),
+        weather: launchProfile.quick?.weather ?? null, breed: launchProfile.breedId, dogs: dogSystems.length,
         challenge: engine.ctx.get<Hunt3DSystem>('hunt3d').getActiveChallenge(), controls: usesTouchControls() ? 'touch' : 'desktop',
       }),
       play: () => document.getElementById('enter-field')!.click(),
