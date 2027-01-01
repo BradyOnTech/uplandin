@@ -15,7 +15,7 @@ import { isFalconryPractice } from '../game/falconryPractice';
 import { loadHawk, seasonLine } from '../game/hawkSeason';
 import { bindTouchActionControl, bindTouchHoldControl } from './touchActionControl';
 import { bindTouchShotControl } from './touchShotControl';
-import { graphicsAdvice, isPhone, matchedQuality } from './graphicsChip';
+import { choosePhoneQuality, graphicsAdvice, isPhone, matchedQuality, phoneWantsHigh } from './graphicsChip';
 import { preferredInputMode, saveInputMode, usesTouchControls, touchSensitivity, saveTouchSensitivity, shotSightPicture, saveShotSightPicture, shotAssistancePreference, saveShotAssistancePreference, type InputMode } from './inputMode';
 import { resolveShotAssistance, type ShotAssistancePreference } from './shotAssistance';
 import { HUNT_CHALLENGES, HUNT_CHALLENGE_KEY, parseHuntChallenge } from '../game/huntChallenge';
@@ -371,12 +371,13 @@ export class FieldInterface {
     }, { signal });
     const quality = document.getElementById('quality-setting') as HTMLSelectElement;
     quality.value = this.engine.ctx.quality;
+    // A phone's page has no room for a line of advice, so the choice carries it.
+    if (isPhone()) quality.querySelector('option[value=high]')!.textContent = 'High (slower)';
     const advice = graphicsAdvice(), help = document.getElementById('quality-help')!;
     help.hidden = !advice; help.textContent = advice ?? '';
-    // A phone has the one tier, so nothing to choose.
-    if (isPhone()) quality.closest('label')!.remove();
     quality.addEventListener('change', () => {
-      try { localStorage.setItem('uplandin.3d.quality', quality.value); } catch { /* private browsing */ }
+      if (isPhone()) choosePhoneQuality(quality.value);
+      else try { localStorage.setItem('uplandin.3d.quality', quality.value); } catch { /* private browsing */ }
       if (!this.entered) {
         const url = new URL(location.href); url.searchParams.set('quality', quality.value); location.replace(url);
       } else {
@@ -976,9 +977,9 @@ export class FieldInterface {
 }
 
 export function preferredQuality(params: URLSearchParams): Quality {
-  // Whatever was saved or linked, before High was closed to phones or since.
-  // Staged captures still draw what they ask for.
-  if (isPhone() && !params.has('capture')) return 'lite';
+  // A phone draws High only for a player who chose it there, whatever else was
+  // saved or linked. Staged captures still draw what they ask for.
+  if (isPhone() && !params.has('capture')) return phoneWantsHigh() ? 'high' : 'lite';
   const explicit = params.get('quality');
   if (explicit === 'high' || explicit === 'lite') return explicit;
   try { const saved = localStorage.getItem('uplandin.3d.quality'); if (saved === 'high' || saved === 'lite') return saved; } catch { /* optional */ }

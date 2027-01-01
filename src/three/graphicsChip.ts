@@ -45,13 +45,24 @@ export function graphicsChip(): GraphicsChip {
 export const isWeakChip = (chip: GraphicsChip): boolean => chip === 'built-in' || chip === 'software';
 
 /** A phone, by its glass: it is touched, and its short side is a hand wide.
- * High is never drawn on one. It was once a choice there, and an iPhone 15
- * that had it saved ran Chukar Ridge at fourteen frames a second, then eight
- * once it was hot: two million triangles and the desktop's screen effects. */
+ * An iPhone 15 draws High on Chukar Ridge at fourteen frames a second, and
+ * eight once it is hot: two million triangles and the desktop's effects. */
 export function isPhone(): boolean {
   return typeof screen !== 'undefined' && typeof matchMedia !== 'undefined'
     && matchMedia('(any-pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
 }
+
+const PHONE_HIGH_KEY = 'uplandin.3d.quality.phone';
+/** High is the player's to choose on a phone, and only theirs: this is set by
+ * choosing it there. A save from a computer, an old link or a setting kept
+ * from before phones had graphics of their own does not bring it. */
+export function phoneWantsHigh(): boolean {
+  try { return localStorage.getItem(PHONE_HIGH_KEY) === 'high'; } catch { return false; }
+}
+export function choosePhoneQuality(quality: string): void {
+  try { localStorage.setItem(PHONE_HIGH_KEY, quality === 'high' ? 'high' : 'lite'); } catch { /* Storage is optional. */ }
+}
+export const PHONE_HIGH_ADVICE = 'High is made for computers. On most phones it runs slowly and gets hot.';
 
 /** The tier "Match this device" stands for here. */
 export function matchedQuality(): Quality {

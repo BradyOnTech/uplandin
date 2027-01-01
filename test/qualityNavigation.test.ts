@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { build3DPreparationHref } from '../src/game/gameplayMode';
 import { nextHuntUrl } from '../src/game/huntSeed';
 import { preferredQuality } from '../src/three/fieldInterface';
+import { choosePhoneQuality } from '../src/three/graphicsChip';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -46,10 +47,15 @@ describe('graphics choice across field and preparation', () => {
       expect(setItem).not.toHaveBeenCalled();
     });
 
-  it.each([[393, 852], [852, 393]])('never draws High on a phone (%sx%s), whatever was saved or linked', (width, height) => {
+  it.each([[393, 852], [852, 393]])('draws High on a phone (%sx%s) only for a player who chose it there', (width, height) => {
     device(true, 'high'); vi.stubGlobal('screen', { width, height });
     for (const search of ['', 'quality=high', 'quality=auto']) expect(preferredQuality(new URLSearchParams(search))).toBe('lite');
     expect(preferredQuality(new URLSearchParams('quality=high&capture=1'))).toBe('high');
+    const kept = new Map<string, string>();
+    vi.stubGlobal('localStorage', { getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => kept.set(key, value) });
+    choosePhoneQuality('high'); expect(preferredQuality(new URLSearchParams('quality=auto'))).toBe('high');
+    choosePhoneQuality('auto'); expect(preferredQuality(new URLSearchParams('quality=high'))).toBe('lite');
+    expect(kept.has('uplandin.3d.quality')).toBe(false);
   });
 
   it('leaves the choice to a tablet, and to a small window on a computer', () => {

@@ -201,7 +201,7 @@
 #field-settings #field-world-sight :is(select, .menu-select-trigger) {
   min-height: 38px; padding: 5px 9px; gap: 6px; font-size: 13px;
 }
-#shot-view-help { margin: 6px 0 0; color: #5d6850; font-size: 11.5px; line-height: 1.4; }
+#quality-help, #shot-view-help { margin: 6px 0 0; color: #5d6850; font-size: 11.5px; line-height: 1.4; }
 
 #field-settings > .assists-panel { gap: 6px 0; }
 #field-settings > .assists-panel > .sh-locked-note { grid-column: 1; margin: 4px 0 0; }

@@ -55,7 +55,7 @@ body:has(#field-overlay:not([hidden])) :is(#hunt-hud,#controls,#pause-hunt,#fiel
 #challenge-options { margin:0; padding:0; border:0; }
 #challenge-options>label { display:grid; justify-content:stretch; grid-template-columns:minmax(0,1fr); gap:16px; color:#3c4532; font:400 27px/1.15 var(--menu-serif); letter-spacing:-.03em; }
 #challenge-options .menu-select-trigger { font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; letter-spacing:0; }
-#challenge-help,#shot-view-help,#shot-assistance-help { max-width:none; color:#5d6750; font-size:14px; line-height:1.6; margin:12px 0 0; }
+#challenge-help,#quality-help,#shot-view-help,#shot-assistance-help { max-width:none; color:#5d6750; font-size:14px; line-height:1.6; margin:12px 0 0; }
 .field-session-strip { grid-column:1 / -1; display:flex; align-items:center; justify-content:space-between; gap:24px; margin:0; padding:0 0 18px; border-bottom:1px solid #a6947033; }
 #field-journal-open { display:block; width:auto; min-width:170px; min-height:48px; margin:0; padding:6px 0; text-align:left; background:none; box-shadow:none; border-radius:0; font-size:13px; color:#4c5940; }
 #field-journal-open .session-action-title { display:flex; align-items:center; gap:24px; margin:0; color:#4c5940; font-size:15px; }
