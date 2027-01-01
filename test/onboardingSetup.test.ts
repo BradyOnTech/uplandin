@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '..');
 const preparation = readFileSync(resolve(root, 'src/three/preparation.ts'), 'utf8');
-const css = readFileSync(resolve(root, 'src/three/preparation.css'), 'utf8');
 const fitPager = readFileSync(resolve(root, 'src/three/fitPager.ts'), 'utf8');
 
 describe('first-season onboarding contract', () => {
@@ -16,13 +15,8 @@ describe('first-season onboarding contract', () => {
     expect(preparation).toContain("'Choose home region'");
     expect(preparation).toContain("'Begin your career'");
     expect(preparation).toContain("'Set home region'");
-    expect(preparation).toContain('Optional breed & coat');
-    expect(preparation).toContain('Breed (optional)');
-    expect(preparation).toContain('Coat (optional)');
-    expect(preparation).toContain('puppy-look-summary');
     expect(preparation).toContain('defaultCoatFor');
     expect(preparation).toContain('customized');
-    expect(css).toContain('.step-dog .puppy-look-summary');
   });
 
   it('reveals required fields before validation in footer, Enter and submit paths', () => {
@@ -101,11 +95,9 @@ describe('first-season onboarding contract', () => {
     expect(preparation).toContain('function previewDogLabel(breedId: string, name?: string): string');
     expect(preparation).toContain("return name?.trim() || getBreed(breedId).name;");
     expect(preparation).toContain('function syncPreviewLabel(): void');
-    expect(preparation).toContain("const label = dogStage.querySelector<HTMLElement>('.dog-stage-labels .dog-stage-tag strong');");
+    expect(preparation).toContain("const label = document.querySelector<HTMLElement>('#prep-dog-caption strong');");
     expect(preparation).toContain('if (label.textContent !== text) label.textContent = text;');
-    expect(preparation).toContain('label: previewDogLabel(lead.breedId, lead.name)');
-    expect(preparation).toContain('label: previewDogLabel(second.breedId, second.name)');
-    expect(preparation).toContain("node('strong', previewDogLabel(lead.breedId, lead.name))");
+    expect(preparation).toContain('previewDogLabel(second.breedId, second.name)');
     const inputBlock = preparation.match(/name\.addEventListener\('input',[\s\S]*?\n  \}\);/)?.[0] ?? '';
     expect(inputBlock).toContain('syncPreviewLabel();');
     expect(inputBlock).not.toContain('render(');

@@ -52,7 +52,7 @@ describe('cinematic arrival menu', () => {
       expect(m.review.innerHTML).toContain('Hunt details');
       for (const item of m.arrivalCopy.values()) expect(item.hidden).toBe(false);
       expect(m.overlayAttributes.get('aria-label')).toBe('Arrival at Quail Fields');
-      expect(m.preparation.textContent).toBe('Back to preparation');
+      expect(m.preparation.textContent).toBe('Change the hunt');
       expect(m.ui.readyState).toBe(false); expect(m.ui.complete).toBe(false);
       expect(m.pause).not.toHaveBeenCalled();
     });
@@ -64,7 +64,7 @@ describe('cinematic arrival menu', () => {
       expect(m.review.hidden).toBe(true);
       for (const item of m.arrivalCopy.values()) expect(item.hidden).toBe(true);
       expect(m.overlayAttributes.get('aria-label')).toBe('Field menu');
-      expect(m.preparation.textContent).toBe('Hunt preparation');
+      expect(m.preparation.textContent).toBe('Leave for hunt setup');
     });
 
   it('expands to the full existing panel and returns to the arrival card with focus', () => {
@@ -72,7 +72,7 @@ describe('cinematic arrival menu', () => {
     m.ui.lostContext = true; m.ui.arrivalReviewExpanded = true; m.ui.syncArrivalMenu();
     expect([...m.classes]).toEqual(['prepared-arrival', 'review-expanded']);
     expect(m.review.attributes.get('aria-expanded')).toBe('true');
-    expect(m.review.innerHTML).toContain('Back to arrival');
+    expect(m.review.innerHTML).toContain('Close details');
     for (const item of m.arrivalCopy.values()) expect(item.hidden).toBe(true);
     expect(m.overlayAttributes.get('aria-label')).toBe('Field menu');
     m.ui.collapseArrivalReview();
@@ -87,12 +87,12 @@ describe('cinematic arrival menu', () => {
     m.ui.arrivalReviewExpanded = true; m.ui.syncArrivalMenu();
     m.ui.syncArrivalMenu(true);
     expect(m.classes.size).toBe(0); expect(m.review.hidden).toBe(true);
-    expect(m.preparation.textContent).toBe('Hunt preparation');
+    expect(m.preparation.textContent).toBe('Leave for hunt setup');
     m.ui.syncArrivalMenu(); m.ui.arrivalReviewExpanded = false;
     m.ui.entered = true; m.ui.syncArrivalMenu();
     expect(m.classes.size).toBe(0); expect(m.review.hidden).toBe(true);
     expect(m.review.attributes.get('aria-expanded')).toBe('false');
-    expect(m.preparation.textContent).toBe('Hunt preparation');
+    expect(m.preparation.textContent).toBe('Leave for hunt setup');
     m.ui.entered = false; m.ui.complete = true; m.ui.syncArrivalMenu();
     expect(m.classes.size).toBe(0); expect(m.review.hidden).toBe(true);
     expect(m.pause).not.toHaveBeenCalled();

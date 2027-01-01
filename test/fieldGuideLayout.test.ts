@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const root = resolve(__dirname, '..');
 const html = readFileSync(resolve(root, 'index3d.html'), 'utf8');
-const css = readFileSync(resolve(root, 'src/three/fieldJournalMenus.css'), 'utf8');
+const css = readFileSync(resolve(root, 'src/three/fieldMenus.css'), 'utf8');
 const fieldInterface = readFileSync(resolve(root, 'src/three/fieldInterface.ts'), 'utf8');
 
 describe('field guide first-spread layout', () => {
@@ -15,7 +15,6 @@ describe('field guide first-spread layout', () => {
     expect(line).toContain('be walking by the time you reach the dog');
     expect(line).not.toMatch(/\b(bell|silence|silent|beeper|gps|range|distance|on point now|live)\b/i);
     expect(css).toContain('.field-guide-baseline {');
-    expect(css).toContain('#field-guide-preferences { margin: 0; }');
   });
 
   it('keeps the Hold Look closer binding, dog commands, fallback help and habitat tip in the guide', () => {
@@ -26,13 +25,10 @@ describe('field guide first-spread layout', () => {
     expect(html).toContain('Commands carry as far as your whistle.');
   });
 
-  it('lays out desktop cards in a three-column reference spread while keeping compact touch guides pages', () => {
-    expect(css).toContain('grid-template-columns: repeat(3, minmax(0, 1fr))');
-    expect(css).toContain('@media (min-width: 1001px) and (min-height: 651px)');
-    expect(css).toContain('#field-instructions .field-help-keys { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr))');
-    expect(css).toContain('grid-template-areas: "baseline baseline" "instructions instructions" "prefs utilities"');
-    expect(css).toContain('.field-guide-baseline {');
-    expect(css).toContain('body.touch-controls-active #field-instructions .field-help-card.touch-instructions { display: grid; }');
+  it('lays the cards side by side where there is room and shows only the controls in hand', () => {
+    expect(css).toContain('grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr))');
+    expect(css).toContain('#field-instructions .touch-instructions,body.touch-controls-active #field-instructions .desktop-instructions { display:none; }');
+    expect(css).toContain('body.touch-controls-active #field-instructions .touch-instructions { display:block; }');
   });
 
   it('keeps Goshawk guide bindings mode-specific and names its keyboard fallback', () => {

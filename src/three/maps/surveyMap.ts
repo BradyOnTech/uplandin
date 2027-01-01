@@ -182,7 +182,7 @@ export function createSurveyAtlas(area:AreaConfig):{canvas:HTMLCanvasElement;con
   // Named hunt areas, lettered across the ground the way a map names a basin.
   for(const hunt of huntAreasFor(area)){
     const [x,y]=point(hunt.center.x,hunt.center.y);
-    g.save();g.font='italic 600 15px Georgia, serif';g.textAlign='center';g.textBaseline='middle';
+    g.save();g.font='400 19px "League Gothic", Impact, sans-serif';g.textAlign='center';g.textBaseline='middle';
     g.lineWidth=3.5;g.strokeStyle='#efe6cfcc';g.strokeText(hunt.name.toUpperCase(),x,y);
     g.fillStyle='#5b5236';g.fillText(hunt.name.toUpperCase(),x,y);g.restore();
   }

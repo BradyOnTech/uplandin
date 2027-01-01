@@ -1,9 +1,6 @@
-/* With a controller in hand the focused control is the pointer, so it must
-   always show, on the dark menus and on the paper ones. */
-body.pad-active :is(button,a,select,input,summary,[tabindex]):focus {
-  outline:3px solid #dfbf7e; outline-offset:3px; box-shadow:0 0 0 2px #15291f;
-}
+/* With a controller in hand the focused control is the pointer, so it must always show. */
+body.pad-active :is(button,a,select,input,summary,[tabindex]):focus { outline:3px solid var(--menu-focus,#fff6e2); outline-offset:3px; }
 .pad-options { display:none; }
-.pad-known .pad-options { display:block; }
+.pad-known .pad-options { display:grid; }
 .pad-instructions { display:none; }
 .pad-known .pad-instructions { display:block; }

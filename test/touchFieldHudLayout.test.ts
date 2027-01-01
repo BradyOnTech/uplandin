@@ -68,8 +68,7 @@ describe('touch field HUD and control layout', () => {
     expect(html).not.toContain('field-status-rule');
     expect(css).not.toContain('.field-status-rule');
     expect(css).toMatch(/#game3d:focus,#game3d:focus-visible\s*\{\s*outline:none;\s*\}/);
-    expect(css).toContain('button:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--gold); outline-offset:4px; }');
-    expect(css).toContain('#field-map-canvas:focus-visible { outline:3px solid #385d63; outline-offset:-4px; }');
+    expect(css).toContain('button:focus-visible,select:focus-visible,a:focus-visible { outline:2px solid var(--menu-focus); outline-offset:4px; }');
   });
 
   it('keeps safe-area insets and reduced-motion gating in the shared field stylesheet', () => {

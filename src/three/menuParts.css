@@ -1,0 +1,46 @@
+/* The pieces every menu shares: page, buttons, popups. */
+* { box-sizing:border-box; }
+html,body { margin:0; min-width:280px; height:100%; background:var(--menu-ground); color:var(--menu-bone); font:500 16px/1.45 var(--menu-text); -webkit-tap-highlight-color:transparent; }
+button,a { touch-action:manipulation; }
+button { color:inherit; font:inherit; cursor:pointer; }
+a { color:inherit; text-decoration:none; }
+button,a { transition:background-color .14s,color .14s,border-color .14s,translate .14s; }
+button:active,a:active { translate:0 1px; }
+:is(button,a,input,select,summary,[tabindex]):focus-visible { outline:2px solid var(--menu-focus); outline-offset:3px; }
+[hidden] { display:none!important; }
+.menu-unseen { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+/* A heading takes the focus when a popup opens; it is no control. */
+:is(h1,h2,h3,section,p):focus-visible { outline:none; }
+/* The one thing to press, and the others. */
+.menu-press,.home-update { display:inline-flex; align-items:center; justify-content:center; min-height:48px; padding:.24em 1.05em .2em .62em; border:0; background:var(--menu-blaze); color:var(--menu-blaze-ink); font:400 27px/1.05 var(--menu-display); text-transform:uppercase; letter-spacing:.015em; clip-path:var(--menu-sign); }
+:is(.menu-press,.home-update):hover { background:#ff7744; }
+:is(.menu-press,.home-update):focus-visible { box-shadow:inset 0 0 0 3px var(--menu-focus); outline:0; }
+:is(.menu-press,.home-update):disabled { background:#5b4a3c; color:#b9a88f; cursor:default; }
+.menu-plain,.home-dialog-close { min-height:44px; padding:8px 16px; border:1px solid var(--menu-line); border-radius:0; background:none; color:var(--menu-bone); font-weight:600; }
+:is(.menu-plain,.home-dialog-close):hover { border-color:var(--menu-bone); }
+
+.home-dialog { width:min(620px,calc(100vw - 32px)); max-height:calc(100dvh - 2*max(16px,env(safe-area-inset-bottom,0px))); margin:auto; padding:0; border:0; border-top:5px solid var(--menu-blaze); border-radius:0; background:var(--menu-panel); color:var(--menu-bone); box-shadow:0 30px 90px #000a; }
+.home-dialog::backdrop { background:#17110cc4; }
+.home-dialog[open] { display:flex; flex-direction:column; }
+.home-dialog>header { flex-shrink:0; display:flex; justify-content:space-between; align-items:center; gap:14px; padding:22px 28px 10px; }
+.home-dialog h2 { margin:0; font:400 46px/1 var(--menu-display); text-transform:uppercase; letter-spacing:.01em; }
+.home-dialog h3 { margin:0; font:700 18px/1.3 var(--menu-text); }
+/* The basis is `auto`, never 0: iOS Safari sizes a shrink-to-fit dialog from it, and a zero basis folds the whole popup away. */
+.home-dialog-content { flex:1 1 auto; min-height:0; padding:12px 28px 26px; overflow:hidden; }
+.home-dialog-pager { flex:none; padding:0 28px 18px; }
+/* A popup can fall back to scrolling when its contents are taller than a short window. */
+.home-dialog-content.fit-tight { overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; scrollbar-color:#f7ecd866 transparent; touch-action:pan-y; }
+.home-dialog fieldset { min-width:0; margin:0; padding:0; border:0; }
+.home-dialog legend { margin-bottom:10px; font-weight:700; }
+@media (max-width:600px),(max-height:480px) {
+  .home-dialog>header { padding:14px 20px 6px; }
+  .home-dialog h2 { font-size:36px; }
+  .home-dialog-content { padding:10px 20px 18px; }
+  .home-dialog-pager { padding:0 20px 12px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  :root:not([data-reduced-motion="full"]) a,:root:not([data-reduced-motion="full"]) button { transition:none; }
+  :root:not([data-reduced-motion="full"]) a:active,:root:not([data-reduced-motion="full"]) button:active { translate:none; }
+}
+:root[data-reduced-motion="reduce"] a,:root[data-reduced-motion="reduce"] button { transition:none; }
+:root[data-reduced-motion="reduce"] a:active,:root[data-reduced-motion="reduce"] button:active { translate:none; }

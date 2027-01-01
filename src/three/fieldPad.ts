@@ -113,7 +113,7 @@ export function mountPadSettings(settings: HTMLElement | null, guide: HTMLElemen
   if (settings) {
     const section = document.createElement('section'), value = padPreferences();
     section.className = 'field-settings-group pad-options'; section.id = 'pad-options';
-    section.innerHTML = '<p class="field-section-kicker">CONTROLLER</p><h3>Stick &amp; vibration</h3>';
+    section.innerHTML = '<h3>Controller</h3>';
     const look = document.createElement('input'), shown = document.createElement('output');
     look.type = 'range'; look.min = '0.5'; look.max = '2'; look.step = '0.1'; look.id = 'pad-look'; look.value = String(value.look);
     shown.id = 'pad-look-value'; shown.textContent = `${value.look.toFixed(1)}×`;
@@ -134,7 +134,7 @@ export function mountPadSettings(settings: HTMLElement | null, guide: HTMLElemen
       : [['Sticks', 'Walk and look; click the left stick to run'], ['LT · RT', 'Hold to raise the gun · Shoot'], ['X', 'Reload'], ['LB', 'Hold to look closer'], ['B', 'Whistle: recall, or send on from heel'], ['D-pad ↓ ↑', 'Whoa · Hunt on'], ['A', 'Good dog, or send the flusher in'], ['D-pad → ←', 'Cast where you face · Dead bird'], ['RB', 'Two dogs: talk to one, or both'], ['Right stick click', 'Photo mode'], ['View · Menu', 'Survey map · Pause']];
     const card = document.createElement('section');
     card.tabIndex = 0; card.className = 'field-help-card pad-instructions'; card.setAttribute('aria-labelledby', 'help-pad-title');
-    card.innerHTML = `<p class="field-help-kicker">Controller</p><h4 id="help-pad-title">On a gamepad</h4><dl class="field-help-keys">${lines.map(([key, words]) => `<div><dt><kbd>${key}</kbd></dt><dd>${words}</dd></div>`).join('')}</dl>`;
+    card.innerHTML = `<h4 id="help-pad-title">On a gamepad</h4><dl class="field-help-keys">${lines.map(([key, words]) => `<div><dt><kbd>${key}</kbd></dt><dd>${words}</dd></div>`).join('')}</dl>`;
     guide.append(card);
   }
 }

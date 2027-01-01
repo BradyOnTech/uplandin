@@ -1,10 +1,12 @@
 import './field.css';
 import { bindReducedMotionRoot } from './cameraComfort';
 import { watchForTrouble } from './troubleLog';
+import { showFieldBackdrop } from './fieldBackdrop';
 
 watchForTrouble();
 
 bindReducedMotionRoot();
+showFieldBackdrop(document.getElementById('field-overlay')!, new URLSearchParams(location.search));
 
 // Keep the loading interface available even when graphics creation fails before
 // the engine and its lifecycle interface can be constructed.

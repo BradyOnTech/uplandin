@@ -34,7 +34,6 @@ export class FieldMapSystem implements Subsystem {
     const area=this.hunt.areaConfig();
     this.view.center={x:area.world.x+area.world.w/2,y:area.world.y+area.world.h/2};
     this.setText('field-map-title',area.name);
-    this.setText('field-map-subtitle','UPLANDIN · PROPERTY ATLAS');
     this.setText('field-map-caption',huntingDoctrine(area.id).guidance);
     for(const key of ['.map-key-crop','.map-key-trees']){
       const item=this.panel.querySelector(key)?.parentElement;if(item)item.hidden=area.id!=='pheasant-coverts';

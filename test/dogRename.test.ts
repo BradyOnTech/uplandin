@@ -657,7 +657,7 @@ describe('Field record rename dialog controls', () => {
     expect(rename.tagName).toBe('BUTTON');
     expect(rename.textContent).toBe('Rename');
     expect(rename.hidden).toBe(false);
-    expect(first.doc.getElementById('dog-record-dialog-title')?.textContent).toBe("Maggie's field record");
+    expect(first.doc.getElementById('dog-record-dialog-title')?.textContent).toBe('Maggie');
     expect(first.dialog.textContent).toContain('Rename');
     // Close and pages remain present.
     expect(first.doc.getElementById('dog-record-dialog-close')?.textContent).toBe('Close');
@@ -787,7 +787,7 @@ describe('Field record rename dialog controls', () => {
     expect(form.hidden).toBe(true);
     expect(rename.hidden).toBe(false);
     expect(doc.activeElement).toBe(rename);
-    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe("Bella's field record");
+    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe('Bella');
     expect(dialog.textContent).toContain('Renamed to Bella.');
     expect(dialog.textContent).toContain('Days written as Maggie are included too.');
     expect(dialog.textContent).toContain('Handled its points cleanly.');
@@ -809,7 +809,7 @@ describe('Field record rename dialog controls', () => {
     vi.stubGlobal('document', second);
     openDogRecordDialog(loadCareer(store), 'dog-1', undefined, options);
     const reopened = second.getElementById('dog-record-dialog')!;
-    expect(reopened.textContent).toContain("Bella's field record");
+    expect(second.getElementById('dog-record-dialog-title')?.textContent).toBe('Bella');
     expect(reopened.textContent).toContain("Maggie's first point came at South Gate");
     expect(reopened.textContent).toContain('Relocated 1 running bird to a fresh point.');
     expect(reopened.querySelectorAll('.dog-record-thumb-image').length).toBeGreaterThan(0);
@@ -844,14 +844,14 @@ describe('Field record rename dialog controls', () => {
     expect(input.value).toBe('Bella');
     expect(input.getAttribute('aria-invalid')).toBe('true');
     expect(doc.activeElement).toBe(input);
-    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe("Maggie's field record");
+    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe('Maggie');
     expect(store.data['uplandin.career.v1']).toBe(originalRaw);
     expect(loadCareer(store).kennel[0].name).toBe('Maggie');
     expect(options.onRenamed).not.toHaveBeenCalled();
     // Retry with the same draft succeeds.
     save.click();
     expect(form.hidden).toBe(true);
-    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe("Bella's field record");
+    expect(doc.getElementById('dog-record-dialog-title')?.textContent).toBe('Bella');
     expect(message.hidden).toBe(true);
     expect(loadCareer(store).kennel[0].name).toBe('Bella');
     expect(options.onRenamed).toHaveBeenCalledTimes(1);
@@ -913,7 +913,7 @@ describe('Field record rename dialog controls', () => {
     thirtySave.click();
     expect(thirtyStore.writes).toBe(thirtyWrites);
     expect(thirtyForm.hidden).toBe(true);
-    expect(thirtyDialog.doc.getElementById('dog-record-dialog-title')?.textContent).toBe(`${thirty}'s field record`);
+    expect(thirtyDialog.doc.getElementById('dog-record-dialog-title')?.textContent).toBe(thirty);
     expect(loadCareer(thirtyStore).kennel[0].name).toBe(thirty);
     expect(thirtyDialog.dialog.textContent).toContain('Name unchanged.');
     vi.unstubAllGlobals();
@@ -938,7 +938,7 @@ describe('Field record rename dialog controls', () => {
     expect(legacyMessage.hidden).toBe(true);
     expect(legacyStore.writes).toBe(legacyWrites);
     expect(loadCareer(legacyStore).kennel[0].name).toBe(legacyName);
-    expect(legacyDialog.doc.getElementById('dog-record-dialog-title')?.textContent).toBe(`${legacyName}'s field record`);
+    expect(legacyDialog.doc.getElementById('dog-record-dialog-title')?.textContent).toBe(legacyName);
     legacyDialog.doc.getElementById('dog-record-rename-open')!.click();
     legacyInput.value = 'X'.repeat(DOG_NAME_MAX_LENGTH + 1);
     legacySave.click();
@@ -969,7 +969,7 @@ describe('Field record rename dialog controls', () => {
     expect(entryButton.getAttribute('aria-label')).toBe("Open Boone's field record");
     doc.body.append(entryButton);
     entryButton.click();
-    expect(doc.getElementById('dog-record-dialog')?.textContent).toContain("Boone's field record");
+    expect(doc.getElementById('dog-record-dialog')?.textContent).toContain('Boone');
     expect(doc.getElementById('dog-record-rename-open')).toBeTruthy();
   });
 });

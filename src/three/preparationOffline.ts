@@ -28,7 +28,7 @@ function view(value: unknown): PreparationView | null {
   return { mode: value.mode as PreparationView['mode'], areaId: area.id,
     dropPointId: area.dropPoints.some(drop => drop.id === value.dropPointId) ? value.dropPointId : area.dropPoints[0].id,
     challenge: parseHuntChallenge(typeof value.challenge === 'string' ? value.challenge : null), quality: ['auto', 'lite', 'high'].includes(String(value.quality)) ? String(value.quality) : 'auto',
-    light: ['morning', 'noon', 'evening'].includes(String(value.light)) ? String(value.light) : 'morning',
+    light: ['dawn', 'morning', 'evening'].includes(String(value.light)) ? String(value.light) : 'morning',
     ...(text(value.coat) ? { coat: value.coat } : {}), ...(text(value.controls) ? { controls: value.controls } : {}) };
 }
 

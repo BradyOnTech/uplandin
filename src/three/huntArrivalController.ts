@@ -40,7 +40,7 @@ export class HuntArrivalController {
     this.panel = document.createElement('section');
     this.panel.id = 'hunt-arrival'; this.panel.hidden = true;
     this.panel.setAttribute('aria-label', 'Releasing your dog');
-    this.panel.innerHTML = '<div><span class="arrival-kicker">THE DAY BEGINS</span><p id="arrival-label" aria-live="polite">Ready to hunt.</p></div><button type="button">Skip release <span aria-hidden="true">↗</span></button>';
+    this.panel.innerHTML = '<div><p id="arrival-label" aria-live="polite">Ready to hunt.</p></div><button type="button">Skip release</button>';
     this.label = this.panel.querySelector('p')!;
     this.panel.querySelector('button')!.addEventListener('click', () => this.finish(true));
     document.body.append(this.panel);

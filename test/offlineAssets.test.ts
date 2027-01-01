@@ -20,7 +20,7 @@ describe('offline runtime asset manifest', () => {
     expect(files).toEqual(expect.arrayContaining([
       'models/quail-kit/manifest.json', 'models/quail-kit/ground-prop-slab-high.glb',
       'models/quail-kit/field-tree-upright-lite.glb', 'models/quail-kit/sand-plum-tall-high.glb',
-      'art/menus3d/title-landscape.webp', 'art/menus3d/dogs/gsp-smooth-liver-white.webp',
+      'art/menus3d/scenes/title.webp', 'art/menus3d/dogs/gsp-smooth-liver-white.webp',
       'art/menus3d/guns/over-under.webp', 'textures/terrain/prairie-painted.webp',
       'textures/sky/sharptail-cloud-atlas-v1.webp', 'textures/terrain/chukar-dry-ground.webp',
       'textures/terrain/wet-alder-painted.webp', 'apple-touch-icon.png',
@@ -73,6 +73,8 @@ describe('offline runtime asset manifest', () => {
       for (const match of css.matchAll(/url\(\s*['"]?([^'")]+)['"]?\s*\)/g)) {
         const raw = match[1];
         if (/^(?:data:|https?:)/.test(raw)) continue;
+        // Lettering is bundled beside the script that asks for it, under a name of the build's own.
+        if (raw.endsWith('.woff2')) { expect(existsSync(join(path, '..', raw)), `${path} references ${raw}`).toBe(true); continue; }
         expect(files, `${path} references ${raw}`).toContain(raw.replace(/^\.?\//, '').split(/[?#]/)[0]);
       }
     }

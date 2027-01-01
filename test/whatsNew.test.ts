@@ -404,8 +404,8 @@ describe('What’s new on a phone', () => {
   });
 
   it('never gives a shrink-to-fit popup a zero-height body, which iOS Safari folds away', () => {
-    for (const [file, rule] of [['home', '.home-dialog-content'], ['preparation', '.prep-dialog-body'], ['preparation', '.more-ground-dialog .ground-list']]) {
-      const css = readFileSync(new URL(`../src/three/${file}.css`, import.meta.url), 'utf8');
+    for (const [file, rule] of [['menuParts', '.home-dialog-content'], ['preparation', '.prep-dialog-body'], ['preparation', '.more-ground-dialog .ground-list']]) {
+      const css = readFileSync(new URL(`../src/three/${file}.css`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
       const body = css.slice(css.indexOf(`\n${rule} {`)).split('}')[0];
       expect(body, rule).toContain('flex:1 1 auto;');
     }

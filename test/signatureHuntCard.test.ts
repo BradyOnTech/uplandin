@@ -157,8 +157,8 @@ describe('featured hunt card rendering', () => {
     expect(element(slot, '.sh-entry-title').textContent).toBe('The Home Place');
     expect(element(slot, '.sh-entry-where').textContent).toBe('Cattail Coverts · West Track');
     expect(element(slot, '.sh-entry-mark').textContent).toBe('3 roosters');
-    expect(element(slot, '.sh-entry-stampcopy').textContent).toBe('No clean stamp yet');
-    expect(element(slot, '.sh-entry-go').textContent).toBe('Hunt the card ↗');
+    expect(element(slot, '.sh-entry-stampcopy').textContent).toBe('No clean limit yet');
+    expect(element(slot, '.sh-entry-go').textContent).toBe('Hunt it');
     const facts = element(slot, '.sh-entry-facts').textContent;
     for (const fact of ['DogGSP · Lv 4', 'Gun870 pump', 'KitSeasoned · Medium', 'DayNov · frost morning']) {
       expect(facts).toContain(fact);
@@ -194,7 +194,7 @@ describe('featured hunt card rendering', () => {
     expect(result.classList.contains('sh-result')).toBe(true);
     expect(result.classList.contains('is-clean-limit')).toBe(true);
     expect(element(result, '.sh-result-kicker').textContent).toBe('Featured hunt · The Home Place');
-    expect(element(result, '.sh-result-title').textContent).toBe('A clean limit.');
+    expect(element(result, '.sh-result-title').textContent).toBe('A clean limit');
     expect(element(result, '.sh-result-counts').textContent).toBe('3 of 3 roosters brought to hand');
     expect(element(result, '.sh-result-breakdown').textContent).toBe('Hens 0 · Over limit 0 · Lost 0 · Unsafe shots 0');
     expect(result.querySelectorAll('.sh-seal')).toHaveLength(1);
@@ -279,7 +279,7 @@ describe('featured hunt card rendering', () => {
     expect(blemishedResult.dataset.verdict).toBe('blemished-limit');
     expect(blemishedResult.dataset.clean).toBe('false');
     expect(blemishedResult.dataset.persisted).toBe('true');
-    expect(element(blemishedResult, '.sh-result-title').textContent).toBe('A limit with a mark.');
+    expect(element(blemishedResult, '.sh-result-title').textContent).toBe('A limit, not a clean one');
     expect(element(blemishedResult, '.sh-blemishes').textContent).toBe('Protected hen downed');
     expect(element(blemishedResult, '.sh-result-existing').textContent).toBe('Best clean stamp stands at 3:25 · 1 clean limit.');
     expect(element(blemishedResult, '.sh-result-open').textContent).toBe('This run did not change your clean stamp.');
@@ -295,7 +295,7 @@ describe('featured hunt card rendering', () => {
     expect(shortResult.dataset.verdict).toBe('short-bag');
     expect(shortResult.dataset.clean).toBe('false');
     expect(shortResult.dataset.persisted).toBe('false');
-    expect(element(shortResult, '.sh-result-title').textContent).toBe('The limit is still out there.');
+    expect(element(shortResult, '.sh-result-title').textContent).toBe('Short of the limit');
     expect(element(shortResult, '.sh-result-counts').textContent).toBe('2 of 3 roosters brought to hand');
     expect(element(shortResult, '.sh-result-existing').textContent).toBe('No clean stamp yet.');
     expect(element(shortResult, '.sh-result-open').textContent).toBe('This run did not change your clean stamp.');

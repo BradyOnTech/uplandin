@@ -22,13 +22,13 @@ export function createPreparationMap(area: AreaConfig): HTMLCanvasElement {
   }
   // Avoid label collisions. The native entry controls remain legible and
   // keyboard accessible at every size, including small phone map previews.
-  g.font = '30px Georgia, serif';
+  g.font = '400 34px "League Gothic", Impact, sans-serif';
   const labels = placeSurveyLabels(landmarks.map(landmark => ({
     id: landmark.id, text: landmark.name, point: position(landmark.position), width: g.measureText(landmark.name).width + 16, height: 38,
   })), { x: 12, y: 12, w: canvas.width - 24, h: canvas.height - 24 });
   for (const label of labels) {
     g.fillStyle = '#e5dfbcd9'; g.fillRect(label.box.x, label.box.y, label.box.w, label.box.h);
-    g.fillStyle = '#344633'; g.fillText(label.text, label.box.x + 8, label.box.y + 28);
+    g.fillStyle = '#2b2118'; g.fillText(label.text, label.box.x + 8, label.box.y + 28);
   }
   return canvas;
 }

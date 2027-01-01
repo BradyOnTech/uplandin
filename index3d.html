@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#101410" />
+    <meta name="theme-color" content="#17110c" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <title>Uplandin 3D</title>
@@ -66,7 +66,7 @@
     <div id="shot-callout" hidden aria-live="assertive"></div>
     <div id="dog-callout" hidden role="status" aria-live="polite"></div>
     <section id="hunt-summary" hidden aria-label="Hunt summary">
-      <div class="hunt-summary-heading"><div><p class="report-eyebrow">UPLANDIN / FIELD REPORT</p><h2>Hunt complete</h2></div><button id="summary-journal-open" type="button">Field journal <span aria-hidden="true">↗</span></button></div>
+      <div class="hunt-summary-heading"><div><h2>Hunt complete</h2></div><button id="summary-journal-open" type="button">Journal</button></div>
       <div id="hunt-summary-content">
         <div id="hunt-summary-copy"></div>
       </div>
@@ -99,8 +99,7 @@
       <div class="field-map-card">
         <header class="field-map-heading">
           <div>
-            <p class="field-map-eyebrow" id="field-map-subtitle">UPLANDIN · PROPERTY ATLAS</p>
-            <h2 id="field-map-title">Field survey</h2>
+            <h2 id="field-map-title">Map</h2>
             <p id="field-map-wind"></p>
           </div>
           <button id="field-map-close" type="button">Close <kbd>Esc</kbd></button>
@@ -129,9 +128,9 @@
           <span><i class="map-key-route"></i>Working lines</span>
         </div>
         <div class="field-map-readings">
-          <div><span class="map-reading-label map-reading-you">YOU</span><span id="field-map-position"></span></div>
-          <div><span class="map-reading-label map-reading-dog">DOG</span><span id="field-map-dog"></span></div>
-          <div><span class="map-reading-label map-reading-truck">TRUCK</span><span id="field-map-truck"></span></div>
+          <div><span class="map-reading-label map-reading-you">You</span><span id="field-map-position"></span></div>
+          <div><span class="map-reading-label map-reading-dog">Dog</span><span id="field-map-dog"></span></div>
+          <div><span class="map-reading-label map-reading-truck">Truck</span><span id="field-map-truck"></span></div>
         </div>
         <p id="field-map-caption"></p>
       </div>
@@ -139,12 +138,11 @@
     <section id="field-overlay" aria-label="Field menu" role="dialog" aria-modal="true">
       <div class="field-card">
         <header class="field-menu-heading">
-        <p class="eyebrow">UPLANDIN · SOUTHERN PLAINS</p>
         <p id="field-arrival-kicker" class="field-arrival-kicker" hidden></p>
         <h1 id="field-title">Quail Fields</h1>
         <p id="field-arrival-day" class="field-arrival-line" hidden></p>
         <p id="field-arrival-kit" class="field-arrival-line" hidden></p>
-        <p id="field-description">A good dog. A little wind. A field worth walking.</p>
+        <p id="field-description"></p>
         <p id="field-species" aria-label="Species">Northern Bobwhite</p>
         <p id="field-method" aria-label="Hunting method">COVEY EDGE · HOLD AND WALK IN</p>
         <p id="loading-status" role="status">Preparing the field…</p>
@@ -152,33 +150,31 @@
         <button id="retry-field" type="button" hidden>Reload the field</button>
         </header>
         <nav id="field-menu-tabs" class="field-menu-tabs" role="tablist" aria-label="Field menu sections">
-          <button id="field-tab-hunt" type="button" role="tab" data-field-tab="hunt" aria-selected="true" aria-controls="field-panel-hunt"><span aria-hidden="true">01</span>Your hunt</button>
-          <button id="field-tab-settings" type="button" role="tab" data-field-tab="settings" aria-selected="false" aria-controls="field-panel-settings" tabindex="-1"><span aria-hidden="true">02</span>Settings</button>
-          <button id="field-tab-guide" type="button" role="tab" data-field-tab="guide" aria-selected="false" aria-controls="field-panel-guide" tabindex="-1"><span aria-hidden="true">03</span>Field guide</button>
+          <button id="field-tab-hunt" type="button" role="tab" data-field-tab="hunt" aria-selected="true" aria-controls="field-panel-hunt">Hunt</button>
+          <button id="field-tab-settings" type="button" role="tab" data-field-tab="settings" aria-selected="false" aria-controls="field-panel-settings" tabindex="-1">Settings</button>
+          <button id="field-tab-guide" type="button" role="tab" data-field-tab="guide" aria-selected="false" aria-controls="field-panel-guide" tabindex="-1">Guide</button>
         </nav>
         <div id="field-menu-body" class="field-menu-body">
         <section id="field-panel-hunt" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-hunt">
         <div id="field-hunt-primary" class="field-hunt-primary">
         <section id="field-dog" aria-labelledby="field-dog-name" hidden>
           <div class="field-dog-portrait"><img id="field-dog-art" alt="" decoding="async"></div>
-          <div class="field-dog-copy"><p class="field-section-kicker">YOUR DOG</p><h3 id="field-dog-name"></h3><p id="field-dog-detail"></p></div>
-          <a id="field-dog-change" href="./prepare3d.html?step=dog">Change dog <span aria-hidden="true">↗</span></a>
+          <div class="field-dog-copy"><h3 id="field-dog-name"></h3><p id="field-dog-detail"></p></div>
+          <a id="field-dog-change" href="./prepare3d.html?step=dog">Change dog</a>
         </section>
         <section id="shotgun-options" aria-labelledby="shotgun-label" hidden>
-          <p class="field-section-kicker">FIELD EQUIPMENT</p>
           <label id="shotgun-label" for="shotgun-setting">Shotgun</label>
           <select id="shotgun-setting" aria-describedby="shotgun-equipped" disabled></select>
           <p id="shotgun-equipped"></p>
-          <a id="shotgun-rack" href="./shotguns3d.html" target="_blank" rel="noopener">Open 3D gun rack <span aria-hidden="true">↗</span></a>
+          <a id="shotgun-rack" href="./shotguns3d.html" target="_blank" rel="noopener">Look at it in the gun rack</a>
           <p id="shotgun-status" role="status" aria-live="polite"></p>
         </section>
         <div id="challenge-options">
-          <p class="field-section-kicker">THE ENCOUNTER</p>
-          <label>Hunt challenge <select id="challenge-setting" aria-describedby="challenge-help"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="wild">Wild</option><option value="loaded">Loaded field</option></select></label>
+          <label><span>Challenge</span> <select id="challenge-setting" aria-describedby="challenge-help"><option value="relaxed">Relaxed</option><option value="balanced">Balanced</option><option value="wild">Wild</option><option value="loaded">Loaded field</option></select></label>
           <p id="challenge-help">Work the cover and approach quietly. Birds can still surprise you.</p>
         </div>
         <div class="field-session-strip">
-          <button id="field-journal-open" type="button"><span class="session-action-title">Field journal <i aria-hidden="true">↗</i></span><span>Recent career hunts &amp; dog work</span></button>
+          <button id="field-journal-open" type="button">Journal</button>
           <button id="performance-record" type="button" hidden>Record performance</button>
           <div id="mobile-hunt-actions"></div>
         </div>
@@ -188,7 +184,7 @@
         <div id="field-settings" class="field-settings">
         <div id="field-options">
           <section class="field-settings-group" aria-labelledby="field-atmosphere-heading">
-          <p class="field-section-kicker">THE WORLD</p><h3 id="field-atmosphere-heading">Field &amp; atmosphere</h3>
+          <h3 id="field-atmosphere-heading">Field</h3>
           <label id="property-option">Property <select id="property-setting">
             <option value="quail-fields">Quail Fields</option>
             <option value="pheasant-coverts">Cattail Coverts</option>
@@ -205,7 +201,7 @@
           <label>Light <select id="light-setting"><option value="dawn">Dawn</option><option value="morning">Morning</option><option value="noon">Midday</option><option value="evening">Evening</option><option value="lastlight">Last light</option></select></label>
           </section>
           <section class="field-settings-group" aria-labelledby="field-device-heading">
-          <p class="field-section-kicker">YOUR DEVICE</p><h3 id="field-device-heading">Display &amp; input</h3>
+          <h3 id="field-device-heading">Display and controls</h3>
           <label>Display <select id="quality-setting" aria-describedby="quality-help"><option value="high">High</option><option value="lite">Lightweight</option></select></label>
           <p id="quality-help" hidden></p>
           <label>Frame rate <select id="frame-readout-setting"><option value="off">Hidden</option><option value="on">Shown</option></select></label>
@@ -214,12 +210,12 @@
         </div>
         <div id="field-audio-mixer"></div>
         <div id="shot-view-options" class="shotgun-sensitivity">
-          <p class="field-section-kicker">THE SIGHT PICTURE</p><h3>Shot presentation</h3>
+          <h3>Shooting</h3>
           <label for="touch-sight-setting">Shot view <select id="touch-sight-setting" aria-describedby="shot-view-help"><option value="closer">Closer</option><option value="wide">Wide</option></select></label>
           <p id="shot-view-help">Closer narrows your view while aiming. Wide keeps your usual field of view.</p>
         </div>
         <div class="touch-instructions touch-sensitivity">
-          <p class="field-section-kicker">TOUCH RESPONSE</p><h3>Look &amp; swing</h3>
+          <h3>Touch</h3>
           <label for="touch-look-sensitivity">Look speed <output id="touch-look-value">1.0×</output></label>
           <input id="touch-look-sensitivity" type="range" min="0.5" max="2" step="0.1" value="1">
           <div class="shotgun-sensitivity"><label for="touch-swing-sensitivity">Shotgun swing <output id="touch-swing-value">1.0×</output></label>
@@ -232,11 +228,9 @@
         </section>
         <section id="field-panel-guide" class="field-menu-panel" role="tabpanel" aria-labelledby="field-tab-guide" hidden>
         <div id="field-guide" hidden>
-        <p class="field-section-kicker">FIELDCRAFT</p><h3 class="field-section-heading">A little know-how</h3>
         <p id="field-guide-baseline" class="field-guide-baseline"><strong>Pointing dog:</strong> watch for a still dog with a raised paw. Run over to a point if you like, but be walking by the time you reach the dog.</p>
         <div id="field-instructions" tabindex="0" role="region" aria-label="Controls and fieldcraft">
           <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-walk-title">
-            <p class="field-help-kicker">01 · Move</p>
             <h4 id="help-walk-title">Walk &amp; look</h4>
             <dl class="field-help-keys">
               <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
@@ -249,7 +243,6 @@
             </dl>
           </section>
           <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-dog-title">
-            <p class="field-help-kicker">02 · Your dog</p>
             <h4 id="help-dog-title">Handle your dog</h4>
             <dl class="field-help-keys">
               <div><dt><kbd>Q</kbd></dt><dd>Whistle: recall; again at heel to send on</dd></div>
@@ -263,7 +256,6 @@
             <p class="field-help-small">Commands carry as far as your whistle.</p>
           </section>
           <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-shot-title">
-            <p class="field-help-kicker">03 · The shot</p>
             <h4 id="help-shot-title">Aim, fire, reload</h4>
             <dl class="field-help-keys">
               <div><dt><kbd>F</kbd></dt><dd>Raise or lower the gun</dd></div>
@@ -275,7 +267,6 @@
             <p class="field-help-small">On a trackpad or without mouse lock: <kbd>B</kbd> keeps you walking, <kbd>F</kbd> raises the gun, <kbd>Space</kbd> fires, drag to look and swing.</p>
           </section>
           <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-walk-title">
-            <p class="field-help-kicker">01 · Move</p>
             <h4 id="help-touch-walk-title">Walk &amp; look</h4>
             <dl class="field-help-keys">
               <div><dt><span class="help-mouse">Drag left</span></dt><dd>Walk; drag farther to run</dd></div>
@@ -285,7 +276,6 @@
             </dl>
           </section>
           <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-dog-title">
-            <p class="field-help-kicker">02 · Your dog</p>
             <h4 id="help-touch-dog-title">Handle your dog</h4>
             <dl class="field-help-keys">
               <div><dt><span class="help-mouse">Dog ▸ Whistle</span></dt><dd>Recall; whistle again at heel to send your dog hunting</dd></div>
@@ -295,7 +285,6 @@
             </dl>
           </section>
           <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-touch-shot-title">
-            <p class="field-help-kicker">03 · The shot</p>
             <h4 id="help-touch-shot-title">Hold, swing, release</h4>
             <dl class="field-help-keys">
               <div><dt><span class="help-mouse">Hold Shotgun</span></dt><dd>Raise it, drag to swing, then release to shoot</dd></div>
@@ -316,7 +305,6 @@
           </div>
         </div>
         <div class="field-menu-utilities">
-        <p class="field-section-kicker">TAKE IT WITH YOU</p><h3 class="field-section-heading">Ready for the field</h3>
         <small id="offline-status" aria-live="polite"></small>
         <details id="install-help">
           <summary>Play as an app</summary>
@@ -340,9 +328,9 @@
         </div>
         <div id="field-menu-pager" class="field-menu-pager" hidden></div>
         <footer class="field-menu-footer">
-        <a id="field-preparation" class="menu-link" href="./prepare3d.html">Hunt preparation</a>
-        <button id="field-arrival-review" type="button" aria-expanded="false" aria-controls="field-menu-tabs field-menu-body" hidden>Hunt details <span aria-hidden="true">+</span></button>
-        <button id="enter-field" class="primary" type="button" hidden>Enter the field <span aria-hidden="true">↗</span></button>
+        <a id="field-preparation" class="menu-link" href="./prepare3d.html">Change the hunt</a>
+        <button id="field-arrival-review" type="button" aria-expanded="false" aria-controls="field-menu-tabs field-menu-body" hidden>Hunt details</button>
+        <button id="enter-field" class="primary" type="button" hidden>Enter the field</button>
         </footer>
       </div>
     </section>

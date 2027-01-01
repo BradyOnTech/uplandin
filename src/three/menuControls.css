@@ -1,0 +1,24 @@
+/* Controls shared by hunt preparation and the field's own menus. */
+/* A row of short choices: the one in force is filled bone. */
+.segmented { display:flex; flex-wrap:wrap; gap:2px; min-width:0; }
+.segmented>button,.assist-chip { min-height:38px; padding:7px 13px 6px; border:0; border-radius:0; background:#f7ecd81a; color:var(--menu-bone); font:600 15px/1.2 var(--menu-text); cursor:pointer; }
+.segmented>button:hover,.assist-chip:hover:not(:disabled) { background:#f7ecd833; }
+.segmented>button:is([aria-checked=true],[aria-pressed=true],[aria-selected=true]),.assist-chip.on,.assist-chip.on:hover:not(:disabled) { background:var(--menu-bone); color:var(--menu-ground); }
+.segmented>button[aria-disabled=true],.assist-chip:disabled:not(.on) { color:#f7ecd88c; cursor:default; }
+@media (pointer:coarse) { .segmented>button,.assist-chip { min-height:44px; } }
+input[type=range] { -webkit-appearance:none; appearance:none; width:100%; min-width:0; height:34px; margin:0; background:transparent; cursor:pointer; touch-action:pan-y; }
+input[type=range]::-webkit-slider-runnable-track { height:4px; background:linear-gradient(90deg,var(--menu-bone) 0 var(--mix-fill,0%),#f7ecd840 var(--mix-fill,0%) 100%); }
+input[type=range]::-webkit-slider-thumb { -webkit-appearance:none; appearance:none; width:12px; height:26px; margin-top:-11px; border:0; border-radius:0; background:var(--menu-blaze); }
+input[type=range]::-moz-range-track { height:4px; background:#f7ecd840; }
+input[type=range]::-moz-range-progress { height:4px; background:var(--menu-bone); }
+input[type=range]::-moz-range-thumb { width:12px; height:26px; border:0; border-radius:0; background:var(--menu-blaze); }
+progress { width:100%; height:5px; border:0; border-radius:0; background:#f7ecd82e; overflow:hidden; appearance:none; }
+progress::-webkit-progress-bar { background:#f7ecd82e; }
+progress::-webkit-progress-value { background:var(--menu-brass); }
+progress::-moz-progress-bar { background:var(--menu-brass); }
+input[type=text],input:not([type]),.text-field input { width:100%; min-height:48px; padding:8px 12px; border:0; border-bottom:2px solid var(--menu-bone); border-radius:0; background:#f7ecd81f; color:var(--menu-bone); font:600 18px/1.2 var(--menu-text); }
+input::placeholder { color:#f7ecd880; }
+.facts { display:grid; gap:0; margin:0; }
+.facts>div { display:grid; grid-template-columns:minmax(84px,max-content) minmax(0,1fr); gap:4px 18px; padding:7px 0; border-top:1px solid var(--menu-line); }
+.facts dt { min-width:84px; color:var(--menu-soft); }
+.facts dd { margin:0; font-weight:600; }

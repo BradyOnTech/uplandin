@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 const root = resolve(__dirname, '..');
 const html = readFileSync(resolve(root, 'index3d.html'), 'utf8');
 const css = readFileSync(resolve(root, 'src/three/fieldMenus.css'), 'utf8');
-const compact = css.slice(css.indexOf('/* ---------- Cinematic arrival'), css.indexOf('/* Arrival copy is only'));
 
 const rgb = (hex: string) => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16));
 const lum = (c: number[]) => { const f = (v: number) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }; return .2126 * f(c[0]) + .7152 * f(c[1]) + .0722 * f(c[2]); };
@@ -26,26 +25,17 @@ describe('cinematic arrival card structure and layout contract', () => {
     expect(html).toContain('id="field-overlay" aria-label="Field menu" role="dialog" aria-modal="true"');
   });
 
-  it('uses safe-area insets, 44px touch targets, visible focus and no reduced-motion hazard', () => {
-    for (const side of ['top', 'right', 'bottom', 'left']) expect(compact).toContain(`env(safe-area-inset-${side})`);
-    expect(compact).toMatch(/#enter-field \{[^}]*min-height: 48px/);
-    expect(compact).toMatch(/#field-arrival-review \{[^}]*min-height: 44px/);
-    expect(compact).toContain('#enter-field:focus-visible');
-    expect(compact).toContain('#field-arrival-review:focus-visible');
-    expect(compact).not.toContain('animation:');
-    expect(compact).not.toContain('transform:');
+  it('uses safe-area insets, thumb-sized targets and visible focus', () => {
+    for (const side of ['top', 'right', 'bottom', 'left']) expect(css).toContain(`env(safe-area-inset-${side})`);
+    expect(css).toMatch(/:is\(#enter-field,#hunt-menu\) \{[^}]*min-height:clamp\(52px/);
+    expect(css).toMatch(/#field-arrival-review[^{]*\{[^}]*min-height:44px/);
+    expect(css).toMatch(/:is\(#enter-field,#hunt-menu\):focus-visible \{[^}]*box-shadow:inset 0 0 0 3px var\(--menu-focus\)/);
+    expect(css).not.toContain('animation:');
   });
 
-  it('keeps arrival text and buttons at 4.5:1 contrast even over the brightest scene', () => {
-    expect(compact).toContain('#0c140fc4');
-    const scrim = overWhite('#0c140f', 0xc4 / 255);
-    for (const text of ['#f8f1e1', '#e7cd98', '#ece5d4', '#ded7c4']) {
-      expect(contrast(rgb(text), scrim), text).toBeGreaterThanOrEqual(4.5);
-    }
-    expect(contrast(rgb('#f4eedc'), rgb('#3e4a35'))).toBeGreaterThanOrEqual(4.5);
-    const secondary = overWhite('#152019', 0xc9 / 255);
-    expect(contrast(rgb('#f1ead8'), secondary)).toBeGreaterThanOrEqual(4.5);
-    expect(compact).toContain('color: #f8f1e1');
-    expect(compact).toContain('color: #f4eedc');
+  it('keeps menu text at 4.5:1 contrast over the left of the brightest scene', () => {
+    const scrim = overWhite('#17110c', 0xe2 / 255);
+    for (const text of ['#f7ecd8', '#cdbfa8', '#e9b45f']) expect(contrast(rgb(text), scrim), text).toBeGreaterThanOrEqual(4.5);
+    expect(css).toContain('linear-gradient(90deg,#17110cf0 0,#17110ce2 30%');
   });
 });

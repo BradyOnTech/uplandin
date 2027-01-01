@@ -3,45 +3,38 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-  <title>The gun rack · Uplandin</title>
+  <meta name="theme-color" content="#17110c">
+  <title>Gun rack · Uplandin</title>
   <link rel="icon" type="image/png" href="./icon-192.png">
 </head>
 <body>
   <main>
-    <section class="rack" aria-labelledby="rack-title">
-      <header class="rack-header">
-        <a class="back" href="./home3d.html">← Uplandin</a>
-        <p class="eyebrow">UPLANDIN / FIELD EQUIPMENT</p>
-        <h1 id="rack-title">The gun rack</h1>
-        <p class="intro">Walnut, steel, and a feel of your own.</p>
-      </header>
+    <div id="viewport"><canvas id="shotgun-view" tabindex="0" aria-label="3D shotgun. Drag to rotate, scroll or pinch to zoom. Use the view buttons for fixed angles."></canvas></div>
+    <section class="rack-column" aria-labelledby="rack-title">
+      <h1 id="rack-title" class="rack-title">Gun rack</h1>
       <div class="rack-scroll">
         <div id="gun-choices" role="group" aria-label="Choose a shotgun"></div>
-        <div class="gun-copy" aria-live="polite">
-          <h2 id="gun-name"></h2>
-          <dl><div><dt>Capacity</dt><dd id="capacity"></dd></div><div><dt>Career unlock</dt><dd id="unlock"></dd></div><div><dt>Weight</dt><dd id="weight"></dd></div><div><dt>Swing</dt><dd id="swing"></dd></div></dl>
-          <details class="gun-details"><summary>Design notes</summary><p id="gun-description"></p></details>
+        <div class="gun-copy">
+          <p id="gun-description"></p>
+          <dl class="facts"><div><dt>Shells</dt><dd id="capacity"></dd></div><div><dt>Weight</dt><dd id="weight"></dd></div><div><dt>Swing</dt><dd id="swing"></dd></div><div><dt>Career</dt><dd id="unlock"></dd></div></dl>
         </div>
       </div>
-      <footer class="rack-footer">
-        <a id="try-gun" class="primary" href="./index3d.html?area=pheasant-coverts">Try in Pheasant Coverts <span aria-hidden="true">↗</span></a>
-        <p class="footnote">Starts a separate Quick Hunt. All four guns are available.</p>
-      </footer>
     </section>
-    <section class="stage" aria-label="Interactive shotgun view">
-      <div class="stage-heading"><div><p id="action-label">PUMP ACTION</p><h2 id="stage-gun-name">Remington 870 pump</h2></div><span class="stage-edition" aria-hidden="true">FIELD SERIES<br><strong id="stage-gun-number">01 / 04</strong></span></div>
-      <div id="viewport"><canvas id="shotgun-view" tabindex="0" aria-label="3D shotgun. Drag to rotate, scroll or pinch to zoom. Use the view buttons for fixed angles."></canvas><div class="stage-registration" aria-hidden="true"><span>UPLANDIN EQUIPMENT</span><span>360° INSPECTION</span></div></div>
-      <div class="stage-footer">
-        <div class="view-controls" role="group" aria-label="Viewing angle">
-          <button type="button" data-view="profile">Side</button><button type="button" data-view="top">Above</button><button type="button" data-view="breech">Breech</button><button type="button" data-view="muzzle">Barrels</button><button type="button" data-view="three-quarter" aria-label="Reset view">Reset</button>
-        </div>
-        <div class="motion-controls">
-          <button type="button" id="cycle-action">Cycle action</button><button type="button" id="play-reload">Play reload</button>
-          <label class="reload-slider">Reload <input id="reload-phase" type="range" min="0" max="1" step="0.001" value="0"></label>
-        </div>
-        <div class="stage-meta"><p class="gesture-hint">Drag to rotate · Pinch or scroll to zoom</p><p id="motion-status" role="status">Ready</p></div>
+    <div class="stage-heading" aria-live="polite"><h2 id="stage-gun-name">Remington 870 pump</h2><p id="action-label">Pump action</p></div>
+    <footer class="rack-footer">
+      <a class="menu-plain" href="./home3d.html">Back</a>
+      <a id="try-gun" class="menu-press" href="./index3d.html?area=pheasant-coverts">Hunt with it</a>
+    </footer>
+    <div class="stage-footer">
+      <div class="view-controls segmented" role="group" aria-label="Viewing angle">
+        <button type="button" data-view="profile">Side</button><button type="button" data-view="top">Above</button><button type="button" data-view="breech">Breech</button><button type="button" data-view="muzzle">Barrels</button><button type="button" data-view="three-quarter" aria-label="Three-quarter view">Angle</button>
       </div>
-    </section>
+      <div class="motion-controls">
+        <button type="button" id="cycle-action">Work the action</button><button type="button" id="play-reload">Reload</button>
+        <label class="reload-slider"><span class="menu-unseen">Reload position</span><input id="reload-phase" type="range" min="0" max="1" step="0.001" value="0"></label>
+      </div>
+      <p id="motion-status" role="status">Ready</p>
+    </div>
   </main>
   <script type="module" src="/src/three/shotgunViewer.ts"></script>
 </body>

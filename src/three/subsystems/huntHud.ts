@@ -577,12 +577,12 @@ export class HuntHudSystem implements Subsystem {
           const title = this.summary?.querySelector('h2'); if (title) title.textContent = 'Training notes';
           renderTrainingResults(this.summaryCopy, this.hunt);
         } else if (hawk) {
-          const title=this.summary?.querySelector('h2'); if(title)title.textContent='Falconry field notes';
+          const title=this.summary?.querySelector('h2'); if(title)title.textContent='Hunt complete';
           renderFalconryResultNotes(this.summaryCopy, hunt, hawk, this.hunt.dogName(), this.fieldTime, pointFlushes,
             ctx.get<FalconrySystem>('falconry').resultNotes());
         } else {
           const title = this.summary?.querySelector('h2');
-          if (title) title.textContent = this.signatureCard?.title ?? 'Field notes';
+          if (title) title.textContent = this.signatureCard?.title ?? 'Hunt complete';
           // The day's print, count, numbers, story and dog work stay one
           // unsplittable page; only career progress and diagnostics page on.
           const buffer = document.createElement('div');

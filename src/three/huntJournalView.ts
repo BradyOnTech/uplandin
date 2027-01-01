@@ -21,7 +21,7 @@ export function journalOverviewLabel(entryCount: number): string {
   return `Across these ${entryCount} recorded hunts`;
 }
 
-/** A field-book margin note: the day's next step, or the next milestone on an
+/** The day's next step, or the next milestone on an
  * older record that predates stored notes. */
 function nextOutingNote(label: string, body: string, milestone = false): HTMLElement {
   const note = document.createElement('p');
@@ -43,8 +43,7 @@ export function openHuntJournal(career: Career, opener?: HTMLElement): void {
   dialog.setAttribute('aria-labelledby', 'hunt-journal-title');
   const header = document.createElement('header'); header.className = 'hunt-journal-header';
   const title = document.createElement('div');
-  title.append(text('p', 'UPLANDIN / RECORDS FROM THE FIELD', 'eyebrow'));
-  const heading = text('h2', 'Field journal'); heading.id = 'hunt-journal-title'; title.append(heading);
+  const heading = text('h2', 'Journal'); heading.id = 'hunt-journal-title'; title.append(heading);
   const summary = text('p', journalSummaryText(career.hunts, entries.length), 'hunt-journal-intro');
   summary.id = 'hunt-journal-summary'; title.append(summary);
   dialog.setAttribute('aria-describedby', summary.id);
@@ -70,10 +69,8 @@ export function openHuntJournal(career: Career, opener?: HTMLElement): void {
     for (const [index, entry] of entries.entries()) {
       const notes = formatHuntJournalEntry(entry);
       const item = document.createElement('li');
-      const number = text('span', String(entry.huntNumber).padStart(2, '0'), 'hunt-journal-number');
-      number.setAttribute('aria-label', `Hunt ${entry.huntNumber}`);
       const identity = document.createElement('div'); identity.className = 'hunt-journal-identity';
-      const date = text('p', notes.dateLabel, 'hunt-journal-date');
+      const date = text('p', `Hunt ${entry.huntNumber} · ${notes.dateLabel}`, 'hunt-journal-date');
       if (index === 0) { date.prepend(text('span', 'Latest', 'hunt-journal-latest')); item.className = 'latest-entry'; }
       identity.append(date, text('h3', notes.areaName), text('p', notes.dogsLabel, 'hunt-journal-dogs'));
       if (notes.story) identity.append(text('p', notes.story, 'hunt-journal-story'));
@@ -105,24 +102,22 @@ export function openHuntJournal(career: Career, opener?: HTMLElement): void {
       if (notes.bagLabel) detail.push(notes.bagLabel);
       if (entry.overLimit) detail.push(`${entry.overLimit} over the limit`);
       results.append(text('p', detail.join(' · '), 'hunt-journal-detail'));
-      item.append(number, identity, results);
+      item.append(identity, results);
       list.append(item);
     }
     content.append(list);
   } else {
     const empty = document.createElement('div'); empty.className = 'hunt-journal-empty';
-    const mark = document.createElement('div'); mark.className = 'hunt-journal-empty-mark'; mark.setAttribute('aria-hidden', 'true');
-    mark.append(text('span', 'I'), text('span', 'FIELD NOTES'));
-    empty.append(mark, text('p', 'THE FIRST PAGE', 'hunt-journal-empty-kicker'), text('h3', 'A season worth remembering'), text('p', career.hunts > 0
+    empty.append(text('h3', 'No hunts recorded yet'), text('p', career.hunts > 0
       ? 'Your earlier hunts are included in your career totals. Detailed entries begin with your next career hunt.'
-      : 'The ground you covered. The dogs beside you. The birds brought home. Complete a Career hunt and your first entry will appear here.'),
-    text('p', 'Quick Hunts leave your career unchanged.', 'hunt-journal-empty-note'));
+      : 'Finish a career hunt and it is written down here: the ground, the dogs and the birds.'),
+    text('p', 'Quick hunts are not recorded.', 'hunt-journal-empty-note'));
     content.append(empty);
   }
   const footer = document.createElement('footer'); footer.className = 'hunt-journal-footer';
   // The journal turns its pages; it never scrolls.
   const pager = document.createElement('div'); pager.className = 'hunt-journal-pager';
-  footer.append(text('span', 'Your latest 30 career hunts · saved on this device'), pager, text('span', 'UPLANDIN', 'hunt-journal-imprint'));
+  footer.append(text('span', 'Your latest 30 career hunts'), pager);
   dialog.append(header, content, footer);
   const list = content.querySelector<HTMLElement>('.hunt-journal-list');
   const fit = list ? fitPages(list, { nav: pager, key: 'hunt-journal' }) : null;

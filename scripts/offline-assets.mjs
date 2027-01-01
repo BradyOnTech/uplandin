@@ -59,7 +59,7 @@ export function offlineRuntimeAssets(publicDir, bundleFiles = []) {
     ...SHELLS,
     ...menuArt,
     ...RUNTIME_TEXTURES,
-    ...bundleFiles.filter(file => /\.(js|css|bin)$/.test(file)).map(file => file.split(sep).join('/')),
+    ...bundleFiles.filter(file => /\.(js|css|bin|woff2)$/.test(file)).map(file => file.split(sep).join('/')),
     ...quailKit,
     ...woodyKit,
   ];

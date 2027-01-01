@@ -107,7 +107,7 @@ function totalsBlock(record: DogFieldRecord): HTMLElement {
     }
     wrap.append(totals, node('p', `Only ${record.name}'s own hunts, ${record.flusher ? 'flushes' : 'points'} and retrieves are counted; training and hunter totals stay separate.`, 'dog-record-totals-note'));
   } else if (record.scope.lifetimeNote === 'empty') {
-    wrap.append(node('p', `No hunts counted for ${record.name} yet — the totals begin with the first recorded hunt.`, 'dog-record-totals-empty'));
+    wrap.append(node('p', `No hunts recorded for ${record.name} yet.`, 'dog-record-totals-empty'));
   } else {
     wrap.append(node('p', `Earlier hunts came before ${record.name}'s record began, so they aren't counted here.`, 'dog-record-totals-empty'));
   }
@@ -148,13 +148,13 @@ function summarySection(record: DogFieldRecord): HTMLElement {
       'is-first',
     ));
   } else if (record.firstPointState === 'ahead') {
-    timeline.append(timelineEvent('Ahead', 'First point', 'Still ahead. The first documented point will be kept here.', 'is-ahead'));
+    timeline.append(timelineEvent('Ahead', 'First point', 'Still to come', 'is-ahead'));
   } else if (record.firstPointState !== 'none') {
-    timeline.append(timelineEvent('Earlier', 'First point', 'Came before this kennel record began.', 'is-earlier'));
+    timeline.append(timelineEvent('Earlier', 'First point', 'Before this record began', 'is-earlier'));
   }
   if (record.status === 'retired' && record.retiredSeason !== null) {
     timeline.append(timelineEvent(`Season ${record.retiredSeason}`, 'Retired to the porch',
-      `${plural(record.retiredSeasons ?? 1, 'season')} afield, remembered here.`, 'is-last'));
+      `${plural(record.retiredSeasons ?? 1, 'season')} afield`, 'is-last'));
   } else if (record.status === 'last-season' && record.lastSeason !== null) {
     timeline.append(timelineEvent(`Season ${record.lastSeason}`, 'Named last season',
       `${record.name} retires to the porch when this season ends.`, 'is-last'));
@@ -163,7 +163,7 @@ function summarySection(record: DogFieldRecord): HTMLElement {
 
   if (record.places.length) {
     const places = node('div', '', 'dog-record-places');
-    places.append(node('h4', 'Grounds to remember'));
+    places.append(node('h4', 'Grounds hunted'));
     const list = node('ul', '', 'dog-record-place-list');
     for (const place of record.places) list.append(placeItem(record, place));
     places.append(list);
@@ -174,7 +174,7 @@ function summarySection(record: DogFieldRecord): HTMLElement {
   const partners = partnerText(record);
   if (partners) notes.append(node('p', partners, 'dog-record-partners'));
   notes.append(node('p', trainingText(record), 'dog-record-training'));
-  if (!record.working) notes.append(node('p', 'Retired dogs stay on the porch; the ground stays in the record.', 'dog-record-porch-note'));
+  if (!record.working) notes.append(node('p', 'Retired.', 'dog-record-porch-note'));
   notes.append(node('p', journalWindowText(record), 'dog-record-scope'));
   section.append(notes);
   return section;
@@ -240,9 +240,9 @@ function memoryCard(record: DogFieldRecord, day: DogRecordDay, usedPrints: Set<s
   const card = node('article', '', download ? 'dog-record-memory has-print' : 'dog-record-memory');
   const copy = node('div', '', 'dog-record-memory-copy');
   const isFirst = record.firstPoint?.huntNumber === day.huntNumber && record.firstPoint.areaId === day.areaId;
-  const kicker = isFirst ? `First point · ${day.areaName}`
-    : day.milestone ? `${cap(dogMilestoneLabel(day.milestone))} · ${day.areaName}`
-      : `From the field journal · ${day.areaName}`;
+  const kicker = isFirst ? 'First point'
+    : day.milestone ? cap(dogMilestoneLabel(day.milestone))
+      : 'A day from the journal';
   copy.append(node('p', kicker, 'dog-record-memory-kicker'));
   copy.append(node('h4', day.areaName));
   copy.append(node('p', `${day.dateLabel} · Hunt ${day.huntNumber}`, 'dog-record-memory-date'));
@@ -260,7 +260,7 @@ function memoryCard(record: DogFieldRecord, day: DogRecordDay, usedPrints: Set<s
     const link = node('a', '', 'dog-record-revisit');
     link.href = dogGroundHref(record.dogId, day.areaId);
     link.setAttribute('aria-label', `Revisit ${day.areaName} with ${record.name}`);
-    link.textContent = `Revisit ${day.areaName} with ${record.name} →`;
+    link.textContent = `Hunt ${day.areaName} again`;
     foot.append(link);
   }
   card.append(foot);
@@ -294,7 +294,7 @@ function daysSection(record: DogFieldRecord): HTMLElement | null {
   section.setAttribute('aria-label', `${record.name}'s days afield`);
   const head = node('header', '', 'dog-record-head');
   const title = node('div');
-  title.append(node('p', 'Days afield', 'eyebrow'), node('h3', `Field notes with ${record.name}`));
+  title.append(node('h3', 'Days afield'));
   const count = node('span', plural(record.days.length, 'journal day'), 'tag dog-record-count');
   head.append(title, count);
   section.append(head);
@@ -341,9 +341,7 @@ export function renderDogRecordEntry(career: Career, dogOrId: KennelDog | string
   open.id = 'prep-dog-record-open';
   open.title = entryDetail(record);
   open.setAttribute('aria-label', `Open ${record.name}'s field record`);
-  const arrow = node('span', '→', 'dog-record-open-arrow');
-  arrow.setAttribute('aria-hidden', 'true');
-  open.append(node('span', 'Field record', 'dog-record-open-title'), arrow);
+  open.append(node('span', 'Field record', 'dog-record-open-title'));
   open.addEventListener('click', () => openDogRecordDialog(career, record.dogId, open, options));
   return open;
 }
@@ -370,7 +368,7 @@ export function openDogRecordDialog(career: Career, dogId: string, opener?: HTML
   const header = node('header');
   const top = node('div', '', 'dog-record-dialog-top');
   const title = node('div', '', 'dog-record-dialog-title');
-  const heading = node('h2', `${record.name}'s field record`);
+  const heading = node('h2', record.name);
   heading.id = 'dog-record-dialog-title';
   const metaRow = node('div', '', 'dog-record-dialog-meta-row');
   const meta = node('p', `${record.breedName} · ${record.statusLabel}`, 'dog-record-dialog-meta');
@@ -452,7 +450,7 @@ export function openDogRecordDialog(career: Career, dogId: string, opener?: HTML
   const refreshRecord = (nextCareer: Career) => {
     currentCareer = nextCareer;
     record = buildDogRecord(currentCareer, dogId);
-    heading.textContent = `${record.name}'s field record`;
+    heading.textContent = record.name;
     meta.textContent = `${record.breedName} · ${record.statusLabel}`;
     body.setAttribute('aria-label', `${record.name}'s field record`);
     if (form) form.setAttribute('aria-label', `Rename ${record.name}`);

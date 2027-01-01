@@ -473,7 +473,7 @@ describe('Kennel field record presentation', () => {
       expect(link.getAttribute('aria-label')).toContain('with Maggie');
     }
 
-    expect(sections[1].textContent).toContain('Field notes with Maggie');
+    expect(sections[1].textContent).toContain('Days afield');
     expect(sections[1].textContent).toContain("Maggie's first point came at South Gate");
     expect(sections[1].textContent).toContain('After the hunt: Handled its points cleanly.');
     expect(sections[1].textContent).toContain('Solo');
@@ -512,7 +512,6 @@ describe('Kennel field record presentation', () => {
     };
     const sections = renderDogRecordSections(retired, 'dog-1') as unknown as FakeElement[];
     expect(sections[0].textContent).toContain('Retired to the porch');
-    expect(sections[0].textContent).toContain('Retired dogs stay on the porch; the ground stays in the record.');
     expect(links(sections[0])).toEqual([]);
     expect(links(sections[1])).toEqual([]);
     expect(classed(sections[0], 'dog-record-place').every(el => el.tagName === 'SPAN')).toBe(true);
@@ -521,8 +520,8 @@ describe('Kennel field record presentation', () => {
     const freshSections = renderDogRecordSections(fresh, 'dog-1') as unknown as FakeElement[];
     expect(freshSections).toHaveLength(1);
     expect(freshSections[0].textContent).toContain('First point');
-    expect(freshSections[0].textContent).toContain('Still ahead');
-    expect(freshSections[0].textContent).toContain('No hunts counted for Pip yet — the totals begin with the first recorded hunt.');
+    expect(freshSections[0].textContent).toContain('Still to come');
+    expect(freshSections[0].textContent).toContain('No hunts recorded for Pip yet.');
     expect(links(freshSections[0])).toEqual([]);
     expect(freshSections[0].textContent).not.toContain('Grounds to remember');
   });
@@ -559,7 +558,7 @@ describe('Kennel field record presentation', () => {
     expect(preparation).toContain('openDogRecordDialog(loadCareer(), dog.id, open)');
     expect(preparation).toContain('field record');
     expect(css).toContain('.dog-record-dialog-body.fit-tight');
-    expect(css).toContain('height:min(680px, calc(100dvh - 32px');
+    expect(css).toContain('height:min(760px,100dvh)');
     expect(css).toContain('@media (max-width:650px)');
   });
 });

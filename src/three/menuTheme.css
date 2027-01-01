@@ -1,16 +1,21 @@
-/* Shared menu palette. These tokens do not restyle the in-field HUD. */
+/* The look of everything outside the field: pictures of the grounds, condensed
+   woodtype lettering like a feed-store poster, and one colour, blaze orange,
+   for what is chosen and what to press. */
+@font-face { font-family:'League Gothic'; src:url('./fonts/league-gothic.woff2') format('woff2'); font-weight:400; font-style:normal; font-display:block; }
+@font-face { font-family:'National Park'; src:url('./fonts/national-park.woff2') format('woff2'); font-weight:200 800; font-style:normal; font-display:block; }
 :root {
-  --menu-forest:#20372d;
-  --menu-deep:#15291f;
-  --menu-panel:#2b4337;
-  --menu-paper:#f1edde;
-  --menu-paper-shade:#e7e2d2;
-  --menu-ink:#283b30;
-  --menu-muted:#627062;
-  --menu-light-muted:#bec9b6;
-  --menu-ochre:#dfbf7e;
-  --menu-line:#ffffff16;
-  --menu-radius:20px;
-  --menu-shadow:0 2px 4px #00000012,0 18px 60px #00000026,inset 0 1px #ffffff18;
-  --menu-serif:Georgia,'Times New Roman',serif;
+  --menu-ground:#17110c;
+  --menu-panel:#241b14;
+  --menu-raise:#31261c;
+  --menu-bone:#f7ecd8;
+  --menu-soft:#cdbfa8;
+  --menu-line:#f7ecd829;
+  --menu-blaze:#ff5a1f;
+  --menu-blaze-ink:#200e05;
+  --menu-brass:#e9b45f;
+  --menu-display:'League Gothic','Arial Narrow',Impact,sans-serif;
+  --menu-text:'National Park',system-ui,-apple-system,'Segoe UI',sans-serif;
+  /* A board cut to a point, as on a trail sign. */
+  --menu-sign:polygon(0 0,calc(100% - .42em) 0,100% 50%,calc(100% - .42em) 100%,0 100%);
+  --menu-focus:#fff6e2;
 }

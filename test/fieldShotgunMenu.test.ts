@@ -42,7 +42,7 @@ describe('field shotgun selection', () => {
     expect(m.data).toEqual({});
     expect(m.elements['shotgun-rack'].href).toBe('./shotguns3d.html?gun=over-under');
     expect(m.elements['shotgun-setting'].value).toBe('over-under');
-    expect(m.elements['shotgun-equipped'].textContent).toContain('2-shell capacity');
+    expect(m.elements['shotgun-equipped'].textContent).toContain('2 shells');
     expect(m.renderOnce).toHaveBeenCalledOnce();
   });
 

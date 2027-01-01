@@ -16,10 +16,10 @@ bindPadMenus();
 bindReducedMotionRoot();
 
 const descriptions: Record<string, { action: string; copy: string }> = {
-  'remington-870': { action: 'PUMP ACTION', copy: 'A ribbed walnut forend travels with the support hand to work the action. A single barrel sits above the magazine tube.' },
-  'semi-auto': { action: 'SEMIAUTOMATIC', copy: 'The signature humpback receiver meets a long walnut forend and single sighting rib. The bolt cycles while the support grip stays planted.' },
-  'over-under': { action: 'OVER / UNDER', copy: 'Modeled after the Beretta 686 Silver Pigeon: a slim silver action, engraved details and a curved walnut pistol grip beneath stacked barrels.' },
-  'side-by-side': { action: 'SIDE BY SIDE', copy: 'Modeled after Upland Gun Company’s RFM Venus: dark figured walnut, a straight English stock, rounded silver action, slender forend and paired triggers.' },
+  'remington-870': { action: 'Pump action', copy: 'A ribbed walnut forend travels with the support hand to work the action. A single barrel sits above the magazine tube.' },
+  'semi-auto': { action: 'Semiautomatic', copy: 'The signature humpback receiver meets a long walnut forend and single sighting rib. The bolt cycles while the support grip stays planted.' },
+  'over-under': { action: 'Over and under', copy: 'Modeled after the Beretta 686 Silver Pigeon: a slim silver action, engraved details and a curved walnut pistol grip beneath stacked barrels.' },
+  'side-by-side': { action: 'Side by side', copy: 'Modeled after Upland Gun Company’s RFM Venus: dark figured walnut, a straight English stock, rounded silver action, slender forend and paired triggers.' },
 };
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const viewport = el<HTMLDivElement>('viewport');
@@ -113,13 +113,11 @@ function chooseGun(id: string) {
   });
   scene.add(model.root);
   motion = 'ready'; elapsed = 0; reloadProgress = 0; phase.value = '0'; status.textContent = 'Ready';
-  el('gun-name').textContent = selected.name;
   el('stage-gun-name').textContent = selected.name;
-  el('stage-gun-number').textContent = `0${GUNS.indexOf(selected) + 1} / 04`;
   el('gun-description').textContent = descriptions[selected.id].copy;
   el('action-label').textContent = descriptions[selected.id].action;
-  el('capacity').textContent = `${selected.shells} shells`;
-  el('unlock').textContent = `Level ${selected.unlockLevel}`;
+  el('capacity').textContent = String(selected.shells);
+  el('unlock').textContent = selected.unlockLevel > 1 ? `Opens at level ${selected.unlockLevel}` : 'From the start';
   el('weight').textContent = weightLabel(selected.handling.weightKg);
   el('swing').textContent = selected.handling.swing;
   hulls.clear();
@@ -129,13 +127,9 @@ function chooseGun(id: string) {
   const url = new URL(location.href); url.searchParams.set('gun', selected.id); history.replaceState(null, '', url);
   invalidate();
 }
-GUNS.forEach((gun, i) => {
+GUNS.forEach(gun => {
   const button = document.createElement('button'); button.type = 'button'; button.dataset.gun = gun.id;
-  const number = document.createElement('span'); number.className = 'gun-number'; number.textContent = `0${i + 1}`;
-  const label = document.createElement('span'); label.className = 'gun-choice-label';
-  const name = document.createElement('strong'); name.textContent = gun.name;
-  const action = document.createElement('small'); action.textContent = descriptions[gun.id].action;
-  label.append(name, action); button.append(number, label); button.onclick = () => chooseGun(gun.id);
+  button.textContent = gun.name; button.onclick = () => chooseGun(gun.id);
   el('gun-choices').append(button);
 });
 for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]')) button.onclick = () => setView(button.dataset.view!);

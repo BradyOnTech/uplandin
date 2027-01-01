@@ -135,22 +135,17 @@ function extractMotionBlocks(css: string): { blocks: string[]; outside: string }
 
 describe('3D CSS follows the mirrored root state as well as the media fallback', () => {
   const expectedSelectors: Record<string, string[]> = {
-    'src/three/assists.css': ['.assist-chip', '.assist-switch-track', '.assist-switch-track::after'],
+    'src/three/assists.css': ['.assist-switch-track', '.assist-switch-track::after'],
     'src/three/audioMixer.css': ['.audio-mixer-switch', '.audio-mixer-switch::after'],
-    'src/three/cameraComfort.css': ['.camera-comfort *'],
     'src/three/field.css': ['#dog-locator', '#hit-marker.pop', 'button', '#field-dial-needle', '.field-wind-arrow', '.field-mark'],
-    'src/three/fieldJournalMenus.css': ['.field-notes-ledger .tailgate-print', '.field-notes-ledger .tailgate-print:hover'],
-    'src/three/fieldMenus.css': ['#field-overlay button', '#field-overlay a', '#hunt-summary button', '#field-map button', 'body #hunt-arrival button'],
+    'src/three/fieldMenus.css': ['.field-backdrop'],
     'src/three/falconry.css': ['.falconry-actions button', '.falconry-actions button:active'],
     'src/three/fitPager.css': ['.fit-dot'],
-    'src/three/home.css': ['a', 'button', 'a:active', 'button:active'],
-    'src/three/huntArrival.css': ['body #hunt-arrival button:active'],
-    'src/three/huntJournal.css': ['#hunt-journal-close', '#hunt-journal-close:active'],
-    'src/three/menuSelect.css': ['button.menu-select-trigger', 'button.menu-select-option', '.menu-select-chevron'],
+    'src/three/menuParts.css': ['a', 'button', 'a:active', 'button:active'],
+    'src/three/menuSelect.css': ['.menu-select-chevron'],
+    'src/three/menuStage.css': ['.stage-live'],
     'src/three/preparation.css': ['*', '*::before', '*::after'],
     'src/three/shotFeedback.css': ['#shot-callout.shot-cue.pop', '#hit-marker.shot-hit-marker.pop'],
-    'src/three/shotgunViewer.css': ['button', '.primary', 'button:active', '.primary:active'],
-    'src/three/signatureHuntCard.css': ['.sh-entry', '.sh-entry:active'],
   };
   const mediaPrefix = ':root:not([data-reduced-motion="full"])';
   const attrPrefix = ':root[data-reduced-motion="reduce"]';

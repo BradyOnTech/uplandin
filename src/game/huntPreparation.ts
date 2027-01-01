@@ -67,7 +67,7 @@ export function careerPreparation(career: Career): CareerPreparation {
       : needsHome ? 'Choose your home ground.'
       : !lead ? 'Choose a dog from your kennel.'
       : over ? 'Start the next season to hunt again.'
-      : !accessible ? `Travel unlocks with the truck at hunter level ${TRUCK_LEVEL}.`
+      : !accessible ? `Travel opens at level ${TRUCK_LEVEL}.`
       : !open ? `Season opens ${weekLabel(opensWeek)}.` : null;
     return { area, regionId: region.id, isHome, accessible, open, selectable: reason === null, reason,
       opensWeek, weeks: isHome ? HOME_HUNT_WEEKS : TRIP_HUNT_WEEKS, openSpeciesIds };

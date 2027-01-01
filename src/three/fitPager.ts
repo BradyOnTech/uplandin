@@ -94,7 +94,8 @@ export function fitPages(container: HTMLElement, options: FitPagerOptions): FitP
     show(current); renderNav();
     if (focus) {
       for (const section of pages[current] ?? []) {
-        const first = section.querySelector<HTMLElement>('button:not(:disabled),[href],input,select,[tabindex="0"]');
+        // In a set of choices the chosen one is the one to land on.
+        const first = section.querySelector<HTMLElement>('[role="radio"][aria-checked="true"]') ?? section.querySelector<HTMLElement>('button:not(:disabled),[href],input,select,[tabindex="0"]');
         if (!first) continue;
         // On a touch screen focusing a text box raises the keyboard over the page.
         if (first.matches('input:not([type]),input[type="text"]') && matchMedia('(pointer: coarse)').matches) {

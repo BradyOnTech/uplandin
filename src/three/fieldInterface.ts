@@ -1,3 +1,4 @@
+import { leaveFieldBackdrop } from './fieldBackdrop';
 import { bindFieldPad, mountPadSettings } from './fieldPad';
 import { padInUse } from './gamepad';
 import { PhotoMode, type PhotoHost } from './photoMode';
@@ -8,7 +9,6 @@ import { mountAudioMixer } from './audioMixer';
 import { mountCameraComfort } from './cameraComfort';
 import { fitPages, type FitPager } from './fitPager';
 import './fitPager.css';
-import './fieldJournalMenus.css';
 import { HuntArrivalController } from './huntArrivalController';
 import { arrivalDayLine, arrivalKitLine, arrivalRegionLabel } from './huntArrival';
 import { isFalconryPractice } from '../game/falconryPractice';
@@ -175,7 +175,6 @@ export class FieldInterface {
     this.regionLabel = arrivalRegionLabel(doctrine.region);
     const arrivalKicker = document.getElementById('field-arrival-kicker');
     if (arrivalKicker) arrivalKicker.textContent = this.regionLabel;
-    this.overlay.querySelector('.eyebrow')!.textContent=`UPLANDIN · ${doctrine.region}`;
     document.getElementById('field-description')!.textContent=doctrine.description;
     const species = [...new Set(landscape.area.speciesMix.map((share) => getSpecies(share.speciesId).name))];
     const speciesLine = document.getElementById('field-species');
@@ -192,7 +191,6 @@ export class FieldInterface {
       const instructions=document.getElementById('field-instructions')!;
       instructions.innerHTML=`
         <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-goshawk-move-title">
-          <p class="field-help-kicker">Goshawk · Move &amp; dog</p>
           <h4 id="help-goshawk-move-title">Work the field</h4>
           <dl class="field-help-keys">
             <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Walk</dd></div>
@@ -205,7 +203,6 @@ export class FieldInterface {
           </dl>
         </section>
         <section tabindex="0" class="field-help-card desktop-instructions" aria-labelledby="help-goshawk-hawk-title">
-          <p class="field-help-kicker">The goshawk</p>
           <h4 id="help-goshawk-hawk-title">Slip, recall, pick up</h4>
           <dl class="field-help-keys">
             <div><dt><kbd>Space</kbd></dt><dd>Slip the hawk at the flush</dd></div>
@@ -216,7 +213,6 @@ export class FieldInterface {
           <p class="field-help-small">Without mouse lock: drag to look, <kbd>Space</kbd> slips the hawk.</p>
         </section>
         <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-goshawk-touch-move-title">
-          <p class="field-help-kicker">01 · Goshawk touch</p>
           <h4 id="help-goshawk-touch-move-title">Walk, look &amp; whistle</h4>
           <dl class="field-help-keys">
             <div><dt><span class="help-mouse">Drag left</span></dt><dd>Walk; drag farther to run</dd></div>
@@ -226,7 +222,6 @@ export class FieldInterface {
           </dl>
         </section>
         <section tabindex="0" class="field-help-card touch-instructions" aria-labelledby="help-goshawk-touch-hawk-title">
-          <p class="field-help-kicker">02 · Goshawk touch</p>
           <h4 id="help-goshawk-touch-hawk-title">Slip, recall, pick up</h4>
           <dl class="field-help-keys">
             <div><dt><span class="help-mouse">Slip</span></dt><dd>Tap at the flush to slip the hawk</dd></div>
@@ -739,7 +734,7 @@ export class FieldInterface {
     select.value = gun.id;
     select.disabled = this.lostContext || this.complete || !!this.signatureCard;
     document.getElementById('shotgun-options')!.hidden = false;
-    document.getElementById('shotgun-equipped')!.textContent = `${gun.name} · ${gun.shells}-shell capacity`;
+    document.getElementById('shotgun-equipped')!.textContent = `${gun.shells} shells`;
     const rack = document.getElementById('shotgun-rack') as HTMLAnchorElement;
     rack.href = `./shotguns3d.html?gun=${encodeURIComponent(gun.id)}`;
     this.menuSelects?.sync();
@@ -824,9 +819,9 @@ export class FieldInterface {
     if (training) {
       document.getElementById('field-title')!.textContent = TRAINING_DRILLS[training.drill].name;
       document.getElementById('field-description')!.textContent = TRAINING_DRILLS[training.drill].description;
-      document.getElementById('field-species')!.textContent = 'TRAINING PIGEONS · PRACTICE BUMPERS';
-      document.getElementById('field-method')!.textContent = 'FOCUSED DOG WORK · QUAIL FIELDS';
-      this.enter.innerHTML = 'Begin training <span aria-hidden="true">↗</span>';
+      document.getElementById('field-species')!.textContent = 'Training pigeons and bumpers';
+      document.getElementById('field-method')!.textContent = 'Dog training · Quail Fields';
+      this.enter.innerHTML = 'Begin training';
       document.getElementById('end-hunt')!.textContent = 'End training';
       document.getElementById('field-guide-preferences')!.hidden = true;
       document.getElementById('field-instructions')!.innerHTML = '<p class="desktop-instructions"><kbd>W A S D</kbd> Walk · <kbd>Q</kbd> Recall · <kbd>Z</kbd> Whoa · <kbd>X</kbd> Hunt on · <kbd>C</kbd> Cast · <kbd>V</kbd> Hunt dead · <kbd>E</kbd> Drill action · <kbd>G</kbd> Look closer</p><p class="touch-instructions">Drag left to walk and right to look. Hold Look to study the dog. Whoa steadies the dog. Whistle recalls it. Dog ▸ opens Hunt on, This way, and Dead bird. Tap the drill button to throw, send, or start the next repetition.</p><p>Follow the instruction at the top of the field. Approach a point quietly; stay still when the dog delivers a bumper.</p><p class="field-tip">Completed work develops the selected skills. Clean handling matters more than speed.</p>';
@@ -847,6 +842,7 @@ export class FieldInterface {
     this.refreshArrivalInfo();
     if (!this.skipsArrival) this.arrival?.present();
     this.enter.hidden = false;
+    leaveFieldBackdrop();
     this.menuSelects?.sync();
     this.settlePager();
     const mapToggle=document.getElementById('field-map-toggle') as HTMLButtonElement|null;
@@ -872,15 +868,15 @@ export class FieldInterface {
     review.hidden = !prepared;
     review.setAttribute('aria-expanded', String(prepared && this.arrivalReviewExpanded));
     review.innerHTML = prepared && this.arrivalReviewExpanded
-      ? 'Back to arrival <span aria-hidden="true">−</span>'
-      : 'Hunt details <span aria-hidden="true">+</span>';
+      ? 'Close details'
+      : 'Hunt details';
     for (const id of ['field-arrival-kicker', 'field-arrival-day', 'field-arrival-kit']) {
       const element = document.getElementById(id);
       if (element) element.hidden = !(prepared && !this.arrivalReviewExpanded);
     }
     this.overlay.setAttribute?.('aria-label', prepared && !this.arrivalReviewExpanded ? `Arrival at ${this.areaName || 'the field'}` : 'Field menu');
     const preparation = document.getElementById('field-preparation');
-    if (preparation) preparation.textContent = prepared ? 'Back to preparation' : 'Hunt preparation';
+    if (preparation) preparation.textContent = prepared ? 'Change the hunt' : 'Leave for hunt setup';
   }
   private collapseArrivalReview(): void {
     this.arrivalReviewExpanded = false;
@@ -938,7 +934,7 @@ export class FieldInterface {
     this.refreshShotgunMenu();
     this.settlePager();
     document.getElementById('shotgun-status')!.textContent = '';
-    this.enter.innerHTML = 'Return to the field <span aria-hidden="true">↗</span>';
+    this.enter.innerHTML = 'Back to the field';
     this.enter.focus();
   }
   private resume(): void {

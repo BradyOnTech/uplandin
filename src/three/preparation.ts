@@ -30,11 +30,11 @@ import { saveTransferSection } from './saveTransfer';
 import { createPreparationMap } from './maps/preparationMap';
 import { enableOfflineHunts, requestOfflineUpdate, type OfflineUpdateState } from './offline';
 import { preparationInstalledEntry, rememberPreparationLaunch, preservePreparationDraft, consumePreparationDraft, discardPreparationDraft, type PreparationDraft } from './preparationOffline';
-import { propertyMenuArt } from './menuArt';
+import { createMenuStage } from './menuStage';
+import type { MenuLight } from './menuScenes';
+import type { MenuDogLook, MenuDogPose } from './menuDog';
 import { coatSwatch } from './dogs/coatSwatch';
-import { dogPortraits } from './dogs/dogPortrait';
 import { DEFAULT_DOG_STYLE, DOG_STYLE_KEY, DOG_STYLE_LABELS, DOG_STYLE_SELECTABLE, DOG_STYLES, effectiveDogStyle, preferredDogStyle, resolveDogStyle, saveDogStyle, type DogStyle } from './dogs/dogStyle';
-import type { DogPreview, PreviewDog, PreviewPose } from './dogPreview';
 import { fitPages, type FitPager } from './fitPager';
 import { menuMusicOnFirstGesture } from './menuMusic';
 import { createAssistsPanel } from './assistsPanel';
@@ -45,7 +45,7 @@ import { ASSIST_PRESETS, TRACKING_ASSISTS, effectiveGearTier, matchingPreset, ty
 import './fitPager.css';
 import { bindReducedMotionRoot } from './cameraComfort';
 import { bindPadMenus } from './padMenus';
-import { choosePhoneQuality, graphicsAdvice, graphicsChip, isPhone, isWeakChip, matchedQuality, PHONE_HIGH_ADVICE, phoneWantsHigh } from './graphicsChip';
+import { choosePhoneQuality, graphicsAdvice, isPhone, matchedQuality, PHONE_HIGH_ADVICE, phoneWantsHigh } from './graphicsChip';
 
 bindPadMenus();
 
@@ -62,20 +62,21 @@ bindReducedMotionRoot();
  */
 
 type Step = 'ground' | 'dog' | 'gear' | 'day';
-const STEPS: readonly { id: Step; label: string; eyebrow: string; title: string }[] = [
-  { id: 'ground', label: 'Ground', eyebrow: 'Where', title: 'Choose your ground' },
-  { id: 'dog', label: 'Dog', eyebrow: 'Who', title: 'Choose your dog' },
-  { id: 'gear', label: 'Gear', eyebrow: 'With what', title: 'Pick your gear' },
-  { id: 'day', label: 'Day', eyebrow: 'When', title: 'Set the day' },
+const STEPS: readonly { id: Step; label: string; title: string }[] = [
+  { id: 'ground', label: 'Ground', title: 'Choose your ground' },
+  { id: 'dog', label: 'Dog', title: 'Choose your dog' },
+  { id: 'gear', label: 'Gear', title: 'Pick your gear' },
+  { id: 'day', label: 'Day', title: 'Set the day' },
 ];
 const GUN_ACTIONS: Record<string, string> = { 'remington-870': 'Pump action', 'semi-auto': 'Semiautomatic', 'over-under': 'Over / under', 'side-by-side': 'Side by side' };
+/** Noon is drawn all but the same as morning, so it is not offered (a link may still ask for it). */
 const LIGHTS = [
-  { id: 'morning', label: 'Morning', detail: 'Birds near the roost sit tight' },
-  { id: 'noon', label: 'Noon', detail: 'High sun, bright cover' },
-  { id: 'evening', label: 'Evening', detail: 'Low sun · keep it at your back' },
+  { id: 'dawn', label: 'First light', detail: 'Long shadows. Birds on the roost sit tightest.' },
+  { id: 'morning', label: 'Morning', detail: 'Clear light. Birds still hold well.' },
+  { id: 'evening', label: 'Evening', detail: 'Low sun in the sky. Keep it at your back.' },
 ] as const;
 const STAT_LABELS: readonly [keyof BreedConfig['stats'], string][] = [['nose', 'Nose'], ['speed', 'Speed'], ['range', 'Range'], ['steadiness', 'Steadiness'], ['stamina', 'Stamina']];
-const POSES: readonly [PreviewPose, string][] = [['stand', 'Standing'], ['point', 'On point'], ['trot', 'Trotting'], ['run', 'Running']];
+const POSES: readonly [MenuDogPose, string][] = [['stand', 'Standing'], ['point', 'On point']];
 
 const root = document.getElementById('preparation')!;
 const installedEntry = preparationInstalledEntry(location.href, loadQuickConfig(), preferenceStorage());
@@ -102,11 +103,11 @@ let quality = params.get('quality') ?? readPreference('uplandin.3d.quality') ?? 
 if (!['auto', 'lite', 'high'].includes(quality)) quality = 'auto';
 // One art style for every dog while the house style is undecided.
 let dogStyle: DogStyle | null = resolveDogStyle(params.get('dogstyle')) ?? preferredDogStyle();
-let light = ['morning', 'noon', 'evening'].includes(params.get('tod') ?? '') ? params.get('tod')! : 'morning';
+let light = LIGHTS.some(l => l.id === params.get('tod')) ? params.get('tod')! : 'morning';
 let coat = params.get('coat') ?? undefined, controls = params.get('controls') ?? undefined;
 let message = '', addingDog = false, launching = false, updating = false, updateRequested = false;
 let groundView: 'scene' | 'atlas' = 'scene';
-let previewPose: PreviewPose = 'stand', compareStyles = false;
+let previewPose: MenuDogPose = 'stand';
 let puppyDraft: PreparationDraft['puppyDraft'] = { breedId: 'gsp', name: '', homeRegionId: career.homeRegionId ?? '' };
 const propertyDrafts: Record<string, { areaId: string; dropPointId: string }> = {
   quick: { areaId: quick.areaId, dropPointId: '' },
@@ -148,10 +149,8 @@ const updateStatus = node('p', '', 'help'); updateStatus.id = 'prep-update-statu
 const updateButton = button('Update game', () => { if (!updating && !launching) { updateRequested = true; requestOfflineUpdate(); } }, 'secondary');
 updateButton.id = 'prep-update'; updateButton.hidden = true;
 offlinePanel.append(offlineStatus, updateStatus, updateButton);
-const dogStage = node('div', '', 'dog-stage');
-const dogStageCanvas = node('div', '', 'dog-stage-canvas');
-dogStage.append(dogStageCanvas);
-let preview: DogPreview | null = null, previewState: 'idle' | 'loading' | 'live' | 'failed' = 'idle';
+// The scene stays while the screens over it change: the chosen ground in the chosen light, with the chosen dogs in it.
+const stage = createMenuStage(document.body, { quality: () => quality === 'lite' || quality === 'high' ? quality : matchedQuality() });
 const settingsDialog = node('dialog', '', 'prep-dialog'); settingsDialog.setAttribute('aria-labelledby', 'prep-settings-title');
 document.body.append(settingsDialog);
 
@@ -535,125 +534,56 @@ function styleFor(breedId: string): DogStyle { return effectiveDogStyle(modelFor
 function previewDogLabel(breedId: string, name?: string): string {
   return name?.trim() || getBreed(breedId).name;
 }
-function previewDogs(): PreviewDog[] {
+function previewDogs(): MenuDogLook[] {
   const { lead, second } = stagedDogs();
-  if (!lead) return [];
-  const model = modelForBreed(lead.breedId), coatId = resolveCoatFor(lead.breedId, lead.coatId);
-  if (compareStyles && DOG_STYLE_SELECTABLE) return DOG_STYLES.map(style => ({ breed: model, coat: coatId, style, label: DOG_STYLE_LABELS[style].label }));
-  const dogs: PreviewDog[] = [{ breed: model, coat: coatId, style: styleFor(lead.breedId), label: previewDogLabel(lead.breedId, lead.name), grown: lead.grown }];
-  if (second) dogs.push({ breed: modelForBreed(second.breedId), coat: resolveCoatFor(second.breedId, second.coatId), style: styleFor(second.breedId), label: previewDogLabel(second.breedId, second.name), grown: second.grown });
-  return dogs;
+  return [lead, second].filter((dog): dog is ChosenDog => !!dog).map(dog => ({
+    breed: modelForBreed(dog.breedId), coat: resolveCoatFor(dog.breedId, dog.coatId), style: styleFor(dog.breedId), grown: dog.grown }));
 }
-/** Update only the existing stage label while typing; never rerenders or remounts the preview. */
+/** Update only the name under the dog while typing; never rerenders. */
 function syncPreviewLabel(): void {
   if (mode !== 'career' || !needsSetup() && !addingDog) return;
-  const label = dogStage.querySelector<HTMLElement>('.dog-stage-labels .dog-stage-tag strong');
+  const label = document.querySelector<HTMLElement>('#prep-dog-caption strong');
   if (!label) return;
-  const text = previewDogLabel(puppyDraft.breedId, puppyDraft.name);
+  const text = puppyDraft.name.trim();
   if (label.textContent !== text) label.textContent = text;
+  label.parentElement!.hidden = !text;
 }
-function stageFallback(): void {
-  // A still portrait stands in when WebGL is unavailable or still loading.
-  dogStage.querySelector('.dog-stage-fallback')?.remove();
-  const { lead } = stagedDogs(); if (!lead) return;
-  const still = node('div', '', 'dog-stage-fallback');
-  const model = modelForBreed(lead.breedId);
-  still.append(node('span', getBreed(lead.breedId).name.split(' ').map(w => w[0]).join('').slice(0, 3), 'breed-monogram'));
-  const style = styleFor(lead.breedId), coatId = resolveCoatFor(lead.breedId, lead.coatId);
-  // The classic 2D hunt has its own sprites: show breed art only where it exists.
-  const sources = threeD ? dogPortraits(model, style, coatId, lead.grown).map(name => artUrl(`dogs/${name}`))
-    : isModeledBreed(lead.breedId) ? [artUrl(`dogs/${lead.breedId}`)] : [];
-  if (sources.length) cardArt(still, sources, 'dog-still');
-  dogStage.prepend(still);
+/** The ground behind the menus: the hunt's, or the home region being chosen for a first season. */
+function sceneGround(): string {
+  const home = mode === 'career' && needsSetup() ? OFFERED_REGIONS.find(region => region.id === puppyDraft.homeRegionId) : null;
+  return home ? regionAreas(home)[0]?.id ?? areaId : areaId;
 }
-function syncPreview(): void {
-  const showing = step === 'dog' && threeD;
-  dogStage.dataset.state = previewState;
-  if (!showing) { preview?.setActive(false); return; }
-  if (previewState === 'idle') {
-    previewState = 'loading'; dogStage.dataset.state = previewState; stageFallback();
-    import('./dogPreview').then(({ createDogPreview }) => {
-      try {
-        preview = createDogPreview(dogStageCanvas, { quality: quality === 'lite' || quality === 'high' ? quality : isWeakChip(graphicsChip()) ? 'lite' : undefined,
-          onReady: () => { previewState = 'live'; dogStage.dataset.state = previewState; } });
-        syncPreview();
-      } catch { previewState = 'failed'; dogStage.dataset.state = previewState; }
-    }).catch(() => { previewState = 'failed'; dogStage.dataset.state = previewState; });
-    return;
-  }
-  if (previewState === 'failed') { stageFallback(); return; }
-  if (!preview) return;
-  if (previewState !== 'live') stageFallback();
-  preview.setActive(true);
-  preview.show(previewDogs());
-  preview.setPose(previewPose);
+function syncScene(): void {
+  document.body.dataset.step = step; document.body.dataset.view = step === 'ground' ? groundView : 'scene';
+  document.body.classList.toggle('pup', (stagedDogs().lead?.grown ?? 1) < .5);
+  stage.scene({ area: sceneGround(), light: light as MenuLight });
+  stage.dogs(previewDogs(), step === 'dog' ? previewPose : 'point');
+  stage.settle();
 }
 
-function dogStagePanel(): HTMLElement {
-  const wrap = node('div', '', 'dog-stage-wrap');
-  dogStage.querySelectorAll('.dog-stage-overlay').forEach(el => el.remove());
-  const dogs = previewDogs();
-  const labels = node('div', '', 'dog-stage-overlay dog-stage-labels');
-  labels.dataset.count = String(dogs.length);
-  for (const d of dogs) {
-    const tag = node('span', '', 'dog-stage-tag');
-    tag.append(node('strong', d.label ?? ''), node('small', compareStyles ? DOG_STYLE_LABELS[d.style].detail : coatLabel(d.breed, d.coat)));
-    labels.append(tag);
-  }
-  const hint = node('p', 'Drag to turn', 'dog-stage-overlay dog-stage-hint');
-  if (threeD) dogStage.append(labels, hint);
-  else {
-    // No live model in the classic view: a portrait (or monogram) and the breed's strengths.
-    const lead = stagedDogs().lead;
-    dogStage.dataset.state = 'still'; stageFallback();
-    if (lead) {
-      const tag = node('div', '', 'dog-stage-overlay dog-stage-labels');
-      const label = node('span', '', 'dog-stage-tag'); label.append(node('strong', previewDogLabel(lead.breedId, lead.name)), node('small', capital(getBreed(lead.breedId).blurb)));
-      tag.append(label); dogStage.append(tag);
-      const stats = statBars(getBreed(lead.breedId)); stats.classList.add('stage-stats');
-      wrap.append(dogStage, stats); return wrap;
-    }
-  }
-  wrap.append(dogStage);
-  if (threeD) {
-    // Pose and style sit on the stage so the dog stays in view while they change.
-    const poses = node('div', '', 'dog-stage-overlay dog-stage-poses');
-    poses.append(radioGroup({ id: 'preview-pose', label: 'Preview pose', value: previewPose, className: 'segmented',
-      options: POSES.map(([id, label]) => ({ id, label: id === 'point' && dogs.length === 1 && isFlusher(dogs[0].breed) ? 'Sitting' : label })), onChange: value => { previewPose = value; } }));
-    dogStage.append(poses);
-    if (DOG_STYLE_SELECTABLE) {
-      // The art style sits on the stage with the poses, so the dog keeps the room.
-      const styles = node('div', '', 'dog-stage-overlay style-picker');
-      const current: string = compareStyles ? 'compare' : dogStyle ?? 'breed';
-      const group = radioGroup({ id: 'prep-dog-style', label: 'Dog art style', value: current, className: 'segmented',
-        options: [...DOG_STYLES.map(style => ({ id: style as string, label: DOG_STYLE_LABELS[style].label })), { id: 'compare', label: 'Compare' }],
-        onChange: value => {
-          if (value === 'compare') { compareStyles = true; return; }
-          compareStyles = false; dogStyle = value as DogStyle; saveDogStyle(dogStyle);
-        } });
-      group.title = compareStyles ? 'Both styles side by side. Pick one to use it for every dog.'
-        : dogStyle ? 'Art style for every dog in the field.' : `No style chosen yet: the GSP shows ${DEFAULT_DOG_STYLE.gsp} and the setter ${DEFAULT_DOG_STYLE['english-setter']}.`;
-      styles.append(group);
-      dogStage.append(styles);
-    }
-  }
-  return wrap;
+/** Over the scene on the Dog step: who it is, how it stands, and a hand to turn it. */
+function dogBoard(board: HTMLElement): void {
+  const { lead, second } = stagedDogs(); if (!lead) return;
+  // A kennel dog is known by name. An unnamed one is already named by its breed in the list.
+  const caption = node('div', '', 'dog-caption'); caption.id = 'prep-dog-caption'; caption.hidden = !lead.name?.trim();
+  caption.append(node('strong', lead.name?.trim() ?? ''), node('span', [getBreed(lead.breedId).name, coatLabel(lead.breedId, lead.coatId), second ? `with ${previewDogLabel(second.breedId, second.name)}` : null].filter(Boolean).join(' · ')));
+  const poses = radioGroup({ id: 'preview-pose', label: 'How the dog stands', value: previewPose, className: 'segmented board-switch',
+    options: POSES.map(([id, label]) => ({ id, label: id === 'point' && isFlusher(lead.breedId) ? 'Sitting' : label })), onChange: value => { previewPose = value; } });
+  const turn = node('div', '', 'dog-turn'); turn.title = 'Drag to turn the dog';
+  let last: number | null = null;
+  turn.addEventListener('pointerdown', event => { last = event.clientX; turn.setPointerCapture(event.pointerId); });
+  turn.addEventListener('pointermove', event => { if (last === null) return; stage.turn((event.clientX - last) * .011); last = event.clientX; });
+  for (const type of ['pointerup', 'pointercancel']) turn.addEventListener(type, () => { last = null; });
+  board.append(turn, caption, poses);
 }
 
 function breedCards(id: string, value: string, onChange: (breedId: string) => void, disabled = false, breeds = breedChoices()): HTMLElement {
-  // Seven dogs are too many to each carry their own bars: the chosen one's stand beneath them all.
-  const cards = radioGroup({ id, label: 'Breed', value, className: threeD ? 'breed-cards' : 'breed-list',
+  const cards = radioGroup({ id, label: 'Breed', value, className: 'roster',
     options: breeds.map(breed => ({ id: breed.id, label: `${breed.name}, ${breed.blurb}`, disabled: disabled && breed.id !== value,
-      build: el => {
-        const head = node('span', '', 'choice-head');
-        // A small phone shows the short name.
-        const name = node('strong', ''); name.append(node('span', breed.name, 'breed-full'), node('span', shortBreed(breed.id), 'breed-short'));
-        head.append(name, node('small', capital(breed.blurb)));
-        el.append(head);
-      } })),
+      build: el => { el.append(node('strong', shortBreed(breed.id))); } })),
     onChange });
-  if (!threeD) return cards;
-  const picker = node('div', '', 'breed-picker'); picker.append(cards, node('p', `${capital(getBreed(value).blurb)}.`, 'breed-note'), statBars(getBreed(value)));
+  const chosen = getBreed(value), picker = node('div', '', 'breed-picker');
+  picker.append(cards, node('p', `${chosen.name}. ${capital(chosen.blurb)}.`, 'breed-note'), statBars(chosen));
   return picker;
 }
 function coatSwatches(id: string, breedId: string, value: string | undefined, onChange: (coatId: string) => void): HTMLElement {
@@ -703,7 +633,7 @@ function kennelLinks(slot: HTMLElement, lead: KennelDog): void {
   const quickItem = node('li');
   const quickLink = node('a', '', 'prep-dog-link'); quickLink.id = 'prep-quick-second-dog-link'; quickLink.href = quickSecondDogHref();
   quickLink.append(node('span', 'Quick Hunt · Second dog', 'prep-dog-link-kicker'),
-    node('strong', 'Try a second dog in Quick Hunt →', 'prep-dog-link-title'),
+    node('strong', 'Try a second dog in Quick Hunt', 'prep-dog-link-title'),
     node('span', 'Opens Quick Hunt’s Dog step at Second dog. Choosing a bracemate is up to you; Quick Hunt has no unlock gate and leaves your career kennel alone.', 'prep-dog-link-copy'));
   if (quick.huntingMethod === 'goshawk') {
     quickLink.append(node('span', 'Your saved Quick method is Goshawk, which hunts with one dog. The Dog step explains switching to Shotgun on Gear; nothing changes until you choose it.', 'prep-dog-link-note'));
@@ -716,7 +646,7 @@ function kennelLinks(slot: HTMLElement, lead: KennelDog): void {
   const trainingItem = node('li');
   const trainingLink = node('a', '', 'prep-dog-link'); trainingLink.id = 'prep-honor-practice-link'; trainingLink.href = honorPracticeHref(lead.id);
   trainingLink.append(node('span', 'Training Grounds · Honor a point', 'prep-dog-link-kicker'),
-    node('strong', `Practice “${TRAINING_DRILLS.honoring.name}” with ${lead.name} →`, 'prep-dog-link-title'),
+    node('strong', `Practice “${TRAINING_DRILLS.honoring.name}” with ${lead.name}`, 'prep-dog-link-title'),
     node('span', `${TRAINING_DRILLS.honoring.description} Opens Training Grounds with the drill and ${lead.name} selected for practice.`, 'prep-dog-link-copy'),
     node('span', `Career training credits up to ${TRAINING_WEEKLY_SKILL_XP} skill XP and ${TRAINING_WEEKLY_DOG_XP} dog XP per dog each career week. ${lead.name} has ${budget.skillXp.toFixed(1)} skill XP and ${budget.dogXp} dog XP left this week. Opening spends no time and awards nothing until you finish a session; practice never advances the calendar.`, 'prep-dog-link-note'));
   trainingItem.append(trainingLink); if (!isFlusher(lead.breedId)) list.append(trainingItem);
@@ -724,9 +654,6 @@ function kennelLinks(slot: HTMLElement, lead: KennelDog): void {
 }
 
 function dogStep(panel: HTMLElement): HTMLElement {
-  // The stage stays in view while compact groups of choices page beside it.
-  const stage = dogStagePanel(); stage.dataset.fitIgnore = '';
-  panel.append(stage);
   const choices = node('div', '', 'dog-pages');
   const preparation = careerPreparation(career);
   const linksSlot = node('div', '', 'prep-dog-links');
@@ -763,7 +690,7 @@ function dogStep(panel: HTMLElement): HTMLElement {
     options: [{ id: 'none', label: 'Hunt one dog' }, { id: 'brace', label: 'Add a second dog' }],
     onChange: value => updateQuick({ breed2Id: value === 'none' ? 'none' : quick.breedId === 'gsp' ? 'english-setter' : 'gsp' }) }));
   if (quick.breed2Id !== 'none') {
-    brace.append(radioGroup({ id: 'prep-breed2', label: 'Second dog breed', value: quick.breed2Id, className: breedChoices().length > 5 && threeD ? 'segmented wide breed-segments' : 'segmented wide',
+    brace.append(radioGroup({ id: 'prep-breed2', label: 'Second dog breed', value: quick.breed2Id, className: 'segmented wrap',
       options: breedChoices().map(b => ({ id: b.id, label: b.name, build: (el: HTMLButtonElement) => { el.append(node('span', threeD ? shortBreed(b.id).replace('English ', '') : shortBreed(b.id))); } })), onChange: value => updateQuick({ breed2Id: value }) }));
     if (threeD) brace.append(coatSwatches('prep-coat2', quick.breed2Id, quick.coat2Id, value => updateQuick({ coat2Id: value })));
   }
@@ -804,7 +731,7 @@ function careerDogs(choices: HTMLElement, linksSlot: HTMLElement): void {
     panel.append(renderDogDevelopment(lead));
     // The training drills are all built on a point.
     if (!isFlusher(lead.breedId)) {
-      const train = node('a', `Train ${lead.name} →`, 'training-link'); train.href = `./training3d.html?mode=career&trainee=${encodeURIComponent(lead.id)}`; panel.append(train);
+      const train = node('a', `Train ${lead.name}`, 'training-link'); train.href = `./training3d.html?mode=career&trainee=${encodeURIComponent(lead.id)}`; panel.append(train);
     }
     choices.append(panel);
     kennelLinks(linksSlot, lead);
@@ -925,15 +852,13 @@ function dogForm(container: HTMLElement, first: boolean): void {
       if (first) capturePuppyName();
       puppyDraft = { ...puppyDraft, breedId: value, coatId: undefined };
       // A first season is learned over a point; a flusher joins a pointing dog.
-    }, false, first ? breedChoices().filter(b => !isFlusher(b.id)) : breedChoices()),
-    first ? `Optional — current look: ${puppyLookSummary()}.` : undefined);
+    }, false, first ? breedChoices().filter(b => !isFlusher(b.id)) : breedChoices()));
   if (first) breed.dataset.pagerLabel = 'Breed';
   const coat = threeD ? field(first ? 'Coat (optional)' : 'Coat',
     coatSwatches('puppy-coat', puppyDraft.breedId, puppyDraft.coatId, value => {
       if (first) capturePuppyName();
       puppyDraft = { ...puppyDraft, coatId: value };
-    }),
-    first ? `Optional — current look: ${puppyLookSummary()}.` : undefined) : null;
+    })) : null;
   if (coat && first) coat.dataset.pagerLabel = 'Coat';
   const home = first && careerPreparation(career).needsHome ? homeRegionField() : null;
   if (home) home.dataset.pagerLabel = 'Home region';
@@ -976,15 +901,9 @@ function firstSeason(choices: HTMLElement, needsDog: boolean): void {
   intro.dataset.pagerLabel = 'Start';
   // A kennel that has all retired carries on with a new pup.
   const carryingOn = needsDog && career.kennel.some(isRetired);
-  intro.append(node('p', 'A HUNTING LIFE', 'eyebrow'), node('h3', carryingOn ? 'A new pup' : 'Your first season'),
+  intro.append(node('h3', carryingOn ? 'A new pup' : 'Your first season'),
     node('p', carryingOn ? 'Your old dogs are on the porch. Name a young dog to carry on.'
       : needsDog ? 'Name a young dog to grow with you, and choose the home region whose season you want to follow.' : 'Choose the home region whose season you want to follow.', 'help'));
-  if (needsDog) {
-    const look = node('p', '', 'puppy-look-summary');
-    look.id = 'puppy-look-summary';
-    look.textContent = `Optional breed & coat: ${puppyLookSummary()}.`;
-    intro.append(look);
-  }
   choices.append(intro);
   if (needsDog) { dogForm(choices, true); porch(choices); return; }
   const home = homeRegionField(); home.dataset.pagerLabel = 'Home region';
@@ -999,96 +918,72 @@ function firstSeason(choices: HTMLElement, needsDog: boolean): void {
 
 /* --------------------------------------------------------------- the ground */
 
-/** Short clues shared with the Home ground index, shown on picker cards when room permits. */
-const GROUND_CARD_CUES: Readonly<Record<string, string>> = {
-  'quail-fields': 'Plum thickets & covey rises',
-  'pheasant-coverts': 'Heavy cover & close flushes',
-  'sharptail-prairie': 'Big skies & open country',
-  'chukar-ridge': 'High benches & rimrock',
+/** The hand-built grounds, and what each is like. */
+const GROUND_CUES: Readonly<Record<string, string>> = {
+  'quail-fields': 'Plum thickets and covey rises',
+  'pheasant-coverts': 'Heavy cover and close flushes',
+  'sharptail-prairie': 'Big skies and open country',
+  'chukar-ridge': 'High benches and rimrock',
 };
 
-function groundStep(panel: HTMLElement): void {
+function groundStep(panel: HTMLElement, board: HTMLElement): void {
   const preparation = careerPreparation(career);
   const rows = mode === 'career' ? preparation.areas : OFFERED_AREAS.map(area => ({ area, selectable: true, reason: null as string | null, isHome: false }));
-  // The hand-built properties lead with their art; the rest follow as a list.
-  const groundOptions = (subset: typeof rows, featured: boolean) => subset.map(row => ({ id: row.area.id,
+  const groundOptions = (subset: typeof rows) => subset.map(row => ({ id: row.area.id,
     label: `${row.area.name}, ${regionOfArea(row.area.id).name}${row.selectable ? '' : `. ${row.reason ?? ''}`}`,
     disabled: mode === 'quick' && !row.selectable,
     build: (el: HTMLButtonElement) => {
-      const region = regionOfArea(row.area.id);
-      if (featured) { const art = node('span', '', 'ground-thumb'); const src = propertyMenuArt(row.area.id); if (src) cardArt(art, [src], 'ground-thumb-art'); el.append(art); }
-      else { const chip = node('span', '', 'region-chip'); chip.dataset.region = region.id; chip.setAttribute('aria-hidden', 'true'); el.append(chip); }
-      const head = node('span', '', 'choice-head');
-      head.append(node('strong', row.area.name), node('small', featured ? region.name : `${region.name} · ${row.area.speciesMix.map(sp => getSpecies(sp.speciesId).name).slice(0, 2).join(', ')}`));
-      el.append(head);
-      const cue = featured ? GROUND_CARD_CUES[row.area.id] : undefined;
-      if (cue) el.append(node('span', cue, 'ground-cue'));
-      if (mode === 'career' && row.isHome) el.append(node('span', 'Home', 'tag'));
-      if (mode === 'career' && !row.selectable) { el.classList.add('unavailable'); el.append(node('span', row.reason ?? 'Unavailable', 'choice-note')); }
+      el.append(node('strong', row.area.name));
+      const home = mode === 'career' && row.isHome ? 'Home. ' : '';
+      if (mode === 'career' && !row.selectable) { el.classList.add('unavailable'); el.append(node('small', home + (row.reason ?? 'Unavailable'), 'choice-note')); }
+      else el.append(node('small', home + (GROUND_CUES[row.area.id] ?? regionOfArea(row.area.id).name)));
     } }));
-  const featuredRows = rows.filter(row => propertyMenuArt(row.area.id)), otherRows = rows.filter(row => !propertyMenuArt(row.area.id));
+  const featuredRows = rows.filter(row => GROUND_CUES[row.area.id]), otherRows = rows.filter(row => !GROUND_CUES[row.area.id]);
   const onArea = (value: string) => { areaId = value; dropPointId = ''; if (mode === 'quick') updateQuick({ areaId: value }); };
   const grounds = node('div', '', 'ground-row');
-  grounds.append(radioGroup({ id: 'prep-area', label: 'Featured grounds', value: areaId, className: 'ground-cards', options: groundOptions(featuredRows, true), onChange: onArea }));
+  grounds.append(radioGroup({ id: 'prep-area', label: 'Ground', value: areaId, className: 'roster roster-tall', options: groundOptions(featuredRows), onChange: onArea }));
   if (otherRows.length) {
-    // The other properties open in a picker rather than growing the page.
     const chosenOther = otherRows.find(row => row.area.id === areaId);
-    const more = button('', () => openMoreGround(otherRows, groundOptions(otherRows, false), onArea), `ground-more${chosenOther ? ' chosen' : ''}`);
-    more.id = 'prep-more-ground'; more.setAttribute('aria-haspopup', 'dialog');
-    const head = node('span', '', 'choice-head');
-    head.append(node('strong', chosenOther ? chosenOther.area.name : 'More ground'), node('small', chosenOther ? `${regionOfArea(chosenOther.area.id).name} · change` : `${otherRows.length} more properties`));
-    more.append(node('span', chosenOther ? '✓' : '+', 'ground-more-mark'), head);
-    grounds.append(more);
+    const more = button(chosenOther ? `${chosenOther.area.name} · change` : `${otherRows.length} more properties`, () => openMoreGround(otherRows, groundOptions(otherRows), onArea), 'secondary ground-more');
+    more.id = 'prep-more-ground'; more.setAttribute('aria-haspopup', 'dialog'); grounds.append(more);
   }
   panel.append(grounds);
   const area = getArea(areaId), doctrine = huntingDoctrine(area.id);
   const entry = preparation.areas.find(a => a.area.id === areaId)!;
   const speciesIds = mode === 'career' ? entry.openSpeciesIds : area.speciesMix.map(s => s.speciesId);
   const detail = node('section', '', 'ground-detail'); detail.id = 'prep-ground-detail'; detail.dataset.groundView = groundView;
-  const top = node('div', '', 'ground-detail-top');
-  const title = node('div');
-  title.append(node('p', doctrine.region.toUpperCase(), 'eyebrow'), node('h3', area.name), node('p', speciesIds.length ? speciesIds.map(id => getSpecies(id).name).join(' · ') : 'Season currently closed', 'property-species'));
+  const facts = node('dl', '', 'facts'), fact = (name: string, value: string) => { const row = node('div'); row.append(node('dt', name), node('dd', value)); facts.append(row); };
+  fact('Birds', speciesIds.length ? speciesIds.map(id => getSpecies(id).name).join(', ') : 'Season closed');
   const limits = limitsLabel(area.id, speciesIds);
-  if (challenge === 'loaded') title.append(node('p', 'Preserve day · no daily limit', 'property-limit'));
-  else if (limits) title.append(node('p', `Daily limit · ${limits}`, 'property-limit'));
-  const tabs = radioGroup({ id: 'prep-show', label: 'Property view', value: groundView, className: 'segmented',
-    options: [{ id: 'scene', label: 'The ground' }, { id: 'atlas', label: 'Atlas' }], onChange: value => { groundView = value; } });
-  top.append(title, tabs); detail.append(top);
-  const view = node('div', '', 'ground-view'), notes = node('div', '', 'ground-notes');
-  detail.append(view, notes);
-  if (groundView === 'scene') {
-    const hero = node('div', '', 'property-hero'); const art = propertyMenuArt(area.id); if (art) cardArt(hero, [art], 'property-art');
-    view.append(hero);
-  } else {
-    const mapStage = node('div', '', 'map-stage'); mapStage.style.setProperty('--map-aspect', String(area.world.w / area.world.h));
-    const map = node('div', '', 'property-map'); map.setAttribute('aria-label', `${area.name} terrain and truck entries`);
-    let atlas = atlases.get(area.id);
-    if (!atlas) { atlas = createPreparationMap(area); if (atlases.size >= 2) atlases.delete(atlases.keys().next().value!); atlases.set(area.id, atlas); }
-    atlas.setAttribute('role', 'img'); atlas.setAttribute('aria-label', `Survey of ${area.name}: cover, contours and paths`); map.append(atlas);
-    const north = node('span', 'N ↑', 'map-north'); north.setAttribute('aria-hidden', 'true'); map.append(north);
-    area.dropPoints.forEach((drop, i) => {
-      const marker = button(String(i + 1), () => { dropPointId = drop.id; render(`map-drop-${drop.id}`); }, 'map-entry');
-      marker.id = `map-drop-${drop.id}`; marker.setAttribute('aria-label', `Truck entry ${i + 1}: ${drop.name}`); marker.setAttribute('aria-pressed', String(drop.id === dropPointId));
-      const x = (drop.position.x - area.world.x) / area.world.w, y = (drop.position.y - area.world.y) / area.world.h;
-      marker.style.left = `calc(${x * 100}% + ${30 - 60 * x}px)`; marker.style.top = `calc(${y * 100}% + ${30 - 60 * y}px)`; map.append(marker);
-    });
-    mapStage.append(map); view.append(mapStage);
-  }
-  // The decision first (where the truck stops), then the reading.
-  notes.append(field('Truck entry', radioGroup({ id: 'prep-drop', label: 'Truck entry', value: dropPointId, className: 'segmented wrap',
-    options: area.dropPoints.map((drop, i) => ({ id: drop.id, label: `${i + 1}. ${drop.name}` })), onChange: value => { dropPointId = value; } })));
+  if (challenge === 'loaded') fact('Daily limit', 'None on a preserve day'); else if (limits) fact('Daily limit', limits);
+  const drops = field('Truck entry', radioGroup({ id: 'prep-drop', label: 'Truck entry', value: dropPointId, className: 'segmented wrap',
+    options: area.dropPoints.map((drop, i) => ({ id: drop.id, label: `${i + 1}. ${drop.name}` })), onChange: value => { dropPointId = value; } }));
+  detail.append(facts, drops);
+  board.append(radioGroup({ id: 'prep-show', label: 'Show', value: groundView, className: 'segmented board-switch',
+    options: [{ id: 'scene', label: 'Field' }, { id: 'atlas', label: 'Map' }], onChange: value => { groundView = value; } }));
   const approach = node('div', '', 'property-approach');
-  approach.append(node('p', 'THE APPROACH', 'eyebrow'), node('h4', doctrine.method.toLowerCase().replace(/(^| · )([a-z])/g, (_, gap: string, letter: string) => gap + letter.toUpperCase())), node('p', doctrine.description));
-  const tip = node('p', doctrine.tip, 'field-advice');
-  approach.append(tip);
-  notes.append(approach);
-  panel.append(detail);
+  approach.append(node('p', doctrine.description), node('p', doctrine.tip, 'field-advice'));
+  panel.append(detail, approach);
+  if (groundView !== 'atlas') return;
+  const mapStage = node('div', '', 'map-stage'); mapStage.style.setProperty('--map-aspect', String(area.world.w / area.world.h));
+  const map = node('div', '', 'property-map'); map.setAttribute('aria-label', `${area.name} terrain and truck entries`);
+  let atlas = atlases.get(area.id);
+  if (!atlas) { atlas = createPreparationMap(area); if (atlases.size >= 2) atlases.delete(atlases.keys().next().value!); atlases.set(area.id, atlas); }
+  atlas.setAttribute('role', 'img'); atlas.setAttribute('aria-label', `Survey of ${area.name}: cover, contours and paths`); map.append(atlas);
+  const north = node('span', 'N', 'map-north'); north.setAttribute('aria-hidden', 'true'); map.append(north);
+  area.dropPoints.forEach((drop, i) => {
+    const marker = button(String(i + 1), () => { dropPointId = drop.id; render(`map-drop-${drop.id}`); }, 'map-entry');
+    marker.id = `map-drop-${drop.id}`; marker.setAttribute('aria-label', `Truck entry ${i + 1}: ${drop.name}`); marker.setAttribute('aria-pressed', String(drop.id === dropPointId));
+    const x = (drop.position.x - area.world.x) / area.world.w, y = (drop.position.y - area.world.y) / area.world.h;
+    marker.style.left = `calc(${x * 100}% + ${30 - 60 * x}px)`; marker.style.top = `calc(${y * 100}% + ${30 - 60 * y}px)`; map.append(marker);
+  });
+  mapStage.append(map); board.append(mapStage);
 }
 
 function openMoreGround(rows: { area: { id: string; name: string } }[], options: RadioOption<string>[], onArea: (value: string) => void): void {
   const dialog = node('dialog', '', 'prep-dialog more-ground-dialog'); dialog.setAttribute('aria-labelledby', 'more-ground-title');
   const header = node('header'); const title = node('div');
-  title.append(node('p', 'MORE GROUND', 'eyebrow'), node('h2', `${rows.length} more properties`)); title.querySelector('h2')!.id = 'more-ground-title';
+  title.append(node('h2', 'More ground')); title.querySelector('h2')!.id = 'more-ground-title';
   const close = button('Close', () => dialog.close(), 'secondary');
   header.append(title, close);
   const body = node('div', '', 'prep-dialog-body');
@@ -1126,7 +1021,7 @@ function hawkCard(): HTMLElement {
   return card;
 }
 
-function gearStep(panel: HTMLElement): void {
+function gearStep(panel: HTMLElement, board: HTMLElement): void {
   const preparation = careerPreparation(career);
   if (mode === 'quick') {
     const method = field('How you hunt', radioGroup({ id: 'prep-method', label: 'Hunting method', value: quick.huntingMethod ?? 'shotgun', className: 'segmented wide',
@@ -1141,19 +1036,14 @@ function gearStep(panel: HTMLElement): void {
   } else {
     const unlocked = new Set((mode === 'career' ? preparation.availableGuns : GUNS).map(g => g.id));
     const current = mode === 'career' ? gunId : quick.gunId;
-    const guns = field('Shotgun', radioGroup({ id: 'prep-gun', label: 'Shotgun', value: current, className: 'gun-cards',
+    const gunLine = (gun: GunConfig) => `${GUN_ACTIONS[gun.id] ?? 'Sporting shotgun'} · ${gun.shells} shells`;
+    const guns = field('Shotgun', radioGroup({ id: 'prep-gun', label: 'Shotgun', value: current, className: 'roster',
       options: GUNS.map((gun: GunConfig) => ({ id: gun.id, label: `${gun.name}, ${gun.shells} shells${unlocked.has(gun.id) ? '' : `, unlocks at hunter level ${gun.unlockLevel}`}`, disabled: !unlocked.has(gun.id),
-        build: el => {
-          const art = node('span', '', 'gun-portrait'); art.append(node('span', GUN_ACTIONS[gun.id] ?? 'Shotgun', 'gun-art-fallback'));
-          cardArt(art, [artUrl(`guns/${gun.id}`)], 'gun-art');
-          const head = node('span', '', 'choice-head');
-          head.append(node('strong', gun.name), node('small', `${GUN_ACTIONS[gun.id] ?? 'Sporting shotgun'} · ${gun.shells} shells · ${gun.chokes.map(c => c.name.toLowerCase()).join(' / ')}`));
-          el.append(art, head);
-          if (!unlocked.has(gun.id)) el.append(node('span', `Hunter level ${gun.unlockLevel}`, 'tag locked'));
-        } })),
+        build: el => { el.append(node('strong', gun.name), node('small', unlocked.has(gun.id) ? gunLine(gun) : `Opens at level ${gun.unlockLevel}`)); } })),
       onChange: value => { if (mode === 'career') gunId = value; else updateQuick({ gunId: value }); } }));
-    const rack = link('Gun rack ↗', `./shotguns3d.html?gun=${encodeURIComponent(current)}`, 'text-link field-aside'); rack.target = '_blank'; rack.rel = 'noopener';
-    guns.querySelector('.field-label')?.after(rack);
+    const rack = link('See it in the gun rack', `./shotguns3d.html?gun=${encodeURIComponent(current)}`, 'text-link field-aside'); rack.target = '_blank'; rack.rel = 'noopener';
+    guns.append(rack);
+    const art = node('div', '', 'gun-board'); cardArt(art, [artUrl(`guns/${current}`)], 'gun-art'); board.append(art);
     guns.classList.add('gear-guns'); panel.append(guns);
   }
   // Difficulty is the hunter's kit: tracking collar, map, sight picture.
@@ -1176,11 +1066,9 @@ function advanceCalendar(kind: PreparationCalendarKind, focusId: string): void {
 }
 
 function dayStep(panel: HTMLElement): void {
-  panel.append(field('Light', radioGroup({ id: 'prep-light', label: 'Light', value: light, className: 'light-cards',
-    options: LIGHTS.map(l => ({ id: l.id, label: `${l.label}, ${l.detail}`, build: el => {
-      el.append(node('span', '', `light-swatch light-${l.id}`));
-      const h = node('span', '', 'choice-head'); h.append(node('strong', l.label), node('small', l.detail)); el.append(h);
-    } })), onChange: value => { light = value; } })));
+  panel.append(field('Light', radioGroup({ id: 'prep-light', label: 'Light', value: light, className: 'roster',
+    options: LIGHTS.map(l => ({ id: l.id, label: `${l.label}, ${l.detail}`, build: el => { el.append(node('strong', l.label), node('small', l.detail)); } })),
+    onChange: value => { light = value; } })));
   if (mode === 'quick') {
     const conditions = node('div', '', 'day-conditions');
     conditions.append(field('Weather', radioGroup({ id: 'prep-weather', label: 'Weather', value: quick.weather, className: 'segmented wrap',
@@ -1189,17 +1077,17 @@ function dayStep(panel: HTMLElement): void {
       options: WIND_CHOICES.map(id => ({ id, label: id === 'random' ? 'Any' : capital(id) })), onChange: value => updateQuick({ wind: value as QuickConfig['wind'] }) })));
     panel.append(conditions);
   } else panel.append(node('p', 'Weather and bird behaviour follow your career season.', 'help'));
-  panel.append(field('Challenge', radioGroup({ id: 'prep-challenge', label: 'Challenge', value: challenge, className: 'challenge-cards',
+  panel.append(field('Challenge', radioGroup({ id: 'prep-challenge', label: 'Challenge', value: challenge, className: 'roster roster-small',
     options: (Object.entries(HUNT_CHALLENGES) as [HuntChallenge, (typeof HUNT_CHALLENGES)[HuntChallenge]][])
       .filter(([id]) => mode !== 'career' || id !== 'loaded').map(([id, c]) => ({ id, label: `${c.label}. ${c.description}`,
-      build: el => { const h = node('span', '', 'choice-head'); h.append(node('strong', c.label), node('small', c.description)); el.append(h); } })),
+      build: el => { el.append(node('strong', c.label), node('small', c.description)); } })),
     onChange: value => { challenge = preparationChallenge(mode, parseHuntChallenge(value)); challengeDrafts[mode] = challenge; } })));
   if (mode === 'career') {
     const preparation = careerPreparation(career), calendar = preparation.calendarAction;
     const entry = preparation.areas.find(a => a.area.id === areaId)!;
     if (calendar) {
       const season = node('section', '', 'season-panel');
-      season.append(node('h3', 'The season ahead', 'field-label'), node('p', `${dateLabel(career.date)} · ${entry.selectable ? `${entry.isHome ? 'Home hunt' : 'Hunting trip'} · ${entry.weeks} week${entry.weeks === 1 ? '' : 's'} afield` : entry.reason ?? ''}`, 'help'));
+      season.append(node('h3', 'The season ahead', 'field-label'), node('p', `${capital(dateLabel(career.date))} · ${entry.selectable ? `${entry.isHome ? 'Home hunt' : 'Hunting trip'} · ${entry.weeks} week${entry.weeks === 1 ? '' : 's'} afield` : entry.reason ?? ''}`, 'help'));
       const advance = button(calendar.label, () => advanceCalendar(calendar.kind, 'prep-calendar'), 'secondary'); advance.id = 'prep-calendar'; season.append(advance); panel.append(season);
     }
   }
@@ -1221,7 +1109,7 @@ function summaries(): Record<Step, { value: string; detail: string }> {
     ground: onboardingGround ?? { value: area.name, detail: mode === 'career' && entry && !entry.selectable ? entry.reason ?? '' : drop.name },
     dog: { value: dogValue, detail: dogDetail },
     gear: { value: goshawk() ? loadHawk().name : gun?.name ?? 'Shotgun', detail: goshawk() ? 'Goshawk, from the fist' : `${gun?.shells ?? 0} shells · ${kitLabel(earnedTier)}` },
-    day: { value: capital(light), detail: [mode === 'quick' && quick.weather !== 'random' ? capital(quick.weather) : null, HUNT_CHALLENGES[challenge].label].filter(Boolean).join(' · ') },
+    day: { value: LIGHTS.find(l => l.id === light)?.label ?? capital(light), detail: [mode === 'quick' && quick.weather !== 'random' ? capital(quick.weather) : null, HUNT_CHALLENGES[challenge].label].filter(Boolean).join(' · ') },
   };
 }
 function syncLaunchSummary(): void {
@@ -1247,7 +1135,7 @@ onHuntAssists(() => syncLaunchSummary());
 function openSettings(opener: HTMLElement): void {
   settingsDialog.replaceChildren();
   const header = node('header');
-  const heading = node('div'); heading.append(node('p', 'PLAY YOUR WAY', 'eyebrow'));
+  const heading = node('div');
   const title = node('h2', 'Settings'); title.id = 'prep-settings-title'; heading.append(title);
   const close = button('Close', () => settingsDialog.close(), 'secondary'); header.append(heading, close);
   const body = node('div', '', 'prep-dialog-body');
@@ -1308,12 +1196,12 @@ function render(focusId?: string): void {
   root.dataset.step = step; root.dataset.mode = mode;
 
   const header = node('header', '', 'prep-header');
-  const brand = link('', './home3d.html', 'brand'); brand.setAttribute('aria-label', 'Uplandin home'); brand.append(node('strong', 'UPLANDIN'), node('span', 'Plan your hunt'));
+  const brand = link('Uplandin', './home3d.html', 'brand'); brand.setAttribute('aria-label', 'Back to the title');
   const modes = radioGroup({ id: 'mode', label: 'Hunt mode', value: mode, className: 'mode-switch',
     options: [{ id: 'quick', label: 'Quick hunt' }, { id: 'career', label: 'Career' }],
     onChange: value => {
       propertyDrafts[mode] = { areaId, dropPointId }; challengeDrafts[mode] = challenge;
-      mode = value; message = ''; addingDog = false; compareStyles = false; career = loadCareer();
+      mode = value; message = ''; addingDog = false; career = loadCareer();
       challenge = preparationChallenge(mode, challengeDrafts[mode]); challengeDrafts[mode] = challenge;
       ({ areaId, dropPointId } = propertyDrafts[mode]);
       if (needsSetup()) step = 'dog';
@@ -1325,56 +1213,48 @@ function render(focusId?: string): void {
   nav.append(journal, settings);
   header.append(brand, modes, nav);
 
-  const main = node('main', '', 'prep-main');
-  const rail = node('nav', '', 'prep-rail'); rail.setAttribute('aria-label', 'Hunt preparation steps');
-  const status = node('p', mode === 'career' ? `${dateLabel(career.date)} · Hunter level ${career.hunter.level} · ${career.hunts} hunt${career.hunts === 1 ? '' : 's'}` : 'Quick hunt · everything unlocked', 'rail-status');
-  rail.append(status);
+  const main = node('main', '', 'prep-main'), board = node('aside', '', 'prep-board');
+  board.setAttribute('aria-label', 'The hunt you are planning');
+  const steps = node('nav', '', 'prep-steps'); steps.setAttribute('aria-label', 'Hunt preparation steps');
   const list = node('ol', '', 'step-list');
   const s = summaries();
-  STEPS.forEach((info, i) => {
+  STEPS.forEach(info => {
     const item = node('li');
     const locked = onboarding && info.id !== 'dog';
     const b = button('', () => showStep(info.id), 'step-button'); b.id = `prep-view-${info.id}`; b.dataset.stepSummary = info.id;
     if (info.id === step) b.setAttribute('aria-current', 'step');
     if (locked) { b.disabled = true; b.title = 'Choose your first dog and home ground first.'; }
-    b.append(node('span', String(i + 1).padStart(2, '0'), 'step-index'));
-    const text = node('span', '', 'step-text');
-    text.append(node('span', info.label, 'step-label'), node('strong', s[info.id].value), node('small', s[info.id].detail));
-    b.append(text);
-    if (info.id === 'dog' && threeD) { const chip = chosenDogs().lead; if (chip) b.append(swatch(chip.breedId, chip.coatId, 'coat-swatch step-swatch')); }
+    b.append(node('span', info.label, 'step-label'), node('strong', s[info.id].value));
+    b.setAttribute('aria-label', `${info.label}: ${[s[info.id].value, s[info.id].detail].filter(Boolean).join(', ')}`);
     item.append(b); list.append(item);
   });
-  rail.append(list);
-  const featuredSlot = node('div', '', 'prep-rail-slot');
-  featuredSlot.id = 'prep-featured-slot'; featuredSlot.dataset.slot = 'featured-hunt'; featuredSlot.hidden = true;
-  rail.append(featuredSlot);
-  renderSignatureHuntEntry(featuredSlot, { active: mode === 'quick' && !onboarding && !goshawk() });
-  if (mode === 'career' && !onboarding) {
-    const outlook = hunterCareerProgress(career), panel = node('div', '', 'career-outlook');
-    panel.id = 'prep-career-outlook'; panel.setAttribute('aria-label', 'Hunter progress');
-    panel.append(node('p', outlook.progress ? `${outlook.progress.remaining} XP to hunter level ${outlook.progress.nextLevel}` : 'Maximum hunter level reached', 'progress-label'));
-    if (outlook.progress) panel.append(experienceBar(outlook.progress, 'Hunter'));
-    if (outlook.nextUnlock) panel.append(node('p', `Level ${outlook.nextUnlock.level}: ${outlook.nextUnlock.labels.join(' · ')}`, 'progress-detail'));
-    rail.append(panel);
-  }
-  main.append(rail);
+  steps.append(list);
 
   const content = node('section', '', 'prep-step'); content.setAttribute('aria-labelledby', 'prep-step-title');
   const info = STEPS.find(x => x.id === step)!, index = STEPS.indexOf(info);
-  const head = node('div', '', 'step-head');
-  const titleWrap = node('div');
-  const title = node('h1', info.title); title.id = 'prep-step-title'; title.tabIndex = -1;
-  titleWrap.append(node('p', `${String(index + 1).padStart(2, '0')} · ${info.eyebrow.toUpperCase()}`, 'eyebrow'), title);
-  head.append(titleWrap);
-  content.append(head);
+  const title = node('h1', info.title, 'menu-unseen'); title.id = 'prep-step-title'; title.tabIndex = -1;
+  content.append(title);
   const notice = node('p', message, 'prep-message'); notice.id = 'preparation-message'; notice.setAttribute('role', 'status'); notice.tabIndex = -1; notice.hidden = !message;
   content.append(notice);
   const panel = node('div', '', `step-panel step-${step}`); panel.id = `prep-${step}-panel`;
   let pagerHost: HTMLElement = panel;
-  if (step === 'ground') groundStep(panel);
-  else if (step === 'dog') pagerHost = dogStep(panel);
-  else if (step === 'gear') gearStep(panel);
+  if (step === 'ground') groundStep(panel, board);
+  else if (step === 'dog') { pagerHost = dogStep(panel); dogBoard(board); }
+  else if (step === 'gear') gearStep(panel, board);
   else dayStep(panel);
+  if (step === 'ground' && !onboarding) {
+    const featured = node('div'); featured.id = 'prep-featured-slot'; featured.hidden = true;
+    renderSignatureHuntEntry(featured, { active: mode === 'quick' && !goshawk() });
+    if (!featured.hidden) panel.append(featured);
+    if (mode === 'career') {
+      const outlook = hunterCareerProgress(career), standing = node('section', '', 'career-outlook');
+      standing.id = 'prep-career-outlook'; standing.setAttribute('aria-label', 'Hunter progress');
+      standing.append(node('p', outlook.progress ? `${outlook.progress.remaining} XP to hunter level ${outlook.progress.nextLevel}` : 'Top hunter level reached', 'progress-label'));
+      if (outlook.progress) standing.append(experienceBar(outlook.progress, 'Hunter'));
+      if (outlook.nextUnlock) standing.append(node('p', `Level ${outlook.nextUnlock.level} opens ${outlook.nextUnlock.labels.join(', ')}`, 'progress-detail'));
+      panel.append(standing);
+    }
+  }
   const pagerNav = node('div', '', 'step-pager'); pagerNav.hidden = true;
   content.append(panel, pagerNav); main.append(content);
 
@@ -1388,23 +1268,23 @@ function render(focusId?: string): void {
   const openerFullDate = openerAction ? dateLabel({ season: career.date.season, week: entry.opensWeek }) : '';
   if (onboarding) {
     if (preparation.needsDog) {
-      outing.append(node('small', 'FIRST SEASON SETUP'), node('strong', 'Name & home region'),
-        node('span', `Required: name and home region. Optional: breed & coat — ${puppyLookSummary()}.`));
+      outing.append(node('small', 'First season'), node('strong', 'Name & home region'),
+        node('span', puppyLookSummary()));
     } else {
-      outing.append(node('small', 'HOME GROUND'), node('strong', 'Choose a home region'),
+      outing.append(node('small', 'Home ground'), node('strong', 'Choose a home region'),
         node('span', 'Home hunts take one week; trips take two weeks.'));
     }
   } else {
     const where = `${area.name} · ${(area.dropPoints.find(d => d.id === dropPointId) ?? area.dropPoints[0]).name}`;
     const timingOnly = mode === 'career' && !onboarding && entry.accessible && !entry.open && !seasonOver(career.date);
     const openerWeeks = entry.opensWeek - career.date.week;
-    const timing = mode !== 'career' ? 'YOUR NEXT OUTING · QUICK HUNT'
+    const timing = mode !== 'career' ? 'Quick hunt'
       : !entry.open
-        ? !entry.accessible ? 'TRAVEL LOCKED'
-          : seasonOver(career.date) ? `OPENS SEASON ${career.date.season + 1} · ${weekLabel(entry.opensWeek).toUpperCase()}`
-          : timingOnly ? `OPENS IN ${openerWeeks} WEEK${openerWeeks === 1 ? '' : 'S'} · ${weekLabel(entry.opensWeek).toUpperCase()}`
-          : `YOUR NEXT OUTING · ${entry.weeks} WEEK${entry.weeks === 1 ? '' : 'S'}`
-        : `YOUR NEXT OUTING · ${entry.weeks} WEEK${entry.weeks === 1 ? '' : 'S'}`;
+        ? !entry.accessible ? 'Too far to travel yet'
+          : seasonOver(career.date) ? `Opens season ${career.date.season + 1}, ${weekLabel(entry.opensWeek)}`
+          : timingOnly ? `Opens in ${openerWeeks} week${openerWeeks === 1 ? '' : 's'}, ${weekLabel(entry.opensWeek)}`
+          : `${dateLabel(career.date)} · hunter level ${career.hunter.level} · ${entry.weeks} week${entry.weeks === 1 ? '' : 's'} afield`
+        : `${dateLabel(career.date)} · hunter level ${career.hunter.level} · ${entry.weeks} week${entry.weeks === 1 ? '' : 's'} afield`;
     outing.append(node('small', timing), node('strong', where));
     if (!timingOnly) {
       const detail = node('span', mode === 'career' && entry.reason ? entry.reason : [s.dog.value, s.gear.value, s.day.value].join(' · ')); detail.id = 'launch-detail';
@@ -1431,13 +1311,13 @@ function render(focusId?: string): void {
   } else if (openerAction) {
     start.dataset.action = 'hunt-opener';
     start.dataset.openerDate = openerFullDate;
-    start.append(node('span', `Hunt the opener · ${openerDate}`, 'opener-hunt-label'),
-      node('span', `Advances calendar to ${openerFullDate} and opens this hunt`, 'opener-hunt-detail'));
+    start.append(node('span', 'Hunt the opener', 'opener-hunt-label'),
+      node('span', `Skips ahead to ${openerDate}`, 'opener-hunt-detail'));
     start.setAttribute('aria-label', `Hunt the opener: advances the calendar to ${openerFullDate} and opens this prepared hunt.`);
     start.title = `Advances the calendar to ${openerFullDate} and opens this prepared hunt.`;
   } else {
     start.dataset.action = mode === 'quick' ? 'quick-field' : 'head-to-field';
-    start.append(node('span', 'Head to the field', 'start-long'), node('span', 'Hunt', 'start-short'), node('span', ' ↗')); start.setAttribute('aria-label', 'Head to the field');
+    start.append(node('span', 'Head to the field', 'start-long'), node('span', 'Hunt', 'start-short')); start.setAttribute('aria-label', 'Head to the field');
   }
   const unavailable = mode === 'career' && !onboarding && !entry.selectable && !openerAction;
   start.dataset.unavailable = String(unavailable); start.disabled = launching || updating || unavailable;
@@ -1445,27 +1325,19 @@ function render(focusId?: string): void {
   const stepNav = node('div', '', 'step-nav');
   if (!onboarding && index > 0) {
     const previous = STEPS[index - 1];
-    const back = button(`‹ ${previous.label}`, () => showStep(previous.id, true), 'secondary step-back'); back.id = 'prep-previous-step';
+    const back = button(previous.label, () => showStep(previous.id, true), 'secondary step-back'); back.id = 'prep-previous-step';
     back.setAttribute('aria-label', `Back to ${previous.label.toLowerCase()}`); stepNav.append(back);
   }
   if (!onboarding && index < STEPS.length - 1) {
     const nextInfo = STEPS[index + 1];
-    const next = button(`Next: ${nextInfo.label} ›`, () => showStep(nextInfo.id, true), 'secondary next-step'); next.id = 'prep-next-step';
+    const next = button(nextInfo.label, () => showStep(nextInfo.id, true), 'secondary next-step'); next.id = 'prep-next-step';
     stepNav.append(next);
-  }
-  let openerShortcut: HTMLButtonElement | null = null;
-  if (openerAction) {
-    openerShortcut = button('Skip to the opener only', () => advanceCalendar('opener', 'prep-start'), 'secondary opener-shortcut');
-    openerShortcut.id = 'prep-opener-shortcut';
-    openerShortcut.title = `Advance the calendar to ${openerFullDate} without launching.`;
-    openerShortcut.setAttribute('aria-label', `Skip to the opener: advance the calendar to ${openerFullDate} without opening the hunt.`);
   }
   const launchActions = node('div', '', 'launch-actions');
   launchActions.append(stepNav);
-  if (openerShortcut) launchActions.append(openerShortcut);
   launchActions.append(start);
   footer.append(outing, launchActions);
-  root.append(header, main, footer);
+  root.append(header, steps, main, board, footer);
 
   stepPager?.dispose();
   const pagerKey = step === 'dog'
@@ -1499,7 +1371,7 @@ function render(focusId?: string): void {
   // On narrow phones the ground picker is a deliberate scroll panel; keep the
   // chosen card in view after a selection or keyboard move re-renders it.
   if (step === 'ground') revealGroundSelection();
-  syncPreview();
+  syncScene();
 }
 
 function finishLaunch(href: string): void {
@@ -1516,12 +1388,10 @@ function finishLaunch(href: string): void {
   if (controls) url.searchParams.set('controls', controls);
   rememberPreparationLaunch(currentDraft(), preferenceStorage());
   discardPreparationDraft(draftStorage());
-  preview?.setActive(false);
+  stage.setActive(false);
   launching = true;
-  for (const id of ['prep-start', 'prep-opener-shortcut']) {
-    const control = document.getElementById(id) as HTMLButtonElement | null;
-    if (control) control.disabled = true;
-  }
+  const start = document.getElementById('prep-start') as HTMLButtonElement | null;
+  if (start) start.disabled = true;
   location.assign(url.href);
 }
 
@@ -1555,8 +1425,7 @@ function launch(opener = false): void {
 window.addEventListener('storage', event => {
   if (event.key === CAREER_KEY && mode === 'career') { refreshFromCareer(); message = 'Your career changed in another tab. Review your setup before heading out.'; render(); }
 });
-window.addEventListener('pagehide', event => { if (!event.persisted) { preview?.dispose(); preview = null; previewState = 'idle'; } });
-window.addEventListener('pageshow', event => { if (event.persisted) { launching = false; render(); } });
+window.addEventListener('pageshow', event => { if (event.persisted) { launching = false; stage.setActive(true); render(); } });
 render();
 enableOfflineHunts({ canReload: () => !launching && updateRequested && preservePreparationDraft(location.href, currentDraft(), draftStorage()),
   onUpdateState: offlineUpdateState });

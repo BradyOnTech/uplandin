@@ -77,7 +77,7 @@ function toggle(label: string, value: () => boolean, set: (on: boolean) => void)
 export function createAssistsPanel(options: Options = {}): HTMLElement {
   const root = el('section', `assists-panel${options.compact ? ' compact' : ''}`);
   if (options.title) {
-    root.append(el('p', 'field-section-kicker', 'DIFFICULTY'), el('h3', 'assists-title', options.title));
+    root.append(el('h3', 'assists-title', options.title));
   }
   const earned = options.earnedTier ?? null;
   const apply = (next: HuntAssists) => setHuntAssists(next);

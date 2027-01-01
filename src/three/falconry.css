@@ -9,16 +9,16 @@
 #falconry-controls {
   position:fixed;z-index:12;bottom:22px;left:calc(50% + 48px);transform:translateX(-50%);
   display:flex;align-items:center;gap:12px;box-sizing:border-box;width:max-content;max-width:min(680px,calc(100vw - 420px));
-  padding:6px 7px 6px 14px;background:rgba(24,31,26,.72);color:#f2eedb;border-radius:9px;
-  font:13px/1.35 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+  padding:6px 7px 6px 14px;background:#17110cb8;color:var(--menu-bone);
+  font:600 15px/1.35 var(--menu-text);font-variant-numeric:tabular-nums;
 }
 #falconry-status {text-wrap:pretty;}
 .falconry-actions {display:flex;flex:none;gap:5px;}
-.falconry-actions button {min-height:32px;padding:4px 10px;border:1px solid #d3d9ba2b;border-radius:6px;background:#515e46;color:#fff9e8;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:transform .14s ease,background-color .14s ease;}
+.falconry-actions button {min-height:32px;padding:4px 10px;border:0;border-radius:0;background:#f7ecd826;color:var(--menu-bone);font:inherit;font-size:15px;white-space:nowrap;cursor:pointer;transition:transform .14s ease,background-color .14s ease;}
 .falconry-actions button[hidden] {display:none;}
 .falconry-actions button:active {transform:scale(.96);}
-.falconry-actions button:focus-visible {outline:2px solid #e3daaa;outline-offset:3px;}
-.falconry-actions button kbd { margin-left:5px; font-size:10px; }
+.falconry-actions button:focus-visible {outline:2px solid var(--menu-focus);outline-offset:3px;}
+.falconry-actions button kbd { margin-left:5px; font-size:12px; }
 body:has(#field-overlay:not([hidden])) #falconry-controls,
 .field-paused #falconry-controls,.field-map-open #falconry-controls,
 body:has(#hunt-summary:not([hidden])) #falconry-controls {display:none;}
@@ -26,20 +26,20 @@ body:has(#hunt-summary:not([hidden])) #falconry-controls {display:none;}
 @media(max-width:1200px) { #falconry-controls {left:50%;max-width:calc(100vw - 32px);bottom:104px;} }
 @media(max-height:550px) {
   .falconry-hunt #controls {display:none;}
-  #falconry-controls {bottom:10px;max-width:calc(100vw - 260px);font-size:12px;}
+  #falconry-controls {bottom:10px;max-width:calc(100vw - 260px);font-size:14px;}
 }
 
 /* Out with the hawk: the hunter's compass, dog bearings and key list describe
  * a view the player is not in. */
-#falconry-cut {position:fixed;inset:0;z-index:1;background:#0d120f;pointer-events:none;}
+#falconry-cut {position:fixed;inset:0;z-index:1;background:#17110c;pointer-events:none;}
 .falconry-flight-view #hunt-hud,.falconry-flight-view #controls,.falconry-flight-view #reticle,
 .falconry-flight-view #dog-callout {visibility:hidden;}
 
 body.touch-controls-active #falconry-controls { left:auto;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));transform:none;flex-direction:column;align-items:flex-end;gap:7px;max-width:min(330px,46vw);padding:0;background:none; }
 body.touch-controls-active .falconry-actions { gap:7px;flex-wrap:wrap;justify-content:flex-end; }
-body.touch-controls-active .falconry-actions button { min-height:46px;min-width:76px;padding:7px 12px;background:rgba(68,80,59,.9);touch-action:none;user-select:none;-webkit-touch-callout:none; }
+body.touch-controls-active .falconry-actions button { min-height:46px;min-width:76px;padding:7px 12px;background:#31261ce6;touch-action:none;user-select:none;-webkit-touch-callout:none; }
 body.touch-controls-active .falconry-actions button kbd { display:none; }
-body.touch-controls-active #falconry-status { font-size:12px;padding:5px 10px;border-radius:7px;background:rgba(24,31,26,.72); }
+body.touch-controls-active #falconry-status { font-size:14px;padding:5px 10px;background:#17110cb8; }
 body.touch-controls-active.falconry-hunt #touch-controls { left:max(24px,env(safe-area-inset-left));right:auto;bottom:158px;grid-template-columns:82px; }
 body.touch-controls-active.falconry-hunt #touch-look-guide { left:47%;bottom:196px;right:auto; }
 @media (max-height:550px) {

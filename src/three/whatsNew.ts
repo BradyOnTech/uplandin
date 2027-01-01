@@ -74,9 +74,8 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
 
   const dialog = node('dialog', '', 'home-dialog home-news'); dialog.setAttribute('aria-labelledby', 'home-news-title');
   const header = node('header'); const titles = node('div');
-  const eyebrow = node('p', '', 'home-eyebrow');
   const title = node('h2', `Version ${build.version}`); title.id = 'home-news-title';
-  titles.append(eyebrow, title);
+  titles.append(title);
   const close = button('Close', () => dialog.close(), 'home-dialog-close');
   header.append(titles, close);
   const content = node('div', '', 'home-dialog-content home-news-content');
@@ -186,7 +185,7 @@ export function mountWhatsNew(footer: HTMLElement, onPublished: () => void = () 
 
   function open(next: Mode, from?: HTMLElement): void {
     mode = next; opener = from;
-    eyebrow.textContent = mode === 'updated' ? 'JUST UPDATED' : 'WHAT’S NEW';
+    title.textContent = mode === 'updated' ? `Updated to ${build.version}` : `Version ${build.version}`;
     const releases = mode === 'updated' ? unseen : build.releases;
     const runs = readingRuns(releases).map(run => {
       const section = node('section', '', run.day ? 'home-news-day' : 'home-news-day home-news-more');

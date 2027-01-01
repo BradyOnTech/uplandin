@@ -132,8 +132,8 @@ export function renderSignatureHuntEntry(
   link.append(node('span', 'sh-entry-objective', summary.objective));
   link.append(factsList(entryFacts(summary), 'sh-facts sh-entry-facts'));
   const foot = node('span', 'sh-entry-foot');
-  foot.append(node('span', 'sh-entry-stampcopy', stamp ? stampLine(stamp) : 'No clean stamp yet'));
-  foot.append(node('span', 'sh-entry-go', 'Hunt the card ↗'));
+  foot.append(node('span', 'sh-entry-stampcopy', stamp ? stampLine(stamp) : 'No clean limit yet'));
+  foot.append(node('span', 'sh-entry-go', 'Hunt it'));
   link.append(foot);
   container.replaceChildren(link);
   container.hidden = false;
@@ -146,8 +146,6 @@ export function renderSignatureHuntEntry(
  */
 export function applySignatureHuntField(overlay: HTMLElement, summary: SignatureHuntSummary): void {
   overlay.dataset.signatureHunt = summary.id;
-  const eyebrow = overlay.querySelector<HTMLElement>('.field-menu-heading > .eyebrow');
-  if (eyebrow) eyebrow.textContent = 'UPLANDIN · FEATURED HUNT';
   const title = overlay.querySelector<HTMLElement>('#field-title');
   if (title) title.textContent = summary.title;
   const description = overlay.querySelector<HTMLElement>('#field-description');
@@ -169,7 +167,7 @@ export function applySignatureHuntField(overlay: HTMLElement, summary: Signature
     card.append(node('p', 'sh-field-objective', summary.objective));
     card.append(factsList(setupFacts(summary), 'sh-facts sh-field-facts'));
     const stamp = signatureHuntStamp(readSignatureHuntStamps(browserStorage()), summary.id);
-    card.append(node('p', stamp ? 'sh-field-stamp has-stamp' : 'sh-field-stamp', stamp ? `Clean limit stamp · ${stampLine(stamp)}` : 'Clean limit stamp not yet earned · no score is saved until a clean limit is brought to hand.'));
+    card.append(node('p', stamp ? 'sh-field-stamp has-stamp' : 'sh-field-stamp', stamp ? stampLine(stamp) : 'No clean limit yet.'));
     // A section of #field-panel-hunt in its own right, beside the primary
     // setup grid so the journal pager can page the card on short screens.
     if (primary) primary.after(card);
@@ -218,10 +216,10 @@ export function applySignatureHuntField(overlay: HTMLElement, summary: Signature
 }
 
 const VERDICT_HEADINGS: Record<SignatureHuntVerdict, string> = {
-  'clean-limit': 'A clean limit.',
-  'blemished-limit': 'A limit with a mark.',
-  'short-bag': 'The limit is still out there.',
-  'in-progress': 'The card is still in play.',
+  'clean-limit': 'A clean limit',
+  'blemished-limit': 'A limit, not a clean one',
+  'short-bag': 'Short of the limit',
+  'in-progress': 'Still hunting',
 };
 
 function verdictCopy(score: SignatureHuntSettlement['score']): string {
@@ -285,7 +283,7 @@ export function renderSignatureHuntResult(
 
     const stampRow = node('div', 'sh-result-stamp');
     const stampCopy = node('div', 'sh-stamp-copy');
-    stampCopy.append(node('p', 'sh-stamp-title', 'Field-journal clean stamp'));
+    stampCopy.append(node('p', 'sh-stamp-title', 'Clean limit recorded'));
     stampCopy.append(node('p', 'sh-stamp-line', stampLine(settlement.stamp)));
     const note = node('p', settlement.persisted ? 'sh-stamp-note' : 'sh-stamp-note is-warning',
       settlement.persisted ? 'Saved in this browser profile. The best clean time and count will be here when you return.' : settlement.storageNote ?? 'The stamp is kept for this visit only.');
