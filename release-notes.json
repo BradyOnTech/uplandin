@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "b726ea9",
+      "notes": [
+        "Phones now always use the graphics made for phones. Some were set to the computer version, which ran very slowly and made the phone hot",
+        "On a phone the picture starts a little softer and sharpens once the game is running smoothly"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "bfee014",
       "notes": [
         "A performance recording now takes a picture of the field when you pause, and says what each layer of cover drew and at which level of detail"
