@@ -3,6 +3,13 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "bfee014",
+      "notes": [
+        "A performance recording now takes a picture of the field when you pause, and says what each layer of cover drew and at which level of detail"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "346e7f6",
       "notes": [
         "If the game runs badly, pause and press Record performance, then play on. It sends how the hunt ran so it can be fixed",
