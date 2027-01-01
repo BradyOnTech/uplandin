@@ -9,6 +9,7 @@ import { NearTurfSystem } from './groundKit/nearTurf';
 import { bindFieldPageLifecycle } from './pageLifecycle';
 import { enableOfflineHunts, prepareInstalledHuntUrl } from './offline';
 import { createPerformanceCapture, type PerformanceCapture } from './performanceCapture';
+import { mountPlayRecording } from './playRecording';
 import { shotAssistancePreference, shotSightPicture, touchSensitivity, usesTouchControls } from './inputMode';
 import { prepareHuntUrl } from '../game/huntSeed';
 import { canonicalSignatureHuntUrl } from '../game/signatureHunt';
@@ -440,6 +441,21 @@ engine.start(fieldInterface.loading).then((started) => {
     fieldInterface.ready();
     enableOfflineHunts({ canReload: () => fieldInterface.canApplyOfflineUpdate(),
       onUpdateState: state => fieldInterface.offlineUpdateState(state) });
+    if (!params.has('capture')) mountPlayRecording({
+      engine,
+      hunt: () => {
+        const h = engine.ctx.get<Hunt3DSystem>('hunt3d'), { birds, downed } = h.huntState();
+        let flushed = 0;
+        for (const bird of birds) if (bird.state !== 'hidden') flushed++;
+        return { dog: h.dog().state, flushed, downed };
+      },
+      about: () => ({
+        area: landscape.area.id, drop: landscape.dropPoint.id, seed: params.get('seed'), play: params.get('play'),
+        quality: engine.ctx.quality, timeOfDay: engine.ctx.timeOfDay,
+        challenge: engine.ctx.get<Hunt3DSystem>('hunt3d').getActiveChallenge(), controls: usesTouchControls() ? 'touch' : 'desktop',
+      }),
+      play: () => document.getElementById('enter-field')!.click(),
+    });
     if (params.get('diagnostics') === '1') {
       const capture = createPerformanceCapture({ engine, context: () => ({
         area: landscape.area.id, drop: landscape.dropPoint.id, seed: params.get('seed'),

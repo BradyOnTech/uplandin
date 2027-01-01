@@ -86,6 +86,21 @@ Puppeteer's browser download is skipped because it is only needed for local
 capture and validation tools. Wrangler is a checked-in development dependency,
 so the lockfile determines the deployment tool version.
 
+## Performance recordings
+
+**Record performance**, in the pause menu, writes down how a hunt ran: frame
+times, freezes, what the dog and birds were doing, and the type of device. It
+is sent when the player stops, the hunt ends or ten minutes are up, to
+`/api/recordings` (`worker/index.ts`), the only address that runs code rather
+than serving a file. Recordings go into the `uplandin-recordings` KV namespace
+and delete themselves after ninety days. The site has no way to read them back.
+On a machine signed in to Cloudflare:
+
+- `npm run recordings` lists the newest twenty.
+- `npm run recordings -- <id>` explains one, and saves it under `output/recordings/`.
+
+## Hosting configuration
+
 The `wrangler.jsonc` configuration uploads `dist/` and preserves `.html` URLs.
 `public/_redirects` serves `/index.html` at `/`, matching the PWA start URL.
 `public/_headers` revalidates the service worker, precache manifest and

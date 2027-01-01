@@ -3,8 +3,15 @@
   "name": "uplandin",
   "account_id": "bc81aa678eddf93a3ac587d49faace10",
   "compatibility_date": "2026-10-02",
+  // Every file is served as before; only /api/* runs code (worker/index.ts).
+  "main": "worker/index.ts",
   "assets": {
     "directory": "./dist",
-    "html_handling": "none"
-  }
+    "html_handling": "none",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Performance recordings players chose to send. Read with: npm run recordings
+  "kv_namespaces": [{ "binding": "RECORDINGS", "id": "655a3c80f2704c229fd15398c6e8d001" }],
+  "ratelimits": [{ "name": "RECORDING_LIMIT", "namespace_id": "4501", "simple": { "limit": 10, "period": 60 } }]
 }

@@ -230,8 +230,9 @@ export class Engine {
       const { totals } = this;
       totals.frames++; totals.gameMs += renderStart - fixedStart; totals.drawMs += performance.now() - renderStart;
       totals.worstMs = Math.max(totals.worstMs, elapsed);
-      this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart,
-        performance.now() - renderStart, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
+      const drawMs = performance.now() - renderStart;
+      this.onFrame?.(elapsed, updateStart - fixedStart, renderStart - updateStart, drawMs);
+      this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart, drawMs, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
         typeof document === 'undefined' || document.visibilityState !== 'hidden');
       if (this.governor?.record(elapsed)) this.rescale = true;
     }
@@ -268,6 +269,8 @@ export class Engine {
     const taken = new Promise<Blob | null>(done => renderer.domElement.toBlob(done, 'image/jpeg', .95));
     return taken.finally(() => { if (scale > 1 && !this.disposed) { size(ratio); this.renderOnce(); } });
   }
+  /** Told of each frame played: the time since the last, then its own fixed steps, updates and drawing (ms). */
+  onFrame: ((elapsed: number, fixed: number, update: number, draw: number) => void) | null = null;
   /** Work to do just before a frame is drawn, until it returns false. */
   beforeFrame: (() => boolean) | null = null;
   private renderFrame(): void {

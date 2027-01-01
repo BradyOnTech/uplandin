@@ -7,6 +7,7 @@ import { dateLabel } from '../game/season';
 import { saveGameplayMode, type GameplayMode } from '../game/gameplayMode';
 import { openHuntJournal } from './huntJournalView';
 import { enableOfflineHunts, requestOfflineUpdate, type OfflineUpdateState } from './offline';
+import { sendWaitingReports } from './playReports';
 import { focusOpened, mountWhatsNew } from './whatsNew';
 import { homeInstallUpdateControl } from './homeInstall';
 import { propertyMenuArt, titleMenuArt } from './menuArt';
@@ -208,4 +209,6 @@ enableOfflineHunts({ canReload: () => true, onUpdateState: state => {
   updateState = state; syncInstallUpdate(); whatsNew.updateState(state);
 } });
 whatsNew.showIfUpdated();
+// A performance recording made with no signal, or cut short, goes now.
+void sendWaitingReports();
 menuMusicOnFirstGesture();

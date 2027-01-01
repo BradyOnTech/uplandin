@@ -1,0 +1,54 @@
+/**
+ * Read the performance recordings players have sent (worker/index.ts).
+ *   npm run recordings              the newest twenty
+ *   npm run recordings -- <id>      one, in words, saved whole under output/recordings/
+ * Uses this machine's Cloudflare sign-in: recordings cannot be read from the site.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = resolve(fileURLToPath(import.meta.url), '../..');
+const kv = (...args) => execFileSync(process.execPath, [resolve(root, 'node_modules/wrangler/bin/wrangler.js'), 'kv', 'key', ...args, '--binding', 'RECORDINGS', '--remote'],
+  { cwd: root, encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'inherit'] });
+const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
+/** One recording in a page of words. */
+export function describe(report) {
+  const at = name => report.columns.indexOf(name), rows = report.rows;
+  const { upToMs, counts } = report.frameLengths, total = Math.max(1, counts.reduce((a, b) => a + b, 0));
+  const lines = [
+    `${report.id}  ${report.area} · ${report.quality} · ${report.timeOfDay} · ${report.controls} · build ${report.build} · ${report.ended}`,
+    `${report.device.agent}`,
+    `${report.device.chip} · screen ${report.device.screen.width}×${report.device.screen.height} at ${report.device.screen.dpr} · drawn ${report.device.picture.width}×${report.device.picture.height} · ${report.device.installed ? 'Home Screen app' : 'browser'} · ready after ${(report.readyAtMs / 1000).toFixed(1)} s`,
+    `${clock(report.seconds)} played · ${report.fps} fps · ${report.freezeCount} freezes over 50 ms`,
+    `frame lengths: ${counts.map((n, i) => `${i < upToMs.length ? `≤${upToMs[i]}` : `>${upToMs.at(-1)}`} ${(n * 100 / total).toFixed(1)}%`).join(' · ')}`,
+    '', 'every ten seconds: time, fps, slowest ms, game ms (steps+updates), drawing ms, sharpness, draws, triangles, textures, programs',
+  ];
+  for (let i = 0; i < rows.length; i += 10) {
+    const part = rows.slice(i, i + 10), mean = name => part.reduce((sum, row) => sum + row[at(name)], 0) / part.length, last = part.at(-1);
+    const span = last[0] - (i ? rows[i - 1][0] : 0);
+    lines.push(`${clock(last[0]).padStart(5)}  ${(part.reduce((sum, row) => sum + row[at('frames')], 0) / Math.max(.1, span)).toFixed(0).padStart(3)} fps  ${String(Math.max(...part.map(row => row[at('worstMs')]))).padStart(4)}  ${(mean('fixedMs') + mean('updateMs')).toFixed(1).padStart(5)}  ${mean('drawMs').toFixed(1).padStart(5)}  ${Math.round(last[at('scale')] * 100)}%  ${Math.round(mean('calls'))}  ${Math.round(mean('kTriangles'))}k  ${last[at('textures')]}  ${last[at('programs')]}`);
+  }
+  if (report.freezes.length) lines.push('', `freezes: ${report.freezeColumns.join(', ')}`, ...report.freezes.slice(0, 40).map(row => row.join('  ')));
+  lines.push('', 'events:', ...report.events.map(([t, kind, detail]) => `${clock(t)} ${kind}${detail ? ` ${detail}` : ''}`));
+  return lines.join('\n');
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const id = process.argv[2];
+  if (id) {
+    if (!/^\d{8}T\d{6}-[0-9a-f]{8}$/.test(id)) throw new Error('That is not a recording id.');
+    const text = kv('get', `recording:${id}`), folder = resolve(root, 'output/recordings');
+    const report = JSON.parse(text);
+    mkdirSync(folder, { recursive: true }); writeFileSync(resolve(folder, `${id}.json`), text);
+    console.log(describe(report));
+  } else {
+    const keys = JSON.parse(kv('list', '--prefix', 'recording:')).sort((a, b) => b.name.localeCompare(a.name));
+    if (!keys.length) console.log('No recordings yet.');
+    for (const { name, metadata: m = {} } of keys.slice(0, 20)) {
+      console.log(`${name.slice('recording:'.length)}  ${m.area ?? '?'} · ${clock(m.seconds ?? 0)} · ${m.fps ?? '?'} fps · ${m.ended ?? '?'} · build ${m.build ?? '?'}`);
+    }
+  }
+}

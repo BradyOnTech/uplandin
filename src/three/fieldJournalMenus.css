@@ -140,7 +140,7 @@
 
 /* Field journal and End hunt stay in the first page of the spread. */
 .field-hunt-primary > .field-session-strip {
-  grid-column: auto; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
   margin: 0; padding: 9px 0 0; border-bottom: 0; border-top: 1px solid #a6947033; min-width: 0;
 }
 .field-hunt-primary #field-journal-open {
@@ -160,6 +160,12 @@
   font-size: 12px; font-weight: 650;
 }
 .field-hunt-primary #mobile-hunt-actions #end-hunt:hover { background: #a9724817; }
+
+/* The journal keeps the near side, or a line of its own where the hunt's
+   buttons would squeeze it. */
+.field-hunt-primary > .field-session-strip { flex-wrap: wrap; }
+.field-hunt-primary #field-journal-open { flex: 1 0 auto; }
+.field-hunt-primary :is(#performance-record, #field-photo) { white-space: nowrap; }
 
 /* ---------- Settings ---------- */
 /* Settings: each top-level section is one dense leaf, never a clipped
