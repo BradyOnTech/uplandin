@@ -3,6 +3,16 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "de7ba62",
+      "notes": [
+        "Every menu is new. The title, hunt preparation, journal, gun rack, training, pause menu, map and hunt report now stand in the real grounds, with your own dog in the picture",
+        "While a hunt loads you see the ground you picked instead of a blank panel",
+        "Hunt preparation offers first light, morning and evening. Midday is gone because it looked almost the same as morning, and birds sit a little tighter at first light",
+        "The dog, wind and shell readouts in the field have new lettering and darker, plainer backgrounds. They are where they were"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "062ded1",
       "notes": [
         "High graphics can be chosen on a phone again. Phones start on the lighter graphics until you choose it, because High runs slower there"
