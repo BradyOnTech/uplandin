@@ -3,9 +3,16 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "062ded1",
+      "notes": [
+        "High graphics can be chosen on a phone again. Phones start on the lighter graphics until you choose it, because High runs slower there"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "b726ea9",
       "notes": [
-        "Phones now always use the graphics made for phones. Some were set to the computer version, which ran very slowly and made the phone hot",
+        "Phones now start with the graphics made for phones. Some were set to the computer version, which ran very slowly and made the phone hot",
         "On a phone the picture starts a little softer and sharpens once the game is running smoothly"
       ]
     },
