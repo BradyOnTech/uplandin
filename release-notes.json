@@ -3,6 +3,13 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "95c101f",
+      "notes": [
+        "Speed test, in the pause menu of a quick hunt: hold still for a minute and a half and the game finds out what your device is slow at. It starts the hunt over"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "de7ba62",
       "notes": [
         "Every menu is new. The title, hunt preparation, journal, gun rack, training, pause menu, map and hunt report now stand in the real grounds, with your own dog in the picture",
