@@ -62,6 +62,9 @@ body.touch-controls-active .field-mark { order:0; flex-basis:auto; }
 #recording-note { z-index:40; top:max(64px,calc(env(safe-area-inset-top) + 52px)); width:max-content; padding:10px 18px; max-width:min(430px,calc(100vw - 32px)); line-height:1.45; white-space:normal; text-align:center; pointer-events:none; }
 /* Upright, the top of a phone is full: the badge goes under Survey. */
 @media (max-width:560px) { #recording-badge { left:auto; right:max(12px,env(safe-area-inset-right)); top:max(118px,calc(env(safe-area-inset-top) + 106px)); transform:none; } #recording-note { top:max(174px,calc(env(safe-area-inset-top) + 162px)); } }
+/* The speed test (speedTest.ts) takes the page's own work away to time it. */
+body.trial-no-page > :not(#game3d,#recording-badge,script) { display:none !important; }
+body.trial-no-glass * { -webkit-backdrop-filter:none !important; backdrop-filter:none !important; }
 body.field-paused #recording-badge,body.photo-mode #recording-badge { display:none; }
 #pause-hunt { position:fixed; top:max(22px,env(safe-area-inset-top)); right:max(26px,env(safe-area-inset-right)); z-index:3; font-size:12px; }
 #pause-hunt kbd { margin-left:12px; }

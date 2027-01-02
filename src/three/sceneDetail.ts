@@ -18,7 +18,8 @@ const trianglesIn = (geometry: THREE.BufferGeometry): number => {
   return Math.floor(Math.min(all, geometry.drawRange.count) / 3);
 };
 
-function nameOf(object: THREE.Object3D): string {
+/** The layer a piece belongs to: its own name, or the nearest above it. */
+export function layerOf(object: THREE.Object3D): string {
   for (let at: THREE.Object3D | null = object; at; at = at.parent) if (at.name) return layerName(at.name);
   return object.type;
 }
@@ -41,7 +42,7 @@ export function layerDetail(scene: THREE.Object3D, camera: THREE.Camera): (strin
     if (mesh.isMesh || (object as THREE.Points).isPoints) {
       const instanced = (mesh as THREE.InstancedMesh).isInstancedMesh ? mesh as THREE.InstancedMesh : null;
       const each = trianglesIn(mesh.geometry), copies = instanced ? instanced.count : 1;
-      const key = instanced ? `${nameOf(object)} ×${each}` : nameOf(object);
+      const key = instanced ? `${layerOf(object)} ×${each}` : layerOf(object);
       let counts = layers.get(key);
       if (!counts) layers.set(key, counts = [0, 0, 0, 0, 0]);
       counts[2]++;
@@ -81,7 +82,7 @@ export function memoryDetail(scene: THREE.Object3D, renderer?: Pick<THREE.WebGLR
     for (const material of mesh.material ? [mesh.material].flat() : []) {
       if (materials.has(material)) continue;
       materials.add(material);
-      const owner = nameOf(object);
+      const owner = layerOf(object);
       for (const value of Object.values(material)) take(value, owner);
       const built = (renderer?.properties.get(material) as { uniforms?: Record<string, THREE.IUniform> } | undefined)?.uniforms;
       for (const uniform of [...Object.values((material as THREE.ShaderMaterial).uniforms ?? {}), ...Object.values(built ?? {})]) for (const value of [uniform?.value].flat()) take(value, owner);

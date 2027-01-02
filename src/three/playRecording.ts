@@ -5,6 +5,7 @@ import { thisBuild } from './gameVersion';
 import { usesTouchControls } from './inputMode';
 import { graphicsLimits, LAYER_COLUMNS, layerDetail, memoryDetail } from './sceneDetail';
 import { loadDetail, troubles } from './troubleLog';
+import { runSpeedTest, type SpeedTestPart, type Timing } from './speedTest';
 
 /**
  * Record performance, in the pause menu: starts a PlayRecorder, shows that it is
@@ -16,7 +17,7 @@ const MOST_SECONDS = 600;
 const PUT_BY_MS = 15_000;
 /** A picture at the start, at the first few pauses and at the end. */
 const MOST_PICTURES = 6, PICTURE_WIDTH = 720;
-type Ended = 'unfinished' | 'stopped' | 'hunt finished' | 'time up';
+type Ended = 'speed test' | 'unfinished' | 'stopped' | 'hunt finished' | 'time up';
 
 /** 20270101T174205-1a2b3c4d: in order of time, and not to be guessed. */
 export function recordingId(now = new Date(), random = crypto.getRandomValues(new Uint32Array(1))[0]): string {
@@ -33,9 +34,22 @@ export interface RecordingHost {
   about: () => { area: string } & Record<string, unknown>;
   /** Close the menu and play on. */
   play: () => void;
+  /** The speed test opens this hunt again part way: not for a hunt that counts. */
+  restarts: boolean;
+  /** Stand the hunter here, looking this way (degrees). */
+  stand: (x: number, z: number, yaw: number, pitch: number) => void;
 }
 
-export function mountPlayRecording({ engine, hunt, about, play }: RecordingHost): void {
+/** Between the speed test's parts, for this window only: where to stand, or that it is done. */
+const SPEED_KEY = 'uplandin.speed-test.v1';
+interface SpeedStop { stand?: [number, number, number, number]; said?: string }
+function speedStop(): SpeedStop | null {
+  try { return JSON.parse(sessionStorage.getItem(SPEED_KEY) ?? 'null') as SpeedStop | null; } catch { return null; }
+}
+/** The page is opening for the speed test's second part, without edge smoothing. */
+export const speedTestWaiting = (): boolean => !!speedStop()?.stand;
+
+export function mountPlayRecording({ engine, hunt, about, play, restarts, stand }: RecordingHost): void {
   const button = document.getElementById('performance-record') as HTMLButtonElement | null;
   if (!button) return;
   const { renderer, camera, events, scene } = engine.ctx;
@@ -78,12 +92,9 @@ export function mountPlayRecording({ engine, hunt, about, play }: RecordingHost)
     memory: now!.memory, loading: loadDetail(), troubles: troubles(), pictures: whole ? now!.pictures : [] });
   const putBy = () => { if (now) keepReport(report('unfinished')); };
 
-  const start = () => {
+  const head = () => {
     const gl = renderer.getContext(), named = gl.getExtension('WEBGL_debug_renderer_info');
-    const recorder = new PlayRecorder(sample, () => layerDetail(scene, camera));
-    now = {
-      id: recordingId(), recorder, pictures: [], memory: [],
-      head: {
+    return {
         schema: 'uplandin-recording-v1', startedAt: new Date().toISOString(), build: thisBuild().commit, ...about(),
         device: {
           agent: navigator.userAgent, chip: String(gl.getParameter(named ? named.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? ''),
@@ -93,7 +104,13 @@ export function mountPlayRecording({ engine, hunt, about, play }: RecordingHost)
         },
         // Loading, in ms since the page was opened.
         readyAtMs: Math.round(engine.telemetry().loading.systemsReadySinceNavigationMs ?? 0),
-      },
+    };
+  };
+
+  const start = () => {
+    const recorder = new PlayRecorder(sample, () => layerDetail(scene, camera));
+    now = {
+      id: recordingId(), recorder, pictures: [], memory: [], head: head(),
       timers: [window.setInterval(putBy, PUT_BY_MS), window.setInterval(() => {
         if (!now) return;
         badge.textContent = `${clockText(now.recorder.seconds)} · ${usesTouchControls() ? 'Stop' : 'Recording'}`;
@@ -124,6 +141,39 @@ export function mountPlayRecording({ engine, hunt, about, play }: RecordingHost)
       : outcome === 'waiting' ? 'No connection. The recording will go the next time you open the game.'
       : 'The recording could not be sent.');
   };
+
+  const speed = document.getElementById('performance-speed') as HTMLButtonElement | null;
+  let testing = false;
+  /** Part one, then the page again without edge smoothing, then back as it was. */
+  const speedTest = async (part: SpeedTestPart, from?: SpeedStop['stand']) => {
+    if (now || testing) return;
+    testing = true; if (speed) speed.disabled = true; button.disabled = true;
+    play();
+    const { position, rotation } = camera, degrees = 180 / Math.PI;
+    if (from) { await new Promise(done => setTimeout(done, 1200)); document.querySelector<HTMLButtonElement>('#hunt-arrival button')?.click(); await new Promise(done => setTimeout(done, 400)); stand(...from); await new Promise(done => setTimeout(done, 1500)); }
+    const at: NonNullable<SpeedStop['stand']> = [position.x, position.z, rotation.y * degrees, rotation.x * degrees];
+    // Nobody touches the screen for a minute and a half, and a phone would lock itself.
+    const awake = await navigator.wakeLock?.request('screen').catch(() => null);
+    badge.hidden = false; say('Speed test. Hold still for a minute and a half: the picture will flicker as parts of it are switched off.');
+    const first = head(), layers = layerDetail(scene, camera);
+    let left = false; const leave = () => { left = true; };
+    events.addEventListener('pause', leave);
+    const timings: Timing[] = await runSpeedTest(engine, part, share => {
+      badge.textContent = `Testing ${Math.round((part === 1 ? share * .82 : .82 + share * .18) * 100)}%`;
+    }, () => left);
+    events.removeEventListener('pause', leave); void awake?.release().catch(() => undefined); badge.hidden = true; testing = false; if (speed) speed.disabled = false; button.disabled = false;
+    if (left) { say('Speed test stopped.'); return; }
+    const outcome = await sendReport({ ...first, id: recordingId(), ended: 'speed test', part, smoothEdges: part === 1, stood: at, timings, rows: [], seconds: timings.at(-1)?.[1] ?? 0,
+      fps: Number((1000 / (timings[0]?.[3] || 1000)).toFixed(1)), layerColumns: LAYER_COLUMNS, layers, memory: [memoryDetail(scene, renderer)], troubles: troubles() } as { id: string });
+    const next: SpeedStop = part === 1 ? { stand: at } : { said: outcome === 'sent' ? 'Speed test sent. Thank you.' : 'Speed test done. It will be sent when there is a connection.' };
+    try { sessionStorage.setItem(SPEED_KEY, JSON.stringify(next)); } catch { say(next.said ?? 'Speed test sent. Thank you.'); return; }
+    location.reload();
+  };
+  const stopAt = speedStop();
+  try { sessionStorage.removeItem(SPEED_KEY); } catch { /* Nothing was kept. */ }
+  if (stopAt?.said) say(stopAt.said);
+  else if (stopAt?.stand) void speedTest(2, stopAt.stand);
+  if (speed) { speed.hidden = !restarts; speed.addEventListener('click', () => void speedTest(1)); }
 
   button.addEventListener('click', () => { if (now) void stop('stopped'); else { start(); play(); } });
   badge.addEventListener('click', () => void stop('stopped'));

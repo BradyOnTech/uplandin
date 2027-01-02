@@ -84,14 +84,14 @@ export class Engine {
   private totals: FrameTotals = { frames: 0, skipped: 0, gameMs: 0, drawMs: 0, worstMs: 0 };
   private resize: () => void = () => undefined;
 
-  constructor(canvas: HTMLCanvasElement, quality: Quality, seed = 1971) {
+  constructor(canvas: HTMLCanvasElement, quality: Quality, seed = 1971, smoothEdges = true) {
     // Multisampled thin strips must not extrapolate their vertex colours
     // (centroidColors.ts); this runs before any material compiles.
     sampleVertexColorsInside();
     // Preserve thin vegetation edges even at the lightweight pixel budget.
     // The browser may decline multisampling; geometry and shadow savings
     // still distinguish the tiers independently of this context request.
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: quality === 'high' ? 'high-performance' : 'low-power' });
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: smoothEdges, powerPreference: quality === 'high' ? 'high-performance' : 'low-power' });
     const gl = renderer.getContext?.() as WebGL2RenderingContext | undefined;
     if (gl?.fenceSync && !keepsItsOwnQueue()) this.queue = new FrameQueue(gl);
     // Asking whether each shader built stops the game until it has. Only a
@@ -134,7 +134,7 @@ export class Engine {
     let previousWidth = 0, previousHeight = 0, previousRatio = 0;
     const resize = this.resize = () => {
       const w = Math.max(1, window.innerWidth), h = Math.max(1, window.innerHeight);
-      const ratio = renderPixelRatio(w, h, window.devicePixelRatio || 1, quality) * (this.governor?.scale ?? 1);
+      const ratio = renderPixelRatio(w, h, window.devicePixelRatio || 1, quality) * (this.trial?.scale ?? this.governor?.scale ?? 1);
       if (w === previousWidth && h === previousHeight && ratio === previousRatio) return;
       previousWidth = w; previousHeight = h; previousRatio = ratio;
       renderer.setPixelRatio(ratio);
@@ -218,6 +218,7 @@ export class Engine {
       const fixedStart = performance.now();
       this.ctx.time += dt;
       this.accum += dt * 1000;
+      if (this.trial?.still) this.accum = 0;
       while (this.accum >= FIXED_MS) {
         this.accum -= FIXED_MS;
         if (this.clock) this.clock.each(this.systems, sys => sys.fixedUpdate?.(this.ctx, FIXED_MS));
@@ -225,7 +226,8 @@ export class Engine {
       }
       this.ctx.fixedAlpha = this.accum / FIXED_MS;
       const updateStart = performance.now();
-      if (this.clock) this.clock.each(this.systems, sys => sys.update?.(this.ctx, dt));
+      if (this.trial?.still) { /* Drawn as it stands. */ }
+      else if (this.clock) this.clock.each(this.systems, sys => sys.update?.(this.ctx, dt));
       else for (const sys of this.systems) sys.update?.(this.ctx, dt);
       const renderStart = performance.now();
       this.renderFrame();
@@ -237,7 +239,7 @@ export class Engine {
       this.onFrame?.(elapsed, updateStart - fixedStart, renderStart - updateStart, drawMs);
       this.frameTelemetry.record(elapsed, updateStart - fixedStart, renderStart - updateStart, drawMs, this.ctx.renderer.info.render, this.ctx.renderer.info.memory,
         typeof document === 'undefined' || document.visibilityState !== 'hidden');
-      if (this.governor?.record(elapsed)) this.rescale = true;
+      if (!this.trial && this.governor?.record(elapsed)) this.rescale = true;
     }
     this.frameId = requestAnimationFrame(this.frame);
   };
@@ -271,6 +273,12 @@ export class Engine {
     // The browser copies the canvas when asked, before the next frame clears it.
     const taken = new Promise<Blob | null>(done => renderer.domElement.toBlob(done, 'image/jpeg', .95));
     return taken.finally(() => { if (scale > 1 && !this.disposed) { size(ratio); this.renderOnce(); } });
+  }
+  private trial: { scale: number; still?: boolean } | null = null;
+  /** Hold the sharpness, or the game, while the speed test times it (speedTest.ts). */
+  holdTrial(trial: { scale: number; still?: boolean } | null): void {
+    this.trial = trial; this.rescale = true;
+    if (!trial) this.governor?.breakContinuity();
   }
   /** Times each part of the game by itself, while a recording runs (playRecorder.ts). */
   clock: SystemClock | null = null;

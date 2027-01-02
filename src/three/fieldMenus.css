@@ -63,7 +63,7 @@ body:has(#field-overlay:not([hidden])) :is(#hunt-hud,#controls,#pause-hunt,#fiel
 #mobile-hunt-actions:empty,#field-overlay:not(.field-has-entered) #mobile-hunt-actions { display:none; }
 /* What can be done from here, a name to a line. */
 #field-overlay .field-session-strip button { position:static; display:block; width:auto; min-height:0; margin:0 0 0 -.34em; padding:.14em .9em .1em .34em; border:0; border-radius:0; background:none; color:var(--menu-bone); font:400 clamp(27px,4.3dvh,42px)/1.12 var(--menu-display); text-transform:uppercase; letter-spacing:.012em; text-align:left; clip-path:var(--menu-sign); cursor:pointer; }
-#field-overlay .field-session-strip button[hidden],#field-overlay:not(.field-has-entered) :is(#field-photo,#performance-record) { display:none; }
+#field-overlay .field-session-strip button[hidden],#field-overlay:not(.field-has-entered) :is(#field-photo,#performance-record,#performance-speed) { display:none; }
 #field-overlay .field-session-strip button:is(:hover,:focus-visible) { outline:0; background:var(--menu-blaze); color:var(--menu-blaze-ink); }
 #field-dog { display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:18px; padding:10px 0; border-top:1px solid var(--menu-line); }
 #field-dog[hidden] { display:none; }

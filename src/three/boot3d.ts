@@ -9,7 +9,7 @@ import { NearTurfSystem } from './groundKit/nearTurf';
 import { bindFieldPageLifecycle } from './pageLifecycle';
 import { enableOfflineHunts, prepareInstalledHuntUrl } from './offline';
 import { createPerformanceCapture, type PerformanceCapture } from './performanceCapture';
-import { mountPlayRecording } from './playRecording';
+import { mountPlayRecording, speedTestWaiting } from './playRecording';
 import { shotAssistancePreference, shotSightPicture, touchSensitivity, usesTouchControls } from './inputMode';
 import { prepareHuntUrl } from '../game/huntSeed';
 import { canonicalSignatureHuntUrl } from '../game/signatureHunt';
@@ -92,7 +92,7 @@ const coatId = resolveCoatFor(visualBreed, params.get('coat')
   ?? launchProfile.kennelDog?.coatId ?? launchProfile.quick?.coatId);
 
 const canvas = document.getElementById('game3d') as HTMLCanvasElement;
-const engine = new Engine(canvas, quality);
+const engine = new Engine(canvas, quality, undefined, !speedTestWaiting());
 // Staged captures keep High's full resolution, however slow the machine.
 engine.ease({ cap: usesTouchControls(), adapt: quality === 'lite' || !params.has('capture'), phone: isPhone() && !params.has('capture') });
 // The look: Crisp autumn, chosen October 2026, with each core ground's own
@@ -458,6 +458,8 @@ engine.start(fieldInterface.loading).then((started) => {
         challenge: engine.ctx.get<Hunt3DSystem>('hunt3d').getActiveChallenge(), controls: usesTouchControls() ? 'touch' : 'desktop',
       }),
       play: () => document.getElementById('enter-field')!.click(),
+      restarts: params.get('play') !== 'career',
+      stand: (x, z, yaw, pitch) => engine.ctx.get<PlayerSystem>('player').setPose(engine.ctx, x, z, yaw, pitch),
     });
     if (params.get('diagnostics') === '1') {
       const capture = createPerformanceCapture({ engine, context: () => ({

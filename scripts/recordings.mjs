@@ -14,8 +14,28 @@ const kv = (...args) => execFileSync(process.execPath, [resolve(root, 'node_modu
   { cwd: root, encoding: 'utf8', maxBuffer: 64e6, stdio: ['ignore', 'pipe', 'inherit'] });
 const clock = seconds => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
+/** A speed test: each thing taken away, and how much shorter the frame was without it. */
+function describeTimings(report) {
+  const plain = report.timings.filter(([id]) => id === 'as played');
+  // The untouched picture, as it was at that moment: between the nearest two.
+  const plainAt = at => { const before = plain.filter(row => row[1] <= at).at(-1) ?? plain[0], after = plain.find(row => row[1] >= at) ?? plain.at(-1);
+    return before === after ? before[3] : before[3] + (after[3] - before[3]) * (at - before[1]) / (after[1] - before[1]); };
+  const tried = new Map();
+  for (const [id, at, frames, mean] of report.timings) if (id !== 'as played' && frames) tried.set(id, [...(tried.get(id) ?? []), [mean, mean - plainAt(at)]]);
+  const average = (rows, i) => rows.reduce((sum, row) => sum + row[i], 0) / rows.length;
+  return [
+    `${report.id}  SPEED TEST part ${report.part} · ${report.area} · ${report.quality} · edges ${report.smoothEdges ? 'smoothed' : 'not smoothed'} · build ${report.build}`,
+    `${report.device.chip} · drawn ${report.device.picture.width}×${report.device.picture.height} at the start · ${report.device.picture.calls} draws · ${Math.round(report.device.picture.triangles / 1000)}k triangles · stood at ${report.stood.map(n => n.toFixed(1)).join(', ')}`,
+    `as played, in order (ms): ${plain.map(([, at, , mean]) => `${mean} at ${at.toFixed(0)} s`).join(' · ')}`,
+    '', 'taken away: frame without it (ms), difference (ms), each time', ...[...tried].sort((a, b) => average(a[1], 1) - average(b[1], 1))
+      .map(([id, rows]) => `${average(rows, 0).toFixed(1).padStart(6)}  ${average(rows, 1).toFixed(1).padStart(6)}  ${id}  (${rows.map(row => row[1].toFixed(1)).join(', ')})`),
+    '', `layers: ${report.layerColumns.join(', ')}`, ...report.layers.filter(row => row[1] > 0).slice(0, 20).map(row => row.join('  ')),
+  ].join('\n');
+}
+
 /** One recording in a page of words. */
 export function describe(report) {
+  if (report.timings) return describeTimings(report);
   const at = name => report.columns.indexOf(name), rows = report.rows;
   const { upToMs, counts } = report.frameLengths, total = Math.max(1, counts.reduce((a, b) => a + b, 0));
   const lines = [
