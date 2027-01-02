@@ -1,6 +1,6 @@
 import { GRAIN_GLSL, shareGrain } from './temporalGrain';
 import type * as THREE from 'three';
-import { UPLAND_WOODY } from './atmosphere';
+import { CORNER_ON, UPLAND_WOODY } from './atmosphere';
 
 /**
  * Light through leaves, for every plant material on both tiers.
@@ -54,6 +54,8 @@ export const EYE_CLEAR = { grass: [.3, .75], woody: [.7, 1.9] } as const;
 
 const glsl = (value: number) => value.toFixed(2);
 const DISSOLVE = /* glsl */`
+// Lit at the corners, grass bows out of the eye's way instead (cornerLight.ts).
+#if ! defined( ${CORNER_ON} ) || defined( ${UPLAND_WOODY} )
 {
 	float eyeClear = length( vViewPosition );
 	#ifdef ${UPLAND_WOODY}
@@ -62,15 +64,17 @@ const DISSOLVE = /* glsl */`
 		eyeClear = smoothstep( ${glsl(EYE_CLEAR.grass[0])}, ${glsl(EYE_CLEAR.grass[1])}, eyeClear );
 	#endif
 	if ( eyeClear < .999 && uplandGrain( fract( 52.9829189 * fract( dot( gl_FragCoord.xy, vec2( .06711056, .00583715 ) ) ) ) ) >= eyeClear ) discard;
-}`;
+}
+#endif`;
 
 /** Make a plant's shader take light from behind; call it from
  * onBeforeCompile. `through` is a uniform, so programs stay shared. Plants
  * that never stand at the eye pass `atEye` false and keep every pixel. */
-export function lightThroughLeaves(shader: { fragmentShader: string; uniforms: Record<string, THREE.IUniform> }, through = .9, atEye = true): void {
+export function lightThroughLeaves(shader: { vertexShader?: string; fragmentShader: string; uniforms: Record<string, THREE.IUniform> }, through = .9, atEye = true): void {
   shader.uniforms.uLeafThrough = { value: through };
   if (atEye) shareGrain(shader);
   if (shader.fragmentShader.startsWith(`#define ${FOLIAGE}`)) return;
+  if (shader.vertexShader) shader.vertexShader = `#define ${FOLIAGE}\n${shader.vertexShader}`;
   const clip = '#include <clipping_planes_fragment>';
   shader.fragmentShader = `#define ${FOLIAGE}\n${atEye ? GRAIN_GLSL + shader.fragmentShader.replace(clip, `${clip}${DISSOLVE}`) : shader.fragmentShader}`;
 }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightAtCorners } from '../cornerLight';
 import { riverMaterial } from '../riverLight';
 import { CHUKAR_RIVER_HALF_WIDTH, CHUKAR_RIVER_LEVEL, CHUKAR_WALL, chukarRiverY } from '../../game/chukarCanyon';
 import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
@@ -60,9 +61,13 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
           return fract((h.x + h.y) * h.z);
         }
         float screeNoise(vec2 p) {
+          #ifdef UPLAND_NOISE_MAP
+          return uplandMapNoise(p, vec2(0.));
+          #else
           vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
           return mix(mix(screeHash(i), screeHash(i+vec2(1.,0.)), f.x),
             mix(screeHash(i+vec2(0.,1.)), screeHash(i+vec2(1.,1.)),f.x),f.y);
+          #endif
         }
         float screeFilteredNoise(vec2 p) {
           // World noise must disappear before a screen pixel covers a cell.
@@ -152,6 +157,7 @@ function applyScreeDetail(material: THREE.MeshLambertMaterial, landscape: Landsc
         // shade, while its strata and chips stay lit by the normal passes.
         totalEmissiveRadiance += diffuseColor.rgb * (0.46 * vRockFace) + vec3(.020,.016,.011) * vRockFace;
       `);
+    lightAtCorners(shader, { detail: true, glow: 'c * ( .46 * vRockFace ) + vec3( .020, .016, .011 ) * vRockFace' });
   };
 }
 
@@ -343,7 +349,7 @@ export class ChukarTerrain {
       (blocks.get(key)??blocks.set(key,[]).get(key)!).push(buildQuailTerrainGeometry(this.landscape,tile.x,tile.y,tile.width,tile.depth,detail.far,paint));
     }
     for(const parts of blocks.values()){
-      const geometry=mergeGeometries(parts.map(part=>part.index?part.toNonIndexed():part))!;
+      const geometry=mergeGeometries(parts)!;
       for(const part of parts)part.dispose();
       geometry.translate(0,-FAR_SINK,0);geometry.computeBoundingSphere();
       const mesh=new THREE.Mesh(geometry,this.material);mesh.name='Chukar distant terrain';mesh.receiveShadow=true;

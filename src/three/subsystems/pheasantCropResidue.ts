@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { shareCorners } from '../sharedCorners';
+import { cornerLit } from '../cornerLight';
 import type { LandscapeModel } from '../../game/landscape';
 import { mulberry32 } from '../../game/math';
 import type { PheasantCrop } from '../../game/pheasantFarm';
@@ -151,11 +153,11 @@ export class PheasantCropResidueSystem implements Subsystem {
     this.ranges = lite ? { near: 10, far: 32, build: 44, release: 70 } : { near: 24, far: 50, build: 64, release: 96 };
     this.farm = createPheasantFarmMap(this.landscape);
     for (const crop of ['corn', 'beans', 'wheat', 'hay'] as const) for (const detail of ['near', 'far'] as const) {
-      this.geometries.set(`${crop}-${detail}`, residueGeometry(crop, detail));
+      this.geometries.set(`${crop}-${detail}`, lite ? shareCorners(residueGeometry(crop, detail)) : residueGeometry(crop, detail));
     }
     // The same faint warm lift as the standing cover, so residue matches the
     // sunlit ground it lies on instead of reading as dark wire.
-    this.material = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x9a8c68, emissiveIntensity: .3 });
+    this.material = cornerLit(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide, emissive: 0x9a8c68, emissiveIntensity: .3 }), { plant: true, up: true, level: .5 });
     // The lift follows the light: at dawn and dusk the residue must settle
     // into the ground's shadow values rather than glow above them.
     const lift = (tod: string) => { if (this.material) this.material.emissiveIntensity = RESIDUE_LIFT[tod] ?? .3; };

@@ -81,7 +81,9 @@ export function exemptHeld<T extends THREE.Object3D>(root: T): T {
 /** Needs `uplandSkyMap`, `uplandGround` and `uplandNoise` (groundLight.ts). */
 export const FIELD_GLSL = /* glsl */`
 #define UPLAND_FIELD_LIT
+#ifndef UPLAND_LEAF_YEAR
 uniform vec4 ${FIELD_UNIFORM}[${SLOTS}];
+#endif
 /** Vegetation by colour: yellow through green, with some chroma. */
 float uplandVegetation(vec3 c) {
   float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));

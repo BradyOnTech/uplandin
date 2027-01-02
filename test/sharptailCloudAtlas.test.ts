@@ -88,7 +88,7 @@ describe('painted Sharptail sky atlas', () => {
 
   it.each(['quail-fields', 'chukar-ridge', 'pheasant-coverts', 'sharptail-prairie'])('owns loading and disposal only for the Sharptail property: %s', areaId => {
     const l = loading(), ctx = { scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(70, 1, .05, 1600),
-      quality: 'lite', timeOfDay: 'noon', events: new EventTarget(), renderer: { toneMappingExposure: 1 } } as unknown as Ctx;
+      quality: 'high', timeOfDay: 'noon', events: new EventTarget(), renderer: { toneMappingExposure: 1 } } as unknown as Ctx;
     const sky = new SkySystem(new LandscapeModel(getArea(areaId))); sky.init(ctx);
     const dome = ctx.scene.children.find((object): object is THREE.Mesh => object instanceof THREE.Mesh && object.geometry instanceof THREE.SphereGeometry)!;
     const material = dome.material as THREE.ShaderMaterial;

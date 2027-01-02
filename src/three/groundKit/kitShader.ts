@@ -1,3 +1,4 @@
+import { CORNER_ON } from '../atmosphere';
 import { bareWood, CROWN_FACING_GLSL } from '../bareCrown';
 /**
  * Shared shader pieces for the ground kit's vegetation bands.
@@ -117,10 +118,20 @@ if (vKitLeaf > .25 && kitLeafNear < 1.0) {
   if (kitLeafage.y < 0.0) discard;
   diffuseColor.rgb *= kitLeafage.x;
 }
-#ifdef UPLAND_FIELD_LIT
+#if defined( UPLAND_FIELD_LIT ) && ! defined( ${CORNER_ON} )
 diffuseColor.rgb = uplandCrown(diffuseColor.rgb, kitTurns, kitYear);
 ${bareWood('kitBare')}
 // Stems weather to grey in the same months; the warm bark belongs to leaf.
 if (vKitLeaf < .25) diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(.2126, .7152, .0722)) * vec3(1.12, 1.0, .88), .7 * smoothstep(.3, .85, kitYear.y));
 #endif
 `;
+/** The same leaf year on a corner's own colour `c`, where the phone tier lights
+ * at the corners (cornerLight.ts). */
+export const KIT_LEAF_YEAR_GLSL = /* glsl */ `
+vec3 hue = sqrt(max(c, vec3(0.0)));
+vec2 year = vec2(uplandField[6].z * smoothstep(.3, .55, uplandField[6].z), uplandField[6].w);
+float turns = step(.25, vKitLeaf) * smoothstep(.07, .13, max(hue.r, max(hue.g, hue.b)) - min(hue.r, min(hue.g, hue.b)))
+  * smoothstep(-.02, .03, hue.g - hue.b) * smoothstep(.42, .56, hue.r / max(hue.g, 1e-3));
+c = uplandCrown(c, turns, year);
+${bareWood('turns * smoothstep(.3, .85, year.y)', 'c')}
+if (vKitLeaf < .25) c = mix(c, dot(c, vec3(.2126, .7152, .0722)) * vec3(1.12, 1.0, .88), .7 * smoothstep(.3, .85, year.y));`;

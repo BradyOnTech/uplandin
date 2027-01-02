@@ -42,9 +42,10 @@ export function gradeUniforms(): Record<string, THREE.IUniform> {
 /** The fill is gone by a few times 1 / this scene brightness. */
 const SHADE_FALL = 22;
 
-/** `vec3 uplandGradeDisplay(vec3 linearHdr, float exposure)`: three's ACES
- * Filmic, then the grade; returns display (sRGB) colour. */
-export const GRADE_GLSL = /* glsl */`
+/** `vec3 uplandGradeTone(vec3 linearHdr, float exposure)`: three's ACES Filmic,
+ * then the grade, as display (sRGB) colour. It asks nothing of the pixel, so a
+ * vertex shader can use it (cornerLight.ts). */
+export const GRADE_TONE_GLSL = /* glsl */`
 uniform vec4 ${GRADE_UNIFORM}[${SLOTS}];
 vec3 uplandAces(vec3 v) {
   const mat3 inputMatrix = mat3(vec3(.59719, .07600, .02840), vec3(.35458, .90834, .13383), vec3(.04823, .01566, .83777));
@@ -60,9 +61,9 @@ vec3 uplandToLinear(vec3 s) {
   return mix(pow((s + .055) / 1.055, vec3(2.4)), s / 12.92, vec3(lessThanEqual(s, vec3(.04045))));
 }
 float uplandLuma(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); }
-vec3 uplandGradeDisplay(vec3 color, float exposure) {
+vec3 uplandGradeTone(vec3 color, float exposure) {
   vec4 g0 = ${GRADE_UNIFORM}[0], g1 = ${GRADE_UNIFORM}[1], g2 = ${GRADE_UNIFORM}[2], g3 = ${GRADE_UNIFORM}[3];
-  vec4 g4 = ${GRADE_UNIFORM}[4], g5 = ${GRADE_UNIFORM}[5], g6 = ${GRADE_UNIFORM}[6];
+  vec4 g4 = ${GRADE_UNIFORM}[4], g5 = ${GRADE_UNIFORM}[5];
   vec3 scene = color * (1.0 + g0.rgb) * exposure;
   // Fill: open the deep shade ACES would crush, leaving lit ground alone.
   scene *= 1.0 + g5.a * exp(-uplandLuma(scene) * ${SHADE_FALL.toFixed(1)});
@@ -72,10 +73,20 @@ vec3 uplandGradeDisplay(vec3 color, float exposure) {
   s += g3.rgb * (1.0 - smoothstep(0.0, .55, l)) + g4.rgb * smoothstep(.45, 1.0, l);
   s = clamp(s, 0.0, 1.0);
   s = mix(s, s * s * (3.0 - 2.0 * s), g1.a);
-  s = mix(vec3(uplandLuma(s)), s, 1.0 + g0.a);
+  return max(mix(vec3(uplandLuma(s)), s, 1.0 + g0.a), 0.0);
+}`;
+
+/** `vec3 uplandGradeDisplay(vec3 linearHdr, float exposure)`: the same with the
+ * frame's own vignette and dither, at this pixel. */
+export const GRADE_GLSL = /* glsl */`${GRADE_TONE_GLSL}
+float uplandVignette() {
+  vec4 g6 = ${GRADE_UNIFORM}[6];
   vec2 q = (gl_FragCoord.xy * g6.xy - .5) * vec2(g6.z, 1.0);
-  s *= 1.0 - g2.a * smoothstep(.35, 1.05, length(q));
-  s += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) * g3.a;
+  return 1.0 - ${GRADE_UNIFORM}[2].a * smoothstep(.35, 1.05, length(q));
+}
+vec3 uplandGradeDisplay(vec3 color, float exposure) {
+  vec3 s = uplandGradeTone(color, exposure) * uplandVignette();
+  s += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5) * ${GRADE_UNIFORM}[3].a;
   return clamp(s, 0.0, 1.0);
 }`;
 

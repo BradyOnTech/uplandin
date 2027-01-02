@@ -1,5 +1,6 @@
 import { writeSunAir } from '../sunShafts';
 import * as THREE from 'three';
+import { PaintedSky } from '../paintedSky';
 import type { LandscapeModel } from '../../game/landscape';
 import { mulberry32 } from '../../game/math';
 import type { Ctx, Subsystem } from '../engine';
@@ -730,6 +731,9 @@ export class SkySystem implements Subsystem {
   private readonly sunDir = new THREE.Vector3();
   private readonly shaftColor = new THREE.Color();
 
+  /** The phone tier's dome, painted once an hour changes (paintedSky.ts). */
+  private painted: PaintedSky | null = null;
+
   constructor(private readonly landscape?: LandscapeModel) {
     this.land = landscape ? horizonLand(landscape) : null;
     this.horizon = landscape && this.land ? buildHorizon(landscape.area.id, this.land) : null;
@@ -789,6 +793,7 @@ export class SkySystem implements Subsystem {
     this.dome = new THREE.Mesh(new THREE.SphereGeometry(800, 32, 24), this.mat);
     this.dome.frustumCulled = false;
     this.dome.renderOrder = -30;
+    if (ctx.quality === 'lite') { this.painted = new PaintedSky(this.mat, this.dome.geometry); this.dome.material = this.painted.material; }
     ctx.scene.add(this.dome);
 
     this.buildRidges(ctx);
@@ -1276,6 +1281,7 @@ export class SkySystem implements Subsystem {
     if (windChanged) this.mat.uniforms.uCloudAmt.value = spec.cloudAmount;
     this.writeGround(spec);
     this.writeField(ctx, spec);
+    this.painted?.update(ctx.renderer, ctx.time, dt === 0);
 
     // The dome and ridge rings ride the camera so the horizon never recedes.
     this.dome.position.copy(viewCamera(ctx).position);
@@ -1315,6 +1321,7 @@ export class SkySystem implements Subsystem {
     ctx.scene.remove(this.dome);
     this.dome.geometry.dispose();
     this.mat.dispose();
+    this.painted?.dispose(); this.painted = null;
     for (let l = 0; l < this.ridges.length; l++) {
       ctx.scene.remove(this.ridges[l]);
       this.ridges[l].geometry.dispose();

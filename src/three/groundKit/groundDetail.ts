@@ -61,11 +61,15 @@ float gdCellHash(vec2 cell, float salt) {
   return float(gdHash(h)) / 4294967295.0;
 }
 float gdNoise(vec2 p, float salt) {
+#ifdef UPLAND_NOISE_MAP
+  return uplandMapNoise(p, floor(vec2(salt * 7.3, salt * 11.9)));
+#else
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   float a = gdCellHash(i, salt), b = gdCellHash(i + vec2(1.0, 0.0), salt);
   float c = gdCellHash(i + vec2(0.0, 1.0), salt), d = gdCellHash(i + vec2(1.0, 1.0), salt);
   return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+#endif
 }
 
 /** One jittered layer of short dry stems laid by the wind. Returns (mask, seed). */

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { UPLAND_WOODY } from '../atmosphere';
+import { lightAtCorners } from '../cornerLight';
+import { CORNER_ON, UPLAND_WOODY } from '../atmosphere';
 import { lightThroughLeaves } from '../foliageLight';
 import { KIT_LEAF_GLSL } from '../groundKit/kitShader';
 import { BARE_CROWN_GLSL, CROWN_FACING_GLSL, CROWN_LEAFAGE_GLSL, BARE_GLSL, bareWood, LEAF_YEAR_VERTEX_GLSL } from '../bareCrown';
@@ -105,7 +106,7 @@ ${sprays ? `        // A fallen leaf draws in to its rib and stands as a longer 
         #endif`}`);
     if (!sprays) {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying float vKitLeaf;\nvarying vec3 vKitLeafAt;')
-        .replace('#include <fog_vertex>', '#include <fog_vertex>\nvColor.rgb *= 1.0 - .30 * sprayGrown;');
+        .replace('#include <fog_vertex>', 'vColor.rgb *= 1.0 - .30 * sprayGrown;\n#include <fog_vertex>');
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\n${KIT_LEAF_GLSL}`).replace('#include <color_fragment>', `#include <color_fragment>
         if (vKitLeaf > .01) {
           vec3 facet = abs(cross(dFdx(vKitLeafAt), dFdy(vKitLeafAt)));
@@ -119,21 +120,31 @@ ${sprays ? `        // A fallen leaf draws in to its rib and stands as a longer 
       .replace('#include <color_fragment>', `#include <color_fragment>
 #ifdef UPLAND_FIELD_LIT
 ${sprays ? '' : `        if (vBare > 0.0 && crownGap(vKitLeafAt, vViewPosition, mix(3.4, 1.0, vBare)) > 0.0) discard;
-`}${sprays ? `        // The few still hanging in winter are dry brown.
+`}${sprays ? `#ifndef ${CORNER_ON}
+        // The few still hanging in winter are dry brown.
         float hung = smoothstep(.3, .85, uplandField[6].w) * (1.0 - step(.01, vBare));
         diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, mix(uplandField[6].zw, vec2(0.0, .34), hung)) * (1.0 - .45 * hung);
         ${bareWood('vBare')}
-        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), .35 * hung);` : `        diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, uplandField[6].zw);
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(.2126, .7152, .0722))), .35 * hung);
+#endif` : `#ifndef ${CORNER_ON}
+        diffuseColor.rgb = uplandCrown(diffuseColor.rgb, 1.0, uplandField[6].zw);
+#endif
         ${CROWN_FACING_GLSL}
         // Drawn leaves cover the masses near by; past them the masses are the tree.
         vec2 crownLeaves = crownLeafage(vKitLeafAt, crownFacing, (1.0 - vBare) * (1.0 - .75 * vKitLeaf));
         if (crownLeaves.y < 0.0) discard;
         diffuseColor.rgb *= crownLeaves.x;
-        ${bareWood('vBare')}`}
+#ifndef ${CORNER_ON}
+        ${bareWood('vBare')}
+#endif`}
 #endif`);
     // Each leaf is lit as part of its mass, whichever way the card faces.
     if (sprays) shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     lightThroughLeaves(shader, .42);
+    lightAtCorners(shader, { plant: true, up: sprays, detail: !sprays, year: sprays ? `float hung = smoothstep(.3, .85, uplandField[6].w) * (1.0 - step(.01, vBare));
+      c = uplandCrown(c, 1.0, mix(uplandField[6].zw, vec2(0.0, .34), hung)) * (1.0 - .45 * hung);
+      ${bareWood('vBare', 'c')}
+      c = mix(c, vec3(dot(c, vec3(.2126, .7152, .0722))), .35 * hung);` : `c = uplandCrown(c, 1.0, uplandField[6].zw); ${bareWood('vBare', 'c')}` });
   };
   return material;
 }
@@ -162,6 +173,7 @@ export function redCedarMaterial(reach: readonly [number, number], fronds = fals
       .replace('#include <color_fragment>', `#include <color_fragment>${fronds ? '' : '\ndiffuseColor.rgb *= 1.0 - .22 * vCedarNear;'}`)
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);');
     lightThroughLeaves(shader, .35);
+    lightAtCorners(shader, { plant: true, up: true, detail: !fronds });
   };
   return material;
 }

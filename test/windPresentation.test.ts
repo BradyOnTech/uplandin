@@ -21,7 +21,7 @@ describe('wind front presentation', () => {
       month: () => 'October' as const,
       huntState: () => ({ condition: 'mild' as const, wind, windStrength }),
     };
-    const ctx = { scene, camera: new THREE.PerspectiveCamera(), quality: 'lite', timeOfDay: 'morning', time: 0, events: new EventTarget(),
+    const ctx = { scene, camera: new THREE.PerspectiveCamera(), quality: 'high', timeOfDay: 'morning', time: 0, events: new EventTarget(),
       renderer: { toneMappingExposure: 1 }, get: (id: string) => { if (id === 'hunt3d') return hunt; throw new Error(id); } } as unknown as Ctx;
     const sky = new SkySystem(new LandscapeModel(getArea('quail-fields')));
     try {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightAtCorners } from '../cornerLight';
 import { quailOpeningAt, quailPlumAt } from '../../game/quailComposition';
 import type { LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
@@ -181,8 +182,12 @@ export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, lan
           vec3 h = fract(vec3(p.xyx) * 0.1031);
           h += dot(h, h.yzx + 33.33); return fract((h.x + h.y) * h.z);
         }
+        #ifdef UPLAND_NOISE_MAP
+        float quailNoise(vec2 p) { return uplandMapNoise(p, vec2(37.0, 91.0)); }
+        #else
         float quailNoise(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(quailHash(i), quailHash(i + vec2(1.0, 0.0)), f.x), mix(quailHash(i + vec2(0.0, 1.0)), quailHash(i + vec2(1.0, 1.0)), f.x), f.y); }
+        #endif
       `).replace('#include <color_fragment>', `#include <color_fragment>
         ${kit ? kit.fragment : ''}
         vec2 p = vQuailGround / 0.9144 + uPropertyOrigin;
@@ -344,6 +349,7 @@ export function applyQuailSurfaceDetail(material: THREE.MeshLambertMaterial, lan
         }
         ` : ''}
       `);
+      lightAtCorners(shader, { detail: true });
       if (trackRoute) addTrailRelief(shader, 'vQuailGround', .8, .75);
       if (trackRoute) {
         // Runs after the shared field-conditions snow mix so the compressed

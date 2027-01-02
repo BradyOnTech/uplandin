@@ -67,6 +67,6 @@ describe('ground relief on Lite', () => {
     installGroundRelief(chunks, true); installGroundRelief(chunks, true);
     expect(chunks.common.match(/GROUND_RELIEF_LITE/g)).toHaveLength(1);
     installGroundRelief(chunks, false); expect(chunks.common).toBe('#define PI 3.14');
-    expect(GROUND_DETAIL_GLSL.match(/#ifn?def GROUND_RELIEF_LITE/g)!.length).toBe(GROUND_DETAIL_GLSL.match(/#endif/g)!.length);
+    expect(GROUND_DETAIL_GLSL.match(/#ifn?def \w+/g)!.length).toBe(GROUND_DETAIL_GLSL.match(/#endif/g)!.length);
   });
 });

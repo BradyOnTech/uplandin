@@ -35,6 +35,8 @@ import type { TimeOfDay, TodSpec } from './palette';
 export const FOG_UNIFORM = 'uplandFog';
 /** Material define for merged ground-kit woody crowns and bark (field class 3). */
 export const UPLAND_WOODY = 'UPLAND_WOODY';
+/** Set in a shader lit at its corners on the phone tier (cornerLight.ts). */
+export const CORNER_ON = 'UPLAND_CORNER_ON';
 const SLOTS = 5;
 /**
  * Slot layout (vec4 each): 0 sunward colour, sunward strength; 1 sun's flat

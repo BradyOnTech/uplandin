@@ -71,11 +71,12 @@ float crownFacing = abs(dot(normalize(vNormal), normalize(vViewPosition)));
 #endif`;
 
 /** Bare wood from a leaf colour: greyer and darker, but never black, at any distance. */
-export const bareWood = (bare: string): string => `float bareTone = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(diffuseColor.rgb * .7, vec3(1.06, 1.0, .93) * max(bareTone * .85, .15), .78), ${bare});`;
+export const bareWood = (bare: string, color = 'diffuseColor.rgb'): string => `float bareTone = dot(${color}, vec3(.2126, .7152, .0722));
+${color} = mix(${color}, mix(${color} * .7, vec3(1.06, 1.0, .93) * max(bareTone * .85, .15), .78), ${bare});`;
 
 /** For a vertex shader that needs the leaf year: declares the shared uniform. */
-export const LEAF_YEAR_VERTEX_GLSL = `uniform vec4 ${FIELD_UNIFORM}[${FIELD_SLOTS}];`;
+export const LEAF_YEAR_VERTEX_GLSL = `#define UPLAND_LEAF_YEAR
+uniform vec4 ${FIELD_UNIFORM}[${FIELD_SLOTS}];`;
 /** How bare a crown stands, 0 to 1, in either stage. */
 export const BARE_GLSL = `smoothstep(.3, .85, ${FIELD_UNIFORM}[6].w)`;
 /** The same, for the CPU: leafless masses must not cast solid shadows. */

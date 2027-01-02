@@ -7,6 +7,8 @@ import { installGrade, setGradeViewport } from './grade';
 import { installAtmosphere } from './atmosphere';
 import { aimDogShade, installDogShade } from './dogShade';
 import { installGroundLight } from './groundLight';
+import { installCornerLight } from './cornerLight';
+import { installNoiseMap } from './noiseMap';
 import { FrameCap, FrameQueue, keepsItsOwnQueue, PHONE_START, ResolutionGovernor } from './framePace';
 import { installGroundRelief } from './groundKit/groundDetail';
 import { installFoliageLight } from './foliageLight';
@@ -47,6 +49,9 @@ const FIXED_MS = 1000 / 30;
 /** The view reaches the far terrain's outer edge from anywhere on a ground
  * two to three times today's size. */
 const CAMERA_FAR = 9000;
+
+/** `?corners=off` lights the phone tier pixel by pixel, to compare the two. */
+const cornersOff = () => typeof location !== 'undefined' && new URLSearchParams(location.search).get('corners') === 'off';
 
 /** An optional screen-effects pipeline that replaces the plain scene render. */
 export interface RenderPipeline {
@@ -111,6 +116,8 @@ export class Engine {
     installFieldConditions();
     installGroundRelief(THREE.ShaderChunk as unknown as Record<string, string>, quality === 'lite');
     installDogShade();
+    // On a phone that light is then worked out at the corners of things.
+    if (quality === 'lite' && !cornersOff()) { installCornerLight(); installNoiseMap(); }
     renderer.shadowMap.enabled = true;
     // Filter both tiers: an unfiltered 1024 map turns a close dog's shadow
     // into large squares. Lite still uses one quarter of the shadow-map

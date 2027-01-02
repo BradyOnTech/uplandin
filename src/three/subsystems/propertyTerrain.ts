@@ -1,5 +1,6 @@
 import { wetPondLayout, wetPondRadius } from '../../game/wetPonds';
 import * as THREE from 'three';
+import { lightAtCorners } from '../cornerLight';
 import type { TerrainKind } from '../../game/areas';
 import { PROPERTY_PX_TO_M, type GroundSample, type LandscapeModel } from '../../game/landscape';
 import type { Ctx, Quality } from '../engine';
@@ -88,11 +89,29 @@ ${prairie ? `
 `}
 }
 float propertyNoise(vec2 p) {
+#ifdef UPLAND_NOISE_MAP
+  return uplandMapNoise(p, vec2(0.0));
+#else
   vec2 i = floor(p);
   vec2 f = fract(p);
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(propertyHash(i), propertyHash(i + vec2(1.0, 0.0)), f.x),
              mix(propertyHash(i + vec2(0.0, 1.0)), propertyHash(i + vec2(1.0, 1.0)), f.x), f.y);
+#endif
+}
+`;
+
+/** The ground's sunward glow, below, for a corner (cornerLight.ts). */
+const SUNWARD_GLOW = /* glsl */ `
+uniform vec2 uSunXZ;
+uniform vec3 uSunTint;
+uniform float uSunK;
+uniform float uSunEmit;
+uniform vec2 uSunRange;
+vec3 sunwardGlow(vec2 away) {
+  float far = length(away), azimuth = clamp(dot(away / max(far, 1e-3), uSunXZ), 0.0, 1.0);
+  float lobe = azimuth * azimuth * smoothstep(uSunRange.x, uSunRange.y, far) * uSunK;
+  return uSunTint * (lobe * .34 + azimuth * azimuth * azimuth * azimuth * lobe * .62) * uSunEmit;
 }
 `;
 
@@ -455,6 +474,8 @@ export class PropertyTerrain {
         ` : ''))
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (prairie ? SHARPTAIL_SURFACE_NORMAL_FRAGMENT : ''))
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += uSunTint * ( pLobe * 0.34 + pBloom * 0.62 ) * uSunEmit;');
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SUNWARD_GLOW}`);
+      lightAtCorners(shader, { detail: true, glow: 'sunwardGlow( vFogRay.xz )' });
     };
     this.nearDistance = quailGroundNearDistance('high');
   }

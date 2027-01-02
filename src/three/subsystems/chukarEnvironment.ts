@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { shareCorners } from '../sharedCorners';
+import { CORNER_ON } from '../atmosphere';
+import { lightAtCorners } from '../cornerLight';
 import { addTrailRelief } from '../groundKit/groundDetail';
 import { trailWithin } from '../groundKit/trailIndex';
 import type { AreaConfig } from '../../game/areas';
@@ -245,7 +248,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
     this.track = new TrackMask(this.landscape.area, 4, 3);
     const stones = [0, 1, 2].map(i => chukarStoneGeometry(i)), gravel = chukarStoneGeometry(3, true), grass = chukarGrassGeometry(lite), sage = chukarSageGeometry(lite);
     const farGrass = lite ? grass : chukarGrassGeometry(true), farSage = lite ? sage : chukarSageGeometry(true);
-    for (const geometry of [...stones, gravel, grass, sage, farGrass, farSage]) this.geometries.add(geometry);
+    for (const geometry of [...stones, gravel, grass, sage, farGrass, farSage]) this.geometries.add(lite ? shareCorners(geometry) : geometry);
     const rockMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x4a4c48, emissiveIntensity: .06 });
     applyChukarRockWeathering(rockMat);
     const rimMat = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, flatShading: true, emissive: 0x4a4c48, emissiveIntensity: .06 });
@@ -267,11 +270,17 @@ export class ChukarEnvironmentSystem implements Subsystem {
         if (sage) {
           // Beside the hunter the lobes draw in to the bush's shaded inside, and sprigs cover it.
           shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 massAt;\nvarying float vSageNear;')
-            .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grown}\nvSageNear = sageNear * step(.0001, distance(position, massAt)); transformed -= (position - massAt) * .66 * sageNear;`);
+            .replace('#include <begin_vertex>', `#include <begin_vertex>\n${grown}\nvSageNear = sageNear * step(.0001, distance(position, massAt));
+#ifdef ${CORNER_ON}
+vColor.rgb *= 1.0 - .46 * vSageNear;
+#endif
+ transformed -= (position - massAt) * .66 * sageNear;`);
           shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying float vSageNear;')
             .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb *= 1.0 - .46 * vSageNear;');
         }
         lightThroughLeaves(shader, .7);
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uChukarLeafFill;');
+        lightAtCorners(shader, { plant: true, up: true, level: sage ? 0 : .45, glow: 'c * uChukarLeafFill' });
       };
       material.customProgramCacheKey = () => `chukar-hunt-wind-plant-ground-v8-${tilt}-${sage}`;
       this.materials.add(material); return material;
@@ -295,6 +304,8 @@ export class ChukarEnvironmentSystem implements Subsystem {
         .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\nnormal = normalize(vNormal);')
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += diffuseColor.rgb * uChukarLeafFill;');
       lightThroughLeaves(shader, .55);
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uChukarLeafFill;');
+      lightAtCorners(shader, { plant: true, up: true, glow: 'c * uChukarLeafFill' });
     };
     sprigMat.customProgramCacheKey = () => `chukar-sage-sprigs-v2-${near.join('-')}`;
     const sprigGeometry = sageSprigGeometry(lite); this.geometries.add(sprigGeometry); this.materials.add(sprigMat);
@@ -466,6 +477,7 @@ export class ChukarEnvironmentSystem implements Subsystem {
           diffuseColor.a *= mix(.73,.46+wear*.42+worn*.22,detail);
           diffuseColor.rgb *= .90+worn*.14;`);
       addTrailRelief(shader, 'vPathGround', .8, .9);
+      lightAtCorners(shader, { detail: true });
     };
     applyQuailTrackGroundLod(material, ctx.quality, detail.range);
     const mesh = new THREE.Mesh(geometry, material); mesh.name = 'Chukar dusty contour access tracks'; mesh.receiveShadow = true;

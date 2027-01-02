@@ -1,5 +1,6 @@
 import { addTrailRelief } from '../groundKit/groundDetail';
 import * as THREE from 'three';
+import { lightAtCorners } from '../cornerLight';
 import { PROPERTY_PX_TO_M, type LandscapeModel } from '../../game/landscape';
 import { huntingDoctrine } from '../../game/huntDoctrine';
 import type { Ctx, Subsystem } from '../engine';
@@ -150,6 +151,7 @@ export class PropertyTrailsSystem implements Subsystem {
             diffuseColor.rgb *= .97 + .03 * sin(routeAlong * .18 + routeSide);
           `);
         addTrailRelief(shader, 'vRouteWorld', .75, .5);
+        lightAtCorners(shader, { detail: true });
         return;
       }
       if (prairie) {
@@ -180,6 +182,7 @@ export class PropertyTrailsSystem implements Subsystem {
             diffuseColor.rgb *= .97 + .03 * sin(routeAlong * .52 + routeSide);
           `);
         addTrailRelief(shader, 'vRouteWorld', .75, .5);
+        lightAtCorners(shader, { detail: true });
         return;
       }
       shader.vertexShader = shader.vertexShader

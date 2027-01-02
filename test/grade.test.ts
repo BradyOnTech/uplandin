@@ -49,7 +49,7 @@ describe('the colour grade in every material', () => {
 
   it('reaches the sky dome and the ridge silhouettes, which are shader materials of their own', () => {
     const scene = new THREE.Scene();
-    const ctx = { scene, camera: new THREE.PerspectiveCamera(), quality: 'lite', timeOfDay: 'morning', events: new EventTarget(),
+    const ctx = { scene, camera: new THREE.PerspectiveCamera(), quality: 'high', timeOfDay: 'morning', events: new EventTarget(),
       renderer: { toneMappingExposure: 1 } } as unknown as Ctx;
     const sky = new SkySystem(new LandscapeModel(getArea('quail-fields')));
     try {

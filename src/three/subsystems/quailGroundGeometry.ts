@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightAtCorners } from '../cornerLight';
 import type { LandscapeModel } from '../../game/landscape';
 import type { Quality } from '../engine';
 
@@ -191,6 +192,7 @@ export function applyQuailTrackGroundLod(material: THREE.MeshLambertMaterial, qu
     `).replace('#include <begin_vertex>', `#include <begin_vertex>
       if (length(quailFarGround.yz - cameraPosition.xz) >= uQuailGroundNearDistance) transformed.y = quailFarGround.x;
     `);
+    lightAtCorners(shader, { detail: true });
   };
   material.customProgramCacheKey = () => `${previousKey}|quail-road-ground-lod-v1`;
 }

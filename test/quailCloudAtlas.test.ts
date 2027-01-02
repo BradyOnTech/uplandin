@@ -11,7 +11,7 @@ import {
 
 function fixture(areaId: string) {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(70, 1, .05, 1600);
-  const ctx = { scene, camera, quality: 'lite', timeOfDay: 'morning', time: 0, events: new EventTarget(),
+  const ctx = { scene, camera, quality: 'high', timeOfDay: 'morning', time: 0, events: new EventTarget(),
     renderer: { toneMappingExposure: 1 } } as unknown as Ctx;
   const sky = new SkySystem(new LandscapeModel(getArea(areaId)));
   sky.init(ctx);

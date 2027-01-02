@@ -5,11 +5,13 @@ import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
 import { lightThroughLeaves } from '../foliageLight';
 import { VEGETATION_GUST_GLSL, VEGETATION_INSTANCE_WIND_GLSL, type VegetationWind } from '../subsystems/vegetationWind';
 import { GRAIN_GLSL, shareGrain } from '../temporalGrain';
-import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
-import { UPLAND_WOODY } from '../atmosphere';
+import { KIT_BAYER_GLSL, KIT_DITHER_DISCARD_GLSL, KIT_FADE_GLSL, KIT_LEAF_GLSL, KIT_LEAF_PAINT_GLSL, KIT_LEAF_YEAR_GLSL, KIT_PIXEL_THRESHOLD_GLSL, KIT_SHEEN_GLSL } from './kitShader';
+import { CORNER_ON, UPLAND_WOODY } from '../atmosphere';
+import { lightAtCorners } from '../cornerLight';
 import { BARE_CROWN_GLSL, CROWN_LEAFAGE_GLSL } from '../bareCrown';
 import { OWN_LEAF_YEAR } from '../fieldConditions';
 import { viewCamera } from '../viewCamera';
+import { shareCorners } from '../sharedCorners';
 
 /** Instance data a layer's fill writes for one chunk. */
 export class InstanceSink {
@@ -136,7 +138,9 @@ export function kitVegetationMaterial(options: KitMaterialOptions): THREE.MeshLa
       ? 'if (vKitFar < .999 && kitDitherT < 1.0 - vKitFar) discard;'
       : 'if (vKitFar < .999 && kitDitherT >= vKitFar) discard;');
     discardGlsl = lines.join('\n');
-  }
+  } else if (!options.woody) discardGlsl = `#ifndef ${CORNER_ON}\n${discardGlsl}\n#endif`;
+  // Lit at its corners, a fading blade sinks right into the ground instead.
+  const settled = handover || options.woody ? 'mix(.35, 1.0, kitFar)' : 'kitSettle';
   material.onBeforeCompile = shader => {
     shareGrain(shader);
     shader.uniforms.uKitBand = { value: band };
@@ -156,6 +160,7 @@ uniform float uKitWindStrength;
 uniform float uKitSway;
 uniform float uKitJitter;
 uniform float uKitHandover;
+uniform float uKitSheen;
 varying float vKitFade;
 ${handover ? 'varying float vKitNear;\nvarying float vKitFar;\n' : ''}varying float vKitSheen;
 ${options.merged ? 'attribute vec3 kitRoot;\nattribute float kitBend;' : ''}
@@ -185,7 +190,12 @@ vKitFade = kitFar * step(.001, kitNear);
 float kitGrow = kitNear;`}
 ${handover ? 'vKitNear = kitNear;\nvKitFar = kitFar;\n' : ''}// Past the far edge an instance also settles toward the ground, so the
 // dither never leaves a dotted silhouette standing on a crest.
-vec3 kitScale = vec3(mix(.55, 1.0, kitGrow), mix(.35, 1.0, kitFar) * mix(.2, 1.0, kitGrow), mix(.55, 1.0, kitGrow));
+#ifdef ${CORNER_ON}
+float kitSettle = kitFar;
+#else
+float kitSettle = mix(.35, 1.0, kitFar);
+#endif
+vec3 kitScale = vec3(mix(.55, 1.0, kitGrow), ${settled} * mix(.2, 1.0, kitGrow), mix(.55, 1.0, kitGrow));
 ${options.merged ? `transformed = kitRootWorld + (transformed - kitRootWorld) * kitScale;
 transformed.xz += uKitWind * vegetationGust(uKitTime, kitRootWorld.xz, uKitWind) * uKitWindStrength * uKitSway * kitBend;
 vKitSheen = kitSheen(kitRootWorld.xz, uKitWind, uKitWindStrength, uKitTime) * min(1.0, kitBend);` : `transformed *= kitScale;
@@ -196,7 +206,10 @@ transformed += vegetationInstanceWind(uKitWind) * vegetationGust(uKitTime, kitRo
 vKitSheen = kitSheen(kitRootWorld.xz, uKitWind, uKitWindStrength, uKitTime) * kitBendWeight;`}`)
       // A fully faded instance collapses to its root: no fill cost for the
       // part of a chunk that lies beyond its band.
-      .replace('#include <project_vertex>', `if (vKitFade <= 0.0) transformed = ${options.merged ? 'kitRootWorld' : 'vec3(0.0)'};
+      .replace('#include <project_vertex>', `#ifdef ${CORNER_ON}
+vColor.rgb *= 1.0 + vKitSheen * uKitSheen;
+#endif
+if (vKitFade <= 0.0) transformed = ${options.merged ? 'kitRootWorld' : 'vec3(0.0)'};
 #include <project_vertex>`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
@@ -208,7 +221,9 @@ ${options.woody ? KIT_LEAF_GLSL + BARE_CROWN_GLSL + CROWN_LEAFAGE_GLSL : ''}`)
       .replace('#include <clipping_planes_fragment>', `#include <clipping_planes_fragment>
 ${discardGlsl}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+#ifndef ${CORNER_ON}
 diffuseColor.rgb *= 1.0 + vKitSheen * uKitSheen;
+#endif
 ${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
     if (options.upNormals) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
@@ -216,6 +231,7 @@ ${options.woody ? KIT_LEAF_PAINT_GLSL : ''}`);
     }
     writeOcclusionWeight(shader, options.occlusion ?? OCCLUSION_WEIGHT.grass);
     lightThroughLeaves(shader, options.through);
+    lightAtCorners(shader, { plant: true, up: options.upNormals, detail: options.woody, year: options.woody ? KIT_LEAF_YEAR_GLSL : undefined });
   };
   if (options.woody) material.defines = { ...(material.defines ?? {}), [UPLAND_WOODY]: '', [OWN_LEAF_YEAR]: '' };
   material.customProgramCacheKey = () => `ground-kit-vegetation-v7-${options.upNormals ? 'up' : 'solid'}-${options.merged ? 'merged' : 'instanced'}-${options.nearDither ? 'in' : 'grow'}-${options.handoverOut ? 'out' : 'solo'}${options.woody ? '-woody-year' : ''}${options.through === undefined ? '' : `-through${options.through}`}`;
@@ -302,6 +318,7 @@ export class KitLayer {
       const sink = new InstanceSink();
       this.spec.fill!(x0, y0, size, sink);
       if (!sink.count) return null;
+      if (ctx.quality === 'lite') shareCorners(this.spec.geometry!);
       const instanced = new THREE.InstancedMesh(this.spec.geometry!, this.spec.material, sink.count);
       instanced.instanceMatrix.array.set(sink.matrices);
       instanced.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(sink.colors), 3);

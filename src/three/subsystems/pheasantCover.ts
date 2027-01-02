@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { shareCorners } from '../sharedCorners';
+import { lightAtCorners } from '../cornerLight';
 import { OCCLUSION_WEIGHT, writeOcclusionWeight } from '../foliageMask';
 import { lightThroughLeaves } from '../foliageLight';
 import { PHEASANT_MATERIALS } from '../palette';
@@ -362,6 +364,7 @@ export class PheasantCoverSystem implements Subsystem {
     const distant = { prairie: habitatGeometry('prairie', true, true), cattail: habitatGeometry('cattail', true, true) };
     const middle = { prairie: habitatGeometry('prairie', lite, false, true), cattail: habitatGeometry('cattail', lite, false, true) };
     this.geometries.push(...Object.values(geometries), ...Object.values(middle), ...Object.values(distant));
+    if (lite) this.geometries.forEach(shareCorners);
     // Standing cover is a million corners on a phone. Only plants near the
     // hunter or a dog are ever pushed aside; the rest just stand in the wind.
     const coverMaterial = (pushed: boolean) => {
@@ -371,6 +374,7 @@ export class PheasantCoverSystem implements Subsystem {
       writeOcclusionWeight(shader, OCCLUSION_WEIGHT.cover);
       // A whole field of glowing blades burns orange; cured grass is half opaque.
       lightThroughLeaves(shader, .42);
+      lightAtCorners(shader, { plant: true });
       shader.uniforms.uPheasantWind = this.wind;
       shader.uniforms.uCoverDisturbance = this.disturbances;
       shader.uniforms.uCoverHunter = this.hunterPosition;

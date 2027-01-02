@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { lightAtCorners } from './cornerLight';
 import { mulberry32 } from '../game/math';
 import type { LandscapeModel } from '../game/landscape';
 import { FAR_COUNTRY_M, TERRAIN_APRON_M, type HorizonLand } from './horizon';
@@ -499,6 +500,7 @@ export function buildFarTerrain(landscape: Pick<LandscapeModel, 'worldBounds' | 
 		float widenDistance = distance( ( modelMatrix * vec4( transformed, 1.0 ) ).xyz, cameraPosition );
 		transformed += aWiden / widenBase * max( widenBase, widenDistance * uWidenPerMetre * .5 );
 	}`);
+    lightAtCorners(shader);
   };
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = `${landscape.area.name} far country`;

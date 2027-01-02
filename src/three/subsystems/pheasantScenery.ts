@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { shareCorners } from '../sharedCorners';
 import { buildPlainsTree, buildRedCedar, cedarFronds, leafSprays, roundCrown, type PlainsTreeGeometry, type PlainsTreeSpecies } from '../assets/plainsTree';
 import { plainsFoliageMaterial, plainsWoodMaterial, redCedarMaterial } from '../assets/plainsTreeMaterials';
 import { NearSprays } from './nearSprays';
@@ -548,6 +549,7 @@ export class PheasantScenerySystem implements Subsystem {
     // the field side of each belt give the farm its winter silhouette.
     const cedarKinds = [3, 4, 5].map(salt => seeded(this.landscape.area.terrain.seed, salt)).map(seed => ({ seed, geometry: buildRedCedar(seed), matrices: [] as THREE.Matrix4[] }));
     const cedarMaterial = redCedarMaterial(this.sprayReach), frondMaterial = redCedarMaterial(this.sprayReach, true);
+    if (ctx.quality === 'lite') for (const kind of cedarKinds) shareCorners(kind.geometry);
     this.geometries.push(...cedarKinds.map(kind => kind.geometry)); this.materials.push(cedarMaterial, frondMaterial);
     for (const belt of pheasantShelterbelts(this.landscape.area)) {
       const cedarRng = mulberry32(seeded(this.landscape.area.terrain.seed, Math.round(belt.x * 17 + belt.y * 29) ^ 0xcedd));
