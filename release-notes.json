@@ -3,6 +3,14 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "103abe1",
+      "notes": [
+        "On phones the ground is painted once as you come to it, not again for every picture, which was most of the work left. Chukar Ridge gains the most",
+        "A phone that still cannot reach 60 frames a second now holds a steady 30 instead of lurching between speeds, and tries 60 again now and then"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "0077d63",
       "notes": [
         "Phones have much less work to do for the same picture: light, weather and fog are worked out a new way, and the sky is painted once instead of sixty times a second. Hunts should run smoother and stay that way"
