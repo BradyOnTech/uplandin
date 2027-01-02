@@ -3,6 +3,13 @@
   "releases": [
     {
       "date": "2027-01-01",
+      "through": "0077d63",
+      "notes": [
+        "Phones have much less work to do for the same picture: light, weather and fog are worked out a new way, and the sky is painted once instead of sixty times a second. Hunts should run smoother and stay that way"
+      ]
+    },
+    {
+      "date": "2027-01-01",
       "through": "95c101f",
       "notes": [
         "Speed test, in the pause menu of a quick hunt: hold still for a minute and a half and the game finds out what your device is slow at. It starts the hunt over"
