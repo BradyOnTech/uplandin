@@ -10,13 +10,15 @@
 export interface PlaySample {
   /** Share of full sharpness, 0 to 1. */
   scale: number; calls: number; triangles: number;
+  /** Held to a steady thirty frames a second (framePace.ts). */
+  thirty?: boolean;
   geometries: number; textures: number; programs: number;
   x: number; z: number;
   /** Where the hunter looks, in degrees, and how far off the dog is (m). */
   yaw: number; pitch: number; dogM: number;
   dog: string; flushed: number; downed: number;
 }
-export const COLUMNS = ['t', 'frames', 'worstMs', 'fixedMs', 'updateMs', 'drawMs', 'scale', 'calls', 'kTriangles', 'geometries', 'textures', 'programs', 'x', 'z', 'yaw', 'pitch', 'dogM'] as const;
+export const COLUMNS = ['t', 'frames', 'worstMs', 'fixedMs', 'updateMs', 'drawMs', 'scale', 'calls', 'kTriangles', 'geometries', 'textures', 'programs', 'x', 'z', 'yaw', 'pitch', 'dogM', 'thirty'] as const;
 export const FREEZE_COLUMNS = ['t', 'ms', 'fixedMs', 'updateMs', 'drawMs', 'textures', 'programs', 'slowest', 'slowestMs'] as const;
 /** Frames are counted by length, up to each of these (ms), then the rest. */
 export const FRAME_EDGES = [9, 17.5, 20, 25, 34.5, 50, 75, 100, 250] as const;
@@ -109,7 +111,7 @@ export class PlayRecorder {
     const now = this.sample(), each = Math.max(1, this.count);
     if (this.rows.length < MOST_ROWS) {
       this.rows.push([round(this.seconds), this.count, Math.round(this.worst), round(this.fixed / each), round(this.update / each), round(this.draw / each),
-        round(now.scale, 2), now.calls, Math.round(now.triangles / 1000), now.geometries, now.textures, now.programs, round(now.x), round(now.z), Math.round(now.yaw), Math.round(now.pitch), Math.round(now.dogM)]);
+        round(now.scale, 2), now.calls, Math.round(now.triangles / 1000), now.geometries, now.textures, now.programs, round(now.x), round(now.z), Math.round(now.yaw), Math.round(now.pitch), Math.round(now.dogM), now.thirty ? 1 : 0]);
     }
     if (now.dog !== this.last?.dog) this.note('dog', now.dog);
     if (this.last && now.flushed > this.last.flushed) this.note('flush', String(now.flushed));

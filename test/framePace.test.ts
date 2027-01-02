@@ -5,7 +5,7 @@ import { FrameCap, FrameQueue, keepsItsOwnQueue, PHONE_START, ResolutionGovernor
 function play(governor: ResolutionGovernor, seconds: number, cost: (scale: number, at: number) => number) {
   let at = 0, frames = 0, changes = 0;
   while (at < seconds * 1000) {
-    const ms = Math.max(1000 / 60, cost(governor.scale, at / 1000));
+    const ms = Math.max(1000 / (governor.thirty ? 30 : 60), cost(governor.scale, at / 1000));
     at += ms; frames++;
     if (governor.record(ms) !== null) changes++;
   }
@@ -45,7 +45,30 @@ describe('resolution governor', () => {
   });
   it('sharpens a phone held at thirty by low-power mode, and eases one that is truly slow', () => {
     const held = new ResolutionGovernor(PHONE_START); play(held, 30, () => 1000 / 30); expect(held.scale).toBe(1);
-    const slow = new ResolutionGovernor(PHONE_START); play(slow, 30, pixels(10, 40)); expect(slow.scale).toBe(floor);
+    const slow = new ResolutionGovernor(PHONE_START); play(slow, 30, pixels(10, 40)); expect(slow.scale).toBeLessThanOrEqual(.8);
+    expect(slow.thirty).toBe(true); expect(held.thirty).toBe(false);
+  });
+  it('holds a phone that wears out to a steady thirty, and seldom asks it for sixty again', () => {
+    // As the iPhone 15 of January 2027: quick for half a minute of flat-out work, then a third as quick until it gets a rest.
+    const governor = new ResolutionGovernor(PHONE_START); let tired = 0, at = 0, uneven = 0, sixties = 0;
+    while (at < 600_000) {
+      const work = (6 + 21 * governor.scale ** 2) * (tired > 26_000 ? 1.8 : 1), ms = Math.max(1000 / (governor.thirty ? 30 : 60), work);
+      tired = work > ms * .8 ? Math.min(30_000, tired + ms) : Math.max(0, tired - ms * 10);
+      at += ms; const was = governor.thirty; governor.record(ms);
+      if (at > 60_000) { if (ms > 36) uneven += ms; if (was && !governor.thirty) sixties++; }
+    }
+    expect(uneven / at).toBeLessThan(.03); expect(sixties).toBeLessThan(7);
+  });
+  it('never gives a slow phone full sharpness, whatever a softer picture did for it', () => {
+    const governor = new ResolutionGovernor(PHONE_START); let most = 0;
+    for (let at = 0; at < 120_000; at += 21) { governor.record(21); most = Math.max(most, governor.scale); }
+    expect(most).toBe(.8); expect(governor.thirty).toBe(false);
+  });
+  it('gives sixty back to a phone that has cooled, and never holds a computer to thirty', () => {
+    const governor = new ResolutionGovernor(PHONE_START);
+    play(governor, 60, pixels(12, 40)); expect(governor.thirty).toBe(true);
+    expect(play(governor, 300, pixels(4, 8)).fps).toBeGreaterThan(50); expect(governor.thirty).toBe(false);
+    const computer = new ResolutionGovernor(); play(computer, 60, pixels(20, 130)); expect(computer.thirty).toBe(false);
   });
   it('follows a phone down as it heats and back up as it cools', () => {
     const governor = new ResolutionGovernor();
@@ -134,6 +157,13 @@ describe('frame cap', () => {
   it('draws every refresh up to a hundred hertz, and half of a faster screen', () => {
     expect(drawn(60)).toBe(60); expect(drawn(60, 3)).toBe(60); expect(drawn(90)).toBe(90);
     expect(drawn(120)).toBeCloseTo(60, 0); expect(drawn(120, 1)).toBeCloseTo(60, 0);
+  });
+  it('draws a steady thirty when told to, on any screen, and every frame of a browser that gives no more', () => {
+    for (const [hz, jitter] of [[60, 0], [60, 3], [120, 0], [120, 1], [30, 0], [30, 2]]) {
+      const cap = new FrameCap(); let now = 0, count = 0;
+      for (let i = 0; i < hz * 10; i++) { now += 1000 / hz + (i % 2 ? jitter : -jitter); if (!cap.skip(now, true) && i >= hz * 2) count++; }
+      expect(Math.abs(count / 8 - 30)).toBeLessThan(1);
+    }
   });
   it('passes nothing up once a fast screen is already running late', () => {
     const cap = new FrameCap(); let now = 0, skipped = 0;

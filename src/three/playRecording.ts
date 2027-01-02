@@ -70,7 +70,7 @@ export function mountPlayRecording({ engine, hunt, about, play, restarts, stand 
 
   const sample = (): PlaySample => {
     const { info } = renderer, picture = engine.picture3d();
-    return { scale: picture.scale, calls: picture.calls, triangles: picture.triangles, geometries: info.memory.geometries, textures: info.memory.textures,
+    return { scale: picture.scale, thirty: picture.thirty, calls: picture.calls, triangles: picture.triangles, geometries: info.memory.geometries, textures: info.memory.textures,
       programs: info.programs?.length ?? 0, x: camera.position.x, z: camera.position.z,
       yaw: camera.rotation.y * 180 / Math.PI, pitch: camera.rotation.x * 180 / Math.PI, ...hunt() };
   };

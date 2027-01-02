@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lightAtCorners } from '../cornerLight';
+import { PaintedGround } from '../paintedGround';
 import { riverMaterial } from '../riverLight';
 import { CHUKAR_RIVER_HALF_WIDTH, CHUKAR_RIVER_LEVEL, CHUKAR_WALL, chukarRiverY } from '../../game/chukarCanyon';
 import { chukarGroundAt, type ChukarGround } from '../../game/chukarHabitat';
@@ -330,6 +331,7 @@ export class ChukarTerrain {
   private detail:{near:number;far:number}=CHUKAR_GROUND_DETAIL.high;
   private texture?:THREE.Texture;
   private river?:THREE.Mesh;
+  private painted:PaintedGround|null=null;
   constructor(private landscape:LandscapeModel){}
   async init(ctx:Ctx):Promise<void> {
     this.texture=await new THREE.TextureLoader().loadAsync(`${import.meta.env.BASE_URL}textures/terrain/chukar-dry-ground.webp`);
@@ -367,6 +369,7 @@ export class ChukarTerrain {
       mesh.name='Chukar beyond property';this.distant.push(mesh);ctx.scene.add(mesh);
     });
     this.river=createChukarRiver(this.landscape);ctx.scene.add(this.river);
+    this.painted=PaintedGround.over(ctx,this.material,[...this.tiles.map(tile=>tile.near),...this.distant],[...this.far,...this.distant],this.nearDistance);
     this.update(ctx);
   }
   /** The drawn ground under a point, as a viewer at (viewX, viewZ) sees it. */
@@ -375,8 +378,10 @@ export class ChukarTerrain {
   }
   update(ctx:Ctx):void {
     for(const tile of this.tiles)tile.near.visible=quailGroundUsesNear(tile.x,tile.z,viewCamera(ctx).position.x,viewCamera(ctx).position.z,this.nearDistance);
+    this.painted?.update(ctx);
   }
   dispose(ctx:Ctx):void {
+    this.painted?.dispose();this.painted=null;
     for(const mesh of [...this.tiles.map(tile=>tile.near),...this.far,...this.distant]){ctx.scene.remove(mesh);mesh.geometry.dispose();}
     if(this.river){ctx.scene.remove(this.river);this.river.geometry.dispose();(this.river.material as THREE.Material).dispose();this.river=undefined;}
     this.texture?.dispose();this.material.dispose();this.tiles.length=0;this.far.length=0;this.distant.length=0;

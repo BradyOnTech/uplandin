@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { lightAtCorners } from '../cornerLight';
+import { PaintedGround } from '../paintedGround';
 import { quailOpeningAt, quailPlumAt } from '../../game/quailComposition';
 import type { LandscapeModel } from '../../game/landscape';
 import { PROPERTY_PX_TO_M } from '../../game/landscape';
@@ -391,6 +392,7 @@ export class QuailTerrain {
   private horizon: THREE.Mesh[] = [];
   private material = new THREE.MeshLambertMaterial({ vertexColors: true });
   private nearDistance = quailGroundNearDistance('high');
+  private paintedGround: PaintedGround | null = null;
   private painted={texture:{value:null as THREE.Texture|null},strength:{value:0}};
 
   constructor(private readonly landscape: LandscapeModel) {}
@@ -432,6 +434,7 @@ export class QuailTerrain {
       const mesh = new THREE.Mesh(buildQuailTerrainGeometry(this.landscape, x, y, w, h, divisions, paint, thatch), this.material);
       mesh.name = 'Quail distant prairie'; mesh.receiveShadow = true; this.horizon.push(mesh); ctx.scene.add(mesh);
     }
+    this.paintedGround = PaintedGround.over(ctx, this.material, [...this.tiles.map(tile => tile.near), ...this.horizon], [...this.tiles.map(tile => tile.far), ...this.horizon], this.nearDistance);
     this.update(ctx);
   }
 
@@ -446,9 +449,11 @@ export class QuailTerrain {
       const near = quailGroundUsesNear(tile.x, tile.z, x, z, this.nearDistance);
       tile.near.visible = near; tile.far.visible = !near;
     }
+    this.paintedGround?.update(ctx);
   }
 
   dispose(ctx: Ctx): void {
+    this.paintedGround?.dispose(); this.paintedGround = null;
     for (const tile of this.tiles) {
       ctx.scene.remove(tile.near, tile.far); tile.near.geometry.dispose(); tile.far.geometry.dispose();
     }

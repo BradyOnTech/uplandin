@@ -1,6 +1,7 @@
 import { wetPondLayout, wetPondRadius } from '../../game/wetPonds';
 import * as THREE from 'three';
 import { lightAtCorners } from '../cornerLight';
+import { PaintedGround } from '../paintedGround';
 import type { TerrainKind } from '../../game/areas';
 import { PROPERTY_PX_TO_M, type GroundSample, type LandscapeModel } from '../../game/landscape';
 import type { Ctx, Quality } from '../engine';
@@ -108,9 +109,23 @@ uniform vec3 uSunTint;
 uniform float uSunK;
 uniform float uSunEmit;
 uniform vec2 uSunRange;
-vec3 sunwardGlow(vec2 away) {
+uniform vec3 uCoolTint;
+uniform float uCoolK;
+/** x: toward the sun and far enough to catch it; y: squarely toward it. */
+vec2 sunward(vec2 away) {
   float far = length(away), azimuth = clamp(dot(away / max(far, 1e-3), uSunXZ), 0.0, 1.0);
-  float lobe = azimuth * azimuth * smoothstep(uSunRange.x, uSunRange.y, far) * uSunK;
+  return vec2(azimuth * azimuth * smoothstep(uSunRange.x, uSunRange.y, far) * uSunK, azimuth);
+}
+/** The same drench and cool on a corner's own colour, where the ground's picture has neither (paintedGround.ts); hidden is how much of that picture they cover. */
+vec3 sunwardTint(vec3 c, vec2 away, out float hidden) {
+  const vec3 LUMA = vec3(.2126, .7152, .0722);
+  float lobe = sunward(away).x, warm = min(lobe * .52, .46), cool = uCoolK * (1.0 - min(lobe * 2.2, 1.0)) * .72;
+  vec3 tinted = mix(mix(c, uSunTint, warm), uCoolTint, cool);
+  hidden = 1.0 - clamp(dot(c, LUMA) * (1.0 - warm) * (1.0 - cool) / max(dot(tinted, LUMA), 1e-4), 0.0, 1.0);
+  return tinted;
+}
+vec3 sunwardGlow(vec2 away) {
+  vec2 at = sunward(away); float lobe = at.x, azimuth = at.y;
   return uSunTint * (lobe * .34 + azimuth * azimuth * azimuth * azimuth * lobe * .62) * uSunEmit;
 }
 `;
@@ -355,6 +370,7 @@ export class PropertyTerrain {
   /** Each tile's grid, near and far, so a contact can find the triangles it is drawn with. */
   private divisions = new Map<QuailGroundTile, { near: number; far: number }>();
   private horizon: THREE.Mesh[] = [];
+  private painted: PaintedGround | null = null;
   private material: THREE.MeshLambertMaterial;
   private paint: Paint;
   private nearDistance: number;
@@ -475,7 +491,7 @@ export class PropertyTerrain {
         .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + (prairie ? SHARPTAIL_SURFACE_NORMAL_FRAGMENT : ''))
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n\ttotalEmissiveRadiance += uSunTint * ( pLobe * 0.34 + pBloom * 0.62 ) * uSunEmit;');
       shader.vertexShader = shader.vertexShader.replace('#include <common>', `#include <common>\n${SUNWARD_GLOW}`);
-      lightAtCorners(shader, { detail: true, glow: 'sunwardGlow( vFogRay.xz )' });
+      lightAtCorners(shader, { detail: true, year: 'c = sunwardTint( c, vFogRay.xz, cornerFlat );', glow: 'sunwardGlow( vFogRay.xz )' });
     };
     this.nearDistance = quailGroundNearDistance('high');
   }
@@ -563,6 +579,7 @@ export class PropertyTerrain {
       this.horizon.push(mesh);
       ctx.scene.add(mesh);
     }
+    this.painted = PaintedGround.over(ctx, this.material, [...this.tiles.map(tile => tile.near), ...this.horizon], [...this.tiles.map(tile => tile.far), ...this.horizon], this.nearDistance);
     this.update(ctx);
   }
 
@@ -593,9 +610,12 @@ export class PropertyTerrain {
       tile.near.visible = near;
       tile.far.visible = !near;
     }
+    this.painted?.update(ctx);
   }
 
   dispose(ctx: Ctx): void {
+    this.painted?.dispose();
+    this.painted = null;
     this.abort.abort();
     for (const tile of this.tiles) {
       ctx.scene.remove(tile.near, tile.far);

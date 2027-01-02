@@ -35,6 +35,8 @@ const MARK = '// upland corner light';
 type Chunks = Record<string, string>;
 type Shader = { vertexShader: string; fragmentShader: string };
 let installed = false;
+/** Whether this device lights at the corners. */
+export const cornersInstalled = (): boolean => installed;
 
 export interface CornerLight {
   /** Thin growing things: shadow at the corners too, and nothing dropped. */
@@ -47,7 +49,8 @@ export interface CornerLight {
   /** The material paints its own pixels; keep that over the corner colours. */
   detail?: boolean;
   /** What the month makes of its colour `c`, in GLSL statements: for a material
-   * that turns its own leaves, and leaves that out of its pixels (`CORNER_ON`). */
+   * that turns its own leaves, and leaves that out of its pixels (`CORNER_ON`).
+   * `cornerFlat` is how much of its own painting that hides, 0 to 1. */
   year?: string;
   /** Light of its own, in GLSL: `c` is the surface colour after the weather. */
   glow?: string;
@@ -122,6 +125,7 @@ const VERTEX = `${MARK}
 	#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA ) || defined( USE_INSTANCING_COLOR ) || defined( USE_BATCHING_COLOR )
 		c *= vColor.rgb;
 	#endif
+	float cornerFlat = 0.0;
 	#ifdef ${CORNER}_YEAR
 	{ ${CORNER}_YEAR }
 	#endif
@@ -201,7 +205,7 @@ const VERTEX = `${MARK}
 		vCornerShade = CORNER_SEEN( cornerRest );
 	#endif
 	#ifdef ${CORNER}_DETAIL
-		vCornerBare = ( 1.0 - cornerPool ) * ( 1.0 - cornerFog ) * ( 1.0 - cornerHidden );
+		vCornerBare = ( 1.0 - cornerPool ) * ( 1.0 - cornerFog ) * ( 1.0 - cornerHidden ) * ( 1.0 - cornerFlat );
 	#endif
 
 	#if defined( ${CORNER}_PLANT ) && ! defined( ${UPLAND_WOODY} )
@@ -246,7 +250,10 @@ const FRAGMENT = `${MARK}
 		#endif
 		vec3 cornerColor = mix( vCornerShade, vCornerLit, cornerLight );
 	#endif
-	#ifdef ${CORNER}_DETAIL
+	#ifdef ${CORNER}_PAINT
+		// Painted beforehand, on the screen's own scale (paintedGround.ts).
+		cornerColor *= mix( vec3( 1.0 ), ${CORNER}_PAINT, vCornerBare );
+	#elif defined( ${CORNER}_DETAIL )
 	{
 		vec3 plain = diffuse;
 		#if defined( USE_COLOR ) || defined( USE_COLOR_ALPHA )

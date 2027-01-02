@@ -213,7 +213,7 @@ export class Engine {
   }
   private frame = (now: number): void => {
     if (!this.running) return;
-    if (this.cap?.skip(now)) { this.frameId = requestAnimationFrame(this.frame); return; }
+    if (this.cap?.skip(now, !this.trial && this.governor?.thirty)) { this.frameId = requestAnimationFrame(this.frame); return; }
     // Time not drawn is not lost: the next frame moves the field by all of it.
     if (!this.ctx.paused && this.queue?.full(now)) { this.totals.skipped++; this.frameId = requestAnimationFrame(this.frame); return; }
     const elapsed = Math.max(0, now - this.last);
@@ -318,9 +318,9 @@ export class Engine {
     return totals;
   }
   /** The size and load of the picture now being drawn. */
-  picture3d(): { width: number; height: number; scale: number; calls: number; triangles: number } {
+  picture3d(): { width: number; height: number; scale: number; thirty: boolean; calls: number; triangles: number } {
     const { domElement, info } = this.ctx.renderer;
-    return { width: domElement.width, height: domElement.height, scale: this.governor?.scale ?? 1, calls: info.render.calls, triangles: info.render.triangles };
+    return { width: domElement.width, height: domElement.height, scale: this.governor?.scale ?? 1, thirty: !!this.governor?.thirty, calls: info.render.calls, triangles: info.render.triangles };
   }
   resetTelemetry(label = 'manual'): void {
     this.frameTelemetry.reset(label, performance.now(), this.ctx.renderer.info.memory);

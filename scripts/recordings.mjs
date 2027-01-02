@@ -49,7 +49,7 @@ export function describe(report) {
   for (let i = 0; i < rows.length; i += 10) {
     const part = rows.slice(i, i + 10), mean = name => part.reduce((sum, row) => sum + row[at(name)], 0) / part.length, last = part.at(-1);
     const span = last[0] - (i ? rows[i - 1][0] : 0);
-    lines.push(`${clock(last[0]).padStart(5)}  ${(part.reduce((sum, row) => sum + row[at('frames')], 0) / Math.max(.1, span)).toFixed(0).padStart(3)} fps  ${String(Math.max(...part.map(row => row[at('worstMs')]))).padStart(4)}  ${(mean('fixedMs') + mean('updateMs')).toFixed(1).padStart(5)}  ${mean('drawMs').toFixed(1).padStart(5)}  ${Math.round(last[at('scale')] * 100)}%  ${Math.round(mean('calls'))}  ${Math.round(mean('kTriangles'))}k  ${last[at('textures')]}  ${last[at('programs')]}`);
+    lines.push(`${clock(last[0]).padStart(5)}  ${(part.reduce((sum, row) => sum + row[at('frames')], 0) / Math.max(.1, span)).toFixed(0).padStart(3)} fps  ${String(Math.max(...part.map(row => row[at('worstMs')]))).padStart(4)}  ${(mean('fixedMs') + mean('updateMs')).toFixed(1).padStart(5)}  ${mean('drawMs').toFixed(1).padStart(5)}  ${Math.round(last[at('scale')] * 100)}%${last[at('thirty')] ? ' (held to 30)' : ''}  ${Math.round(mean('calls'))}  ${Math.round(mean('kTriangles'))}k  ${last[at('textures')]}  ${last[at('programs')]}`);
   }
   if (report.freezes.length) lines.push('', `freezes: ${report.freezeColumns.join(', ')}`, ...report.freezes.slice(0, 40).map(row => row.join('  ')));
   if (report.systems?.length) lines.push('', 'parts of the game: mean ms a frame, worst ms', ...report.systems.slice(0, 12).map(([id, mean, worst]) => `${id}  ${mean}  ${worst}`));
